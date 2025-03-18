@@ -27,6 +27,7 @@
 
 struct update_msg {
     const flux_msg_t *msg;
+    char *matchtag_key;
     void *handle;
 };
 
@@ -84,8 +85,11 @@ static char *get_index_key (flux_jobid_t id, const char *key)
 static void update_msg_destroy (struct update_msg *umsg)
 {
     if (umsg) {
+        int save_errno = errno;
         flux_msg_decref (umsg->msg);
+        free (umsg->matchtag_key);
         free (umsg);
+        errno = save_errno;
     }
 }
 
@@ -107,8 +111,14 @@ static struct update_msg *update_msg_create (struct info_ctx *ctx,
     if (!umsg)
         return NULL;
 
+    if (!(umsg->matchtag_key = create_matchtag_key (ctx->h, msg)))
+        goto cleanup;
     umsg->msg = flux_msg_incref (msg);
     return umsg;
+
+ cleanup:
+    update_msg_destroy (umsg);
+    return NULL;
 }
 
 static struct update_ctx *update_ctx_create (struct info_ctx *ctx,
@@ -170,6 +180,42 @@ static void index_uw_remove (struct info_ctx *ctx, struct update_ctx *uc)
 {
     if (zhashx_lookup (ctx->index_uw, uc->index_key) == uc)
         zhashx_delete (ctx->index_uw, uc->index_key);
+}
+
+/* Add umsg to the matchtag index */
+static int update_msg_index (struct update_ctx *uc, struct update_msg *umsg)
+{
+    if (zhashx_insert (uc->ctx->update_watchers_matchtags,
+                       umsg->matchtag_key,
+                       uc) < 0) {
+        errno = EEXIST;
+        return -1;
+    }
+    return 0;
+}
+
+/* Remove umsg from the matchtag index and destroy it */
+static void update_msg_delete (struct update_ctx *uc, struct update_msg *umsg)
+{
+    zhashx_delete (uc->ctx->update_watchers_matchtags, umsg->matchtag_key);
+    zlistx_delete (uc->update_msgs, umsg->handle);
+}
+
+/* Remove all of uc's messages from the matchtag index, remove uc from
+ * index_uw, and destroy uc.
+ */
+static void update_ctx_delete (struct info_ctx *ctx, struct update_ctx *uc)
+{
+    struct update_msg *umsg;
+
+    umsg = zlistx_first (uc->update_msgs);
+    while (umsg) {
+        zhashx_delete (ctx->update_watchers_matchtags, umsg->matchtag_key);
+        umsg = zlistx_next (uc->update_msgs);
+    }
+    index_uw_remove (ctx, uc);
+    /* uc destroyed via update_watchers destructor */
+    zlistx_delete (ctx->update_watchers, uc->handle);
 }
 
 /* errno is preserved, so callers may respond with the prior errno */
@@ -289,10 +335,9 @@ error:
     }
 
 cleanup:
-    /* flux future destroyed in update_ctx_destroy, which is
-     * called via zlistx_delete() */
-    index_uw_remove (ctx, uc);
-    zlistx_delete (ctx->update_watchers, uc->handle);
+    /* flux future destroyed in update_ctx_destroy, which is called
+     * via update_ctx_delete() */
+    update_ctx_delete (ctx, uc);
     json_decref (event);
 }
 
@@ -422,7 +467,7 @@ static void lookup_continuation (flux_future_t *f, void *arg)
         if (flux_msg_authorize (umsg->msg, uc->userid) < 0) {
             if (flux_respond_error (ctx->h, umsg->msg, errno, NULL) < 0)
                 flux_log_error (ctx->h, "%s: flux_respond_error", __FUNCTION__);
-            zlistx_delete (uc->update_msgs, umsg->handle);
+            update_msg_delete (uc, umsg);
             goto next;
         }
 
@@ -466,9 +511,8 @@ error:
 
 cleanup:
     /* flux future destroyed in update_ctx_destroy, which is called
-     * via zlistx_delete() */
-    index_uw_remove (ctx, uc);
-    zlistx_delete (ctx->update_watchers, uc->handle);
+     * via update_ctx_delete() */
+    update_ctx_delete (ctx, uc);
     json_decref (eventlog);
 }
 
@@ -480,6 +524,7 @@ static int update_lookup (struct info_ctx *ctx,
 {
     struct update_ctx *uc = NULL;
     const char *topic = "job-info.lookup";
+    struct update_msg *umsg;
 
     if (!(uc = update_ctx_create (ctx,
                                   msg,
@@ -521,7 +566,16 @@ static int update_lookup (struct info_ctx *ctx,
         goto error_list;
     }
 
+    /* we just created this update ctx, there's only one message on
+     * update_msgs so far */
+    umsg = zlistx_first (uc->update_msgs);
+    if (update_msg_index (uc, umsg) < 0)
+        goto error_index_key;
+
     return 0;
+
+error_index_key:
+    index_uw_remove (ctx, uc);
 
 error_list:
     zlistx_delete (ctx->update_watchers, uc->handle);
@@ -600,13 +654,18 @@ void update_watch_cb (flux_t *h,
             goto error;
         }
 
+        if (update_msg_index (uc, umsg) < 0) {
+            zlistx_delete (uc->update_msgs, umsg->handle);
+            goto error;
+        }
+
         if (uc->update_object) {
             if (flux_respond_pack (uc->ctx->h,
                                    msg,
                                    "{s:O}",
                                    uc->key, uc->update_object) < 0) {
                 flux_log_error (ctx->h, "%s: flux_respond", __FUNCTION__);
-                zlistx_delete (uc->update_msgs, umsg->handle);
+                update_msg_delete (uc, umsg);
                 goto cleanup;
             }
         }
@@ -668,7 +727,7 @@ static void update_watch_cancel (struct update_ctx *uc,
                                     "%s: flux_respond_error",
                                     __FUNCTION__);
                 }
-                zlistx_delete (uc->update_msgs, umsg->handle);
+                update_msg_delete (uc, umsg);
             }
             umsg = zlistx_next (uc->update_msgs);
         }
@@ -677,7 +736,7 @@ static void update_watch_cancel (struct update_ctx *uc,
         umsg = zlistx_first (uc->update_msgs);
         while (umsg) {
             if (flux_disconnect_match (msg, umsg->msg))
-                zlistx_delete (uc->update_msgs, umsg->handle);
+                update_msg_delete (uc, umsg);
             umsg = zlistx_next (uc->update_msgs);
         }
     }
@@ -692,6 +751,18 @@ void update_watchers_cancel (struct info_ctx *ctx,
 {
     struct update_ctx *uc;
 
+    if (cancel) {
+        char buf[1024];
+        if (get_matchtag_key (ctx->h, msg, buf, sizeof (buf)) < 0)
+            goto fallthrough;
+        if ((uc = zhashx_lookup (ctx->update_watchers_matchtags, buf))) {
+            update_watch_cancel (uc, msg, cancel);
+            return;
+        }
+        /* else fallthrough to loop over everything */
+    }
+
+ fallthrough:
     uc = zlistx_first (ctx->update_watchers);
     while (uc) {
         update_watch_cancel (uc, msg, cancel);
@@ -717,6 +788,8 @@ int update_watch_setup (struct info_ctx *ctx)
     /* no destructor for index_uw, destruction handled on
      * update_watchers list */
     if (!(ctx->index_uw = zhashx_new ()))
+        return -1;
+    if (!(ctx->update_watchers_matchtags = zhashx_new ()))
         return -1;
     return 0;
 }
@@ -747,6 +820,8 @@ void update_watch_cleanup (struct info_ctx *ctx)
         zhashx_destroy (&ctx->index_uw);
         ctx->index_uw = NULL;
     }
+    if (ctx->update_watchers_matchtags)
+        zhashx_destroy (&ctx->update_watchers_matchtags);
 }
 
 int update_watch_count (struct info_ctx *ctx)
