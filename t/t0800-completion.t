@@ -1327,7 +1327,8 @@ for f in /usr/share/bash-completion/bash_completion /etc/bash_completion; do
         break
     fi
 done
-test_expect_success BASH4,BASH_COMPLETION 'auto: works with bash-completion loaded' '
+# NO_ASAN, contents in BASH_COMPLETION_SCRIPT highly variable
+test_expect_success BASH4,BASH_COMPLETION,NO_ASAN 'auto: works with bash-completion loaded' '
     (
         . "$BASH_COMPLETION_SCRIPT" &&
         type _get_comp_words_by_ref >/dev/null &&
