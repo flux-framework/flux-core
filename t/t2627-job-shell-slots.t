@@ -6,6 +6,18 @@ test_description='Test job shell task placement with RFC 20 slots in R'
 
 test_under_flux 4 job
 
+# Usage: sierra_run COMMANDS
+# Run COMMANDS in a new instance of size 2 that uses the sierra.xml
+# topology and the alloc-bypass plugin, so that cpu-affinity=dry-run output
+# does not depend on the host. sierra.xml has 4 PUs per core, so cores 0-1
+# are cpus 0-7. Only use dry-run affinity here, since the host may not
+# have the cpus of the topology.
+sierra_run() {
+	FLUX_HWLOC_XMLFILE=${SHARNESS_TEST_SRCDIR}/hwloc-data/sierra.xml \
+	FLUX_HWLOC_XMLFILE_NOT_THISSYSTEM=1 \
+	flux start -s2 sh -c "flux jobtap load alloc-bypass.so && $1"
+}
+
 # Print "<task rank>: <broker rank>" for each task sorted by task rank
 cat <<'EOF' >map.sh
 #!/bin/sh
@@ -220,6 +232,26 @@ test_expect_success 'plugin API reports slots from R' '
 	task 3 slot: {"cores":"0-1","count":1,"gpus":"","id":0,"label":"task","ntasks":1,"task_index":0}
 	EOF
 	test_cmp info-slots.expected info-slots.out
+'
+test_expect_success 'cpu-affinity binds the shell to the cores of slot groups' '
+	sierra_run "flux run -n4 -o cpu-affinity=dry-run \
+	    --setattr=system.alloc-bypass.R=\"\$(cat R.slots)\" true" 2>&1 | \
+	    grep -o "cpus: .*" | sort >slot-cpus.out &&
+	test_debug "cat slot-cpus.out" &&
+	cat <<-EOF >slot-cpus.expected &&
+	cpus: 0-11
+	cpus: 0-7
+	EOF
+	test_cmp slot-cpus.expected slot-cpus.out
+'
+test_expect_success 'job uses only the cores of slot groups, even if exclusive' '
+	make_R "{\"task\":{\"count\":1,\"core\":\"0\"}}" \
+	    "{\"task\":{\"count\":1,\"core\":\"0\"}}" >R.excl &&
+	sierra_run "flux run -N2 -n2 -x -o cpu-affinity=dry-run \
+	    --setattr=system.alloc-bypass.R=\"\$(cat R.excl)\" true" 2>&1 | \
+	    grep -o "cpus: .*" | sort >excl.out &&
+	test_debug "cat excl.out" &&
+	test $(grep -c -x "cpus: 0-3" excl.out) -eq 2
 '
 test_expect_success 'plugin API reports shared slots when oversubscribed' '
 	flux run --dry-run -n8 -o userrc=slot-info.lua \
