@@ -14,8 +14,10 @@ import time
 import unittest
 
 import subflux  # noqa: F401 - for PYTHONPATH
+from flux.idset import IDset
 from flux.resource import InfeasibleRequest, InsufficientResources
 from flux.resource.Rv1Pool import ResourceRequest, Rv1Pool
+from flux.resource.Rv1Set import Rv1Set
 from flux.resourcecount import ResourceCount
 from pycotap import TAPTestRunner
 
@@ -1643,6 +1645,130 @@ class TestSubclassCopy(unittest.TestCase):
         alloc = pool.alloc(1, req)
         subset = alloc._copy_from_ranks(set(alloc._ranks.keys()))
         self.assertEqual(subset.tag, "tagged")
+
+
+class TestRv1PoolSlots(unittest.TestCase):
+    """RFC 20 task slots in allocated R (slots=True pool option)."""
+
+    @staticmethod
+    def jobspec(label="task"):
+        return {
+            "version": 1,
+            "resources": [
+                {
+                    "type": "slot",
+                    "count": 1,
+                    "label": label,
+                    "with": [{"type": "core", "count": 1}],
+                }
+            ],
+            "tasks": [{"command": ["true"], "slot": label, "count": {"total": 1}}],
+            "attributes": {"system": {"duration": 0}},
+        }
+
+    def alloc(self, pool, request, label="task"):
+        request.slot_label = label
+        return pool.alloc(1, request).to_dict()["execution"]
+
+    def test_slot_label_from_jobspec(self):
+        request = ResourceRequest.from_jobspec(self.jobspec("foo"))
+        self.assertEqual(request.slot_label, "foo")
+
+    def test_slots_disabled_by_default(self):
+        pool = Rv1Pool(R_4x4)
+        execution = self.alloc(pool, rr(nslots=6))
+        for entry in execution["R_lite"]:
+            self.assertNotIn("slots", entry)
+
+    def test_slots_per_rank(self):
+        pool = Rv1Pool(R_4x4, slots=True)
+        execution = self.alloc(pool, rr(nslots=6))
+        self.assertEqual(execution["nslots"], 6)
+        total = 0
+        for entry in execution["R_lite"]:
+            slots = entry["slots"]
+            self.assertEqual([g["label"] for g in slots], ["task"])
+            self.assertEqual(slots[0]["core"], entry["children"]["core"])
+            total += slots[0]["count"] * len(IDset(entry["rank"]))
+        self.assertEqual(total, 6)
+
+    def test_slots_after_append(self):
+        pool = Rv1Pool(R_4x4, slots=True)
+        request = rr(nslots=1)
+        request.slot_label = "task"
+        alloc = pool.alloc(1, request)
+        alloc.append(Rv1Pool(R_4x4).copy_ranks("3"))
+        R_lite = alloc.to_dict()["execution"]["R_lite"]
+        self.assertIn("slots", R_lite[0])
+        self.assertNotIn("slots", R_lite[-1])
+
+    def test_slots_label(self):
+        pool = Rv1Pool(R_4x4, slots=True)
+        execution = self.alloc(pool, rr(nslots=1), label="foo")
+        self.assertEqual(execution["R_lite"][0]["slots"][0]["label"], "foo")
+
+    def test_slots_node_request(self):
+        pool = Rv1Pool(R_4x4, slots=True)
+        execution = self.alloc(pool, rr(nnodes=2, nslots=4, slot_size=2))
+        self.assertEqual(len(execution["R_lite"]), 1)
+        entry = execution["R_lite"][0]
+        self.assertEqual(entry["rank"], "0-1")
+        self.assertEqual(entry["slots"], [{"label": "task", "count": 2, "core": "0-3"}])
+
+    def test_slots_exclusive(self):
+        pool = Rv1Pool(R_4x4, slots=True)
+        execution = self.alloc(pool, rr(nnodes=2, nslots=2, exclusive=True))
+        entry = execution["R_lite"][0]
+        self.assertEqual(entry["children"]["core"], "0-3")
+        self.assertEqual(entry["slots"], [{"label": "task", "count": 1, "core": "0-3"}])
+
+    def test_slots_omitted_if_oversubscribed(self):
+        pool = Rv1Pool(R_4x4, slots=True)
+        execution = self.alloc(pool, rr(nnodes=2, nslots=10, exclusive=True))
+        self.assertEqual(execution["nslots"], 10)
+        for entry in execution["R_lite"]:
+            self.assertNotIn("slots", entry)
+
+    def test_slot_groups_even(self):
+        groups = Rv1Pool._slot_groups("task", 2, range(8), range(2))
+        self.assertEqual(groups, (("task", 2, "0-7", "0-1"),))
+
+    def test_slot_groups_uneven_cores(self):
+        # 3 slots on 13 cores: 1 slot of 5 cores and 2 slots of 4 cores
+        groups = Rv1Pool._slot_groups("task", 3, range(13), [])
+        self.assertEqual(groups, (("task", 1, "0-4", ""), ("task", 2, "5-12", "")))
+
+    def test_slot_groups_uneven_gpus(self):
+        self.assertIsNone(Rv1Pool._slot_groups("task", 2, range(8), range(1)))
+
+    def test_slots_exclusive_uneven(self):
+        pool = Rv1Pool(R_4x4, slots=True)
+        execution = self.alloc(pool, rr(nnodes=1, nslots=3, exclusive=True))
+        slots = execution["R_lite"][0]["slots"]
+        self.assertEqual(
+            sorted((g["count"], g["core"]) for g in slots), [(1, "0-1"), (2, "2-3")]
+        )
+
+    def test_slots_gpu(self):
+        pool = Rv1Pool(R_gpu, slots=True)
+        execution = self.alloc(pool, rr(nslots=1, gpu_per_slot=1))
+        entry = execution["R_lite"][0]
+        self.assertEqual(entry["slots"][0]["gpu"], entry["children"]["gpu"])
+
+    def test_slots_dropped_by_pool(self):
+        pool = Rv1Pool(R_4x4, slots=True)
+        execution = self.alloc(pool, rr(nslots=3))
+        R = {"version": 1, "execution": execution}
+        self.assertNotIn("slots", Rv1Pool(R).to_dict()["execution"]["R_lite"][0])
+
+    def test_slots_dropped_by_rv1set(self):
+        pool = Rv1Pool(R_4x4, slots=True)
+        execution = self.alloc(pool, rr(nslots=3))
+        R = {"version": 1, "execution": execution}
+        rset = Rv1Set(R)
+        for result in (rset, rset.copy(), rset.union(Rv1Set(R_4x4))):
+            for entry in result.to_dict()["execution"]["R_lite"]:
+                self.assertNotIn("slots", entry)
 
 
 if __name__ == "__main__":
