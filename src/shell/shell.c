@@ -757,6 +757,18 @@ static json_t *flux_shell_get_rank_info_object (flux_shell_t *shell, int rank)
     if (o == NULL)
         return NULL;
 
+    /* Add the slot groups of the rank, from RFC 20 slots in R or created
+     * by the shell. The resources above may include resources in no
+     * group, which the shell does not use.
+     */
+    if (json_object_set_new (o,
+                             "slots",
+                             slotmap_slots_json (shell->info->slotmap,
+                                                 rank)) < 0) {
+        json_decref (o);
+        return NULL;
+    }
+
     if (json_object_set_new (cache, key, o) < 0) {
         errno = ENOMEM;
         return NULL;
