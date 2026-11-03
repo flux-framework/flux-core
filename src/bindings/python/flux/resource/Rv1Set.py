@@ -72,6 +72,10 @@ class Rv1Set(ResourceSetImplementation):
         self._ranks: Dict[int, dict] = {}
         self._properties: Dict[str, Set[int]] = {}
         self._scheduling = None
+        # RFC 20 task slots by rank, set only by Rv1Pool for an allocation,
+        # each a tuple of (label, count, core, gpu) groups with idset
+        # strings. Slots in R are otherwise ignored.
+        self._slots = None
 
         if arg is None:
             return
@@ -289,6 +293,7 @@ class Rv1Set(ResourceSetImplementation):
                 self._properties[prop] |= ranks
             else:
                 self._properties[prop] = set(ranks)
+        self._drop_slots()
 
     def add(self, other: "Rv1Set") -> None:
         """Add ranks from *other* into self (mutating).
@@ -318,6 +323,7 @@ class Rv1Set(ResourceSetImplementation):
                     self._properties[prop] |= added
                 else:
                     self._properties[prop] = set(added)
+        self._drop_slots()
 
     def remove_ranks(self, ranks) -> "Rv1Set":
         """Remove *ranks* from this set (mutating)."""
@@ -327,6 +333,7 @@ class Rv1Set(ResourceSetImplementation):
             self._ranks.pop(rank, None)
             for prop_ranks in self._properties.values():
                 prop_ranks.discard(rank)
+        self._update_slots()
         return self
 
     def set_property(self, name: str, ranks=None) -> "Rv1Set":
@@ -418,24 +425,37 @@ class Rv1Set(ResourceSetImplementation):
 
     def _build_dict(self) -> dict:
         """Build the Rv1 R JSON dict from internal state."""
+        # Slots describe one allocation. append() and add() drop them,
+        # and remove_ranks() drops those of removed ranks.
+        slots = getattr(self, "_slots", None) or {}
         by_resources: Dict[tuple, List[int]] = {}
         for rank, info in self._ranks.items():
-            key = (frozenset(info["cores"]), frozenset(info["gpus"]))
+            key = (
+                frozenset(info["cores"]),
+                frozenset(info["gpus"]),
+                slots.get(rank),
+            )
             by_resources.setdefault(key, []).append(rank)
 
         R_lite = []
-        for (cores, gpus), ranks in sorted(
+        for (cores, gpus, rank_slots), ranks in sorted(
             by_resources.items(), key=lambda item: min(item[1])
         ):
             children: dict = {"core": str(IDset(cores))}
             if gpus:
                 children["gpu"] = str(IDset(gpus))
-            R_lite.append(
-                {
-                    "rank": str(IDset(ranks)),
-                    "children": children,
-                }
-            )
+            entry = {
+                "rank": str(IDset(ranks)),
+                "children": children,
+            }
+            if rank_slots is not None:
+                entry["slots"] = []
+                for label, count, core, gpu in rank_slots:
+                    group = {"label": label, "count": count, "core": core}
+                    if gpu:
+                        group["gpu"] = gpu
+                    entry["slots"].append(group)
+            R_lite.append(entry)
 
         execution: dict = {
             "R_lite": R_lite,
@@ -464,6 +484,31 @@ class Rv1Set(ResourceSetImplementation):
     # ------------------------------------------------------------------
     # Internal helpers
     # ------------------------------------------------------------------
+
+    def _drop_slots(self) -> None:
+        """Drop slots after ranks are added.
+
+        Slots describe one allocation, and added ranks have none, so drop
+        them rather than emit R with slots on only some ranks, which the job
+        shell rejects.
+        """
+        self._slots = None
+
+    def _update_slots(self) -> None:
+        """Keep slots and nslots consistent after ranks are removed.
+
+        Drop the slots of ranks no longer in the set, and recompute nslots
+        from the remaining slots, since the job shell rejects R whose
+        nslots is not the sum of its slot counts.
+        """
+        slots = getattr(self, "_slots", None)
+        if slots:
+            self._slots = {r: s for r, s in slots.items() if r in self._ranks}
+            self._nslots = sum(
+                count
+                for rank_slots in self._slots.values()
+                for _, count, _, _ in rank_slots
+            )
 
     def _copy_from_ranks(self, rank_set: set) -> "Rv1Set":
         """Return a new Rv1Set containing only the given ranks."""
