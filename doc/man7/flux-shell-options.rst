@@ -272,6 +272,10 @@ CPU AFFINITY
 
     For a 4-task job on a node with 8 cores, each task receives 2 cores.
 
+    If the scheduler assigned RFC 20 task slots in *R*, the shell is bound
+    to the cores of its slot groups, and the tasks of each group are
+    distributed over the cores of the group.
+
   **map:LIST**
     Explicitly specify CPU binding for each task using a semicolon-delimited
     list. Each entry can use :linux:man7:`hwloc` list, bitmask, or taskset
@@ -340,6 +344,10 @@ GPU AFFINITY
     .. code-block:: console
 
       $ flux run -n 4 -o gpu-affinity=per-task myapp
+
+    If the scheduler assigned RFC 20 task slots in *R*, only the GPUs of
+    the shell's slot groups are used, and the GPUs of each group are
+    divided among the tasks of the group.
 
   **map:LIST**
     Explicitly specify GPU assignment for each task using a semicolon-delimited
