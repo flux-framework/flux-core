@@ -568,7 +568,6 @@ check_PROGRAMS = \
 	ingest/submitbench \
 	sched-simple/jj-reader \
 	sched-simple/jjc-reader \
-	shell/rcalc \
 	shell/slotmap \
 	shell/mpir \
 	debug/stall \
@@ -866,12 +865,6 @@ request_req_la_SOURCES = request/req.c
 request_req_la_CPPFLAGS = $(test_cppflags)
 request_req_la_LDFLAGS = $(fluxmod_ldflags) -module -rpath /nowher
 request_req_la_LIBADD = $(test_ldadd)
-
-shell_rcalc_SOURCES = shell/rcalc.c
-shell_rcalc_CPPFLAGS = $(test_cppflags)
-shell_rcalc_LDADD = $(top_builddir)/src/shell/libshell.la \
-	$(test_ldadd)
-shell_rcalc_LDFLAGS = $(test_ldflags)
 
 shell_slotmap_SOURCES = shell/slotmap.c
 shell_slotmap_CPPFLAGS = $(test_cppflags)
