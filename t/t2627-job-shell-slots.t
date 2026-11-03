@@ -318,6 +318,178 @@ test_expect_success 'taskmap plugin with slots in R works' '
 	flux job taskmap --to=multiline $id >map-reverse.expected &&
 	test_cmp map-reverse.expected map-reverse.out
 '
+#
+# Multiple tasks bound to slot labels, as for RFC 14 "or" slots, where the
+# scheduler chooses a label for each slot and the other labels are unused
+#
+test_expect_success 'create or slots test script' '
+	cat <<-"EOF" >app.sh &&
+	#!/bin/sh
+	echo $FLUX_TASK_RANK: $1 $(flux getattr rank)
+	EOF
+	chmod +x app.sh
+'
+# Usage: or_jobspec R
+# Create a jobspec with tasks app.sh alpha (slot alpha), app.sh beta (slot
+# beta), and app.sh gamma (slot gamma), using alloc-bypass R.
+or_jobspec() {
+	flux run --dry-run -N2 --setattr=system.alloc-bypass.R="$1" \
+	    ./app.sh alpha | \
+	    jq ".resources[0].with[0].label = \"alpha\" |
+	        .tasks = [
+	          (.tasks[0] | .slot = \"alpha\"),
+	          (.tasks[0] | .slot = \"beta\" | .command[1] = \"beta\"),
+	          (.tasks[0] | .slot = \"gamma\" | .command[1] = \"gamma\")
+	        ] |
+	        .tasks[].count = {\"per_slot\": 1}"
+}
+# Usage: or_R SLOTS0 SLOTS1
+# Create R with 4 cores on ranks 0 and 1 with slots SLOTS0 and SLOTS1, each
+# an object of label: group
+or_R() {
+	flux R encode -r 0-1 -c 0-3 | \
+	    jq -c --argjson s0 "$1" --argjson s1 "$2" "$groups
+		.execution.R_lite = [
+		    (.execution.R_lite[0] | .rank = \"0\" | .slots = (\$s0 | groups)),
+		    (.execution.R_lite[0] | .rank = \"1\" | .slots = (\$s1 | groups))]"
+}
+test_expect_success 'or slots: each rank runs the task of its slot label' '
+	or_R "{\"alpha\":{\"count\":2,\"core\":\"0-3\"}}" \
+	    "{\"beta\":{\"count\":2,\"core\":\"0-3\"}}" >R.or &&
+	or_jobspec "$(cat R.or)" >or.json &&
+	id=$(flux job submit or.json) &&
+	flux job attach $id | sort -n >or.out &&
+	cat <<-EOF >or.expected &&
+	0: alpha 0
+	1: alpha 0
+	2: beta 1
+	3: beta 1
+	EOF
+	test_cmp or.expected or.out
+'
+test_expect_success 'or slots: tasks on one rank run the task of their slot' '
+	or_R "{\"alpha\":{\"count\":1,\"core\":\"0-1\"},\
+\"beta\":{\"count\":1,\"core\":\"2-3\"}}" \
+	    "{\"gamma\":{\"count\":2,\"core\":\"0-3\"}}" >R.or-mixed &&
+	or_jobspec "$(cat R.or-mixed)" >or-mixed.json &&
+	id=$(flux job submit or-mixed.json) &&
+	flux job attach $id | sort -n >or-mixed.out &&
+	cat <<-EOF >or-mixed.expected &&
+	0: alpha 0
+	1: beta 0
+	2: gamma 1
+	3: gamma 1
+	EOF
+	test_cmp or-mixed.expected or-mixed.out
+'
+test_expect_success 'or slots: task slot info reports the slot label' '
+	cat <<-EOF >or-info.lua &&
+	plugin.searchpath = "${PLUGINPATH}"
+	plugin.load { file = "slot-info.so" }
+	EOF
+	jq ".attributes.system.shell.options.userrc = \"or-info.lua\"" \
+	    or-mixed.json >or-info.json &&
+	id=$(flux job submit or-info.json) &&
+	flux job attach $id 2>&1 | sed -n "s/^.*slot-info: //p" | \
+	    grep "^task" | sort -n -k2 >or-info.out &&
+	test_debug "cat or-info.out" &&
+	grep "task 0 slot: .*\"label\":\"alpha\"" or-info.out &&
+	grep "task 1 slot: .*\"label\":\"beta\"" or-info.out &&
+	grep "task 2 slot: .*\"label\":\"gamma\"" or-info.out
+'
+test_expect_success 'or slots: cyclic taskmap runs the task of each slot' '
+	jq ".attributes.system.shell.options.taskmap =
+	    {\"scheme\": \"cyclic\", \"value\": \"\"}" \
+	    or-mixed.json >or-cyclic.json &&
+	id=$(flux job submit or-cyclic.json) &&
+	flux job attach $id | sort -n >or-cyclic.out &&
+	cat <<-EOF >or-cyclic.expected &&
+	0: alpha 0
+	1: gamma 1
+	2: beta 0
+	3: gamma 1
+	EOF
+	test_cmp or-cyclic.expected or-cyclic.out
+'
+test_expect_success 'or slots: without slots in R the job fails' '
+	or_jobspec "$(cat R.noslots)" >or-noslots.json &&
+	id=$(flux job submit or-noslots.json) &&
+	test_must_fail flux job attach $id 2>or-noslots.err &&
+	test_debug "cat or-noslots.err" &&
+	grep "R has no slots, but jobspec uses multiple task slot labels" \
+	    or-noslots.err
+'
+test_expect_success 'or slots: per-resource with multiple labels fails' '
+	jq ".attributes.system.shell.options[\"per-resource\"] =
+	    {\"type\": \"node\"}" or.json >or-per-resource.json &&
+	id=$(flux job submit or-per-resource.json) &&
+	test_must_fail flux job attach $id 2>or-per-resource.err &&
+	test_debug "cat or-per-resource.err" &&
+	grep "per-resource cannot be used with multiple task slot labels" \
+	    or-per-resource.err
+'
+test_expect_success 'tasks with one slot label run without slots in R' '
+	jq ".tasks[1].slot = \"alpha\" | .tasks[2].slot = \"alpha\"" \
+	    or-noslots.json >one-label.json &&
+	id=$(flux job submit one-label.json) &&
+	flux job attach $id | sort -n >one-label.out &&
+	test_debug "cat one-label.out" &&
+	test $(grep -c ": alpha " one-label.out) -eq 2
+'
+test_expect_success 'or slots: slot label not in tasks fails with an error' '
+	or_R "{\"alpha\":{\"count\":2,\"core\":\"0-3\"}}" \
+	    "{\"delta\":{\"count\":2,\"core\":\"0-3\"}}" >R.or-bad &&
+	or_jobspec "$(cat R.or-bad)" >or-bad.json &&
+	id=$(flux job submit or-bad.json) &&
+	test_must_fail flux job attach $id 2>or-bad.err &&
+	test_debug "cat or-bad.err" &&
+	grep "R slot label delta is not the slot label of a jobspec task" \
+	    or-bad.err
+'
+test_expect_success 'or slots: single task with other R slot labels fails' '
+	or_R "{\"small\":{\"count\":2,\"core\":\"0-3\"}}" \
+	    "{\"big\":{\"count\":1,\"core\":\"0-3\"}}" >R.or-sched &&
+	test_must_fail flux run -N2 -n3 \
+	    --setattr=system.alloc-bypass.R="$(cat R.or-sched)" \
+	    ./app.sh default 2>or-sched.err &&
+	test_debug "cat or-sched.err" &&
+	grep "R slot label .* is not the slot label of a jobspec task" \
+	    or-sched.err
+'
+test_expect_success 'MPMD: each task runs per_slot tasks in its slots' '
+	or_R "{\"alpha\":{\"count\":2,\"core\":\"0-1\"},\
+\"beta\":{\"count\":1,\"core\":\"2-3\"}}" \
+	    "{\"alpha\":{\"count\":2,\"core\":\"0-1\"}}" >R.mpmd &&
+	or_jobspec "$(cat R.mpmd)" | \
+	    jq ".tasks[1].count = {\"per_slot\": 3}" >mpmd.json &&
+	id=$(flux job submit mpmd.json) &&
+	flux job attach $id | sort -n >mpmd.out &&
+	test_debug "cat mpmd.out" &&
+	test $(grep -c ": alpha 0$" mpmd.out) -eq 2 &&
+	test $(grep -c ": beta 0$" mpmd.out) -eq 3 &&
+	test $(grep -c ": alpha 1$" mpmd.out) -eq 2 &&
+	test $(wc -l <mpmd.out) -eq 7
+'
+test_expect_success 'MPMD: task slot info reports per_slot tasks' '
+	cat <<-EOF >mpmd-info.lua &&
+	plugin.searchpath = "${PLUGINPATH}"
+	plugin.load { file = "slot-info.so" }
+	EOF
+	jq ".attributes.system.shell.options.userrc = \"mpmd-info.lua\"" \
+	    mpmd.json >mpmd-info.json &&
+	id=$(flux job submit mpmd-info.json) &&
+	flux job attach $id 2>&1 | sed -n "s/^.*slot-info: //p" | \
+	    grep "label\":\"beta" | grep "^task" >mpmd-info.out &&
+	test_debug "cat mpmd-info.out" &&
+	test $(grep -c "\"count\":1,.*\"ntasks\":3" mpmd-info.out) -eq 3
+'
+test_expect_success 'MPMD: a total task count with multiple tasks fails' '
+	jq ".tasks[1].count = {\"total\": 3}" mpmd.json >mpmd-total.json &&
+	id=$(flux job submit mpmd-total.json) &&
+	test_must_fail flux job attach $id 2>mpmd-total.err &&
+	test_debug "cat mpmd-total.err" &&
+	grep "count must be per_slot with multiple tasks" mpmd-total.err
+'
 test_expect_success 'unload alloc-bypass plugin' '
 	flux jobtap remove alloc-bypass.so
 '
