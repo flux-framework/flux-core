@@ -596,6 +596,18 @@ TASK MAPPING
 
     $ flux submit --taskmap=cyclic myapp
 
+.. option:: per-resource
+
+  Distribute tasks per resource instead of per task slot. This option is
+  an object with required key ``type``, either ``node`` or ``core``, and
+  optional key ``count``, the number of tasks to run per resource of that
+  type (default 1). It is set by the per-resource options of
+  :man1:`flux-submit`, such as :option:`flux-submit --tasks-per-node`.
+
+  The shell creates one task slot per resource of ``type`` from all
+  resources in *R*. Any RFC 20 task slots assigned by the scheduler in
+  *R* are ignored.
+
 PMI CONFIGURATION
 =================
 
