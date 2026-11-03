@@ -494,6 +494,25 @@ test_expect_success 'a total task count of 0 fails' '
 	test_debug "cat total0.err" &&
 	grep "count total must be > 0" total0.err
 '
+test_expect_success 'or slots: tasks sharing a slot label with slots fail' '
+	jq ".tasks[1].slot = \"alpha\"" or.json >shared.json &&
+	id=$(flux job submit shared.json) &&
+	test_must_fail flux job attach $id 2>shared.err &&
+	test_debug "cat shared.err" &&
+	grep "multiple tasks bound to slot label alpha are not supported" \
+	    shared.err
+'
+test_expect_success 'or slots: tasks sharing an unassigned slot label work' '
+	jq ".tasks[2].slot = \"beta\"" or.json >shared-unused.json &&
+	or_R "[{\"label\":\"alpha\",\"count\":2,\"core\":\"0-3\"}]" \
+	    "[{\"label\":\"alpha\",\"count\":2,\"core\":\"0-3\"}]" >R.or-alpha &&
+	jq ".attributes.system[\"alloc-bypass\"].R = $(cat R.or-alpha)" \
+	    shared-unused.json >shared-unused2.json &&
+	id=$(flux job submit shared-unused2.json) &&
+	flux job attach $id | sort -n >shared-unused.out &&
+	test_debug "cat shared-unused.out" &&
+	test $(grep -c ": alpha " shared-unused.out) -eq 4
+'
 test_expect_success 'unload alloc-bypass plugin' '
 	flux jobtap remove alloc-bypass.so
 '
