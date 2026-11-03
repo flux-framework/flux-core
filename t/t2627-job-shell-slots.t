@@ -428,13 +428,14 @@ test_expect_success 'or slots: per-resource with multiple labels fails' '
 	grep "per-resource cannot be used with multiple task slot labels" \
 	    or-per-resource.err
 '
-test_expect_success 'tasks with one slot label run without slots in R' '
+test_expect_success 'tasks sharing one slot label without slots in R fail' '
 	jq ".tasks[1].slot = \"alpha\" | .tasks[2].slot = \"alpha\"" \
 	    or-noslots.json >one-label.json &&
 	id=$(flux job submit one-label.json) &&
-	flux job attach $id | sort -n >one-label.out &&
-	test_debug "cat one-label.out" &&
-	test $(grep -c ": alpha " one-label.out) -eq 2
+	test_must_fail flux job attach $id 2>one-label.err &&
+	test_debug "cat one-label.err" &&
+	grep "multiple tasks bound to slot label alpha are not supported" \
+	    one-label.err
 '
 test_expect_success 'or slots: slot label not in tasks fails with an error' '
 	or_R "{\"alpha\":{\"count\":2,\"core\":\"0-3\"}}" \
@@ -489,6 +490,25 @@ test_expect_success 'MPMD: a total task count with multiple tasks fails' '
 	test_must_fail flux job attach $id 2>mpmd-total.err &&
 	test_debug "cat mpmd-total.err" &&
 	grep "count must be per_slot with multiple tasks" mpmd-total.err
+'
+test_expect_success 'or slots: tasks sharing a slot label with slots fail' '
+	jq ".tasks[1].slot = \"alpha\"" or.json >shared.json &&
+	id=$(flux job submit shared.json) &&
+	test_must_fail flux job attach $id 2>shared.err &&
+	test_debug "cat shared.err" &&
+	grep "multiple tasks bound to slot label alpha are not supported" \
+	    shared.err
+'
+test_expect_success 'or slots: tasks sharing an unassigned slot label work' '
+	jq ".tasks[2].slot = \"beta\"" or.json >shared-unused.json &&
+	or_R "{\"alpha\":{\"count\":2,\"core\":\"0-3\"}}" \
+	    "{\"alpha\":{\"count\":2,\"core\":\"0-3\"}}" >R.or-alpha &&
+	jq ".attributes.system[\"alloc-bypass\"].R = $(cat R.or-alpha)" \
+	    shared-unused.json >shared-unused2.json &&
+	id=$(flux job submit shared-unused2.json) &&
+	flux job attach $id | sort -n >shared-unused.out &&
+	test_debug "cat shared-unused.out" &&
+	test $(grep -c ": alpha " shared-unused.out) -eq 4
 '
 test_expect_success 'unload alloc-bypass plugin' '
 	flux jobtap remove alloc-bypass.so
