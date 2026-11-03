@@ -87,6 +87,18 @@ error:
     return NULL;
 }
 
+/*  Return the command of the jobspec task bound to the label of the slot
+ *  of `task`.
+ */
+static json_t *task_command (struct shell_info *info,
+                             struct shell_task *task)
+{
+    const char *label = NULL;
+
+    (void) json_unpack (task->slot, "{s:s}", "label", &label);
+    return jobspec_task_command (info->jobspec, label);
+}
+
 struct shell_task *shell_task_create (flux_shell_t *shell,
                                       int index,
                                       int taskid)
@@ -94,6 +106,7 @@ struct shell_task *shell_task_create (flux_shell_t *shell,
     struct shell_info *info = shell->info;
     struct shell_task *task;
     const char *key;
+    json_t *command;
     json_t *entry;
     size_t i;
 
@@ -117,7 +130,11 @@ struct shell_task *shell_task_create (flux_shell_t *shell,
      */
     if (flux_cmd_setopt (task->cmd, "stdin_BUFSIZE", "32M") < 0)
         goto error;
-    json_array_foreach (info->jobspec->command, i, entry) {
+    if (!(command = task_command (info, task))) {
+        errno = ENOENT;
+        goto error;
+    }
+    json_array_foreach (command, i, entry) {
         if (flux_cmd_argv_append (task->cmd, json_string_value (entry)) < 0)
             goto error;
     }

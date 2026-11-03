@@ -92,27 +92,43 @@ static flux_future_t *lookup_jobspec (flux_t *h, flux_jobid_t jobid)
     return f;
 }
 
+/*  Return true if jobspec tasks use more than one slot label.
+ */
+static bool jobspec_has_many_labels (struct jobspec *jobspec)
+{
+    const char **labels = jobspec->labels;
+
+    for (int i = 1; labels[i]; i++) {
+        if (!streq (labels[i], labels[0]))
+            return true;
+    }
+    return false;
+}
+
 /*  Create slots in `sm` from the jobspec if R has no slots or the
- *  per-resource shell option is set, with the jobspec slot label, and
- *  return the number of tasks to distribute over the slots in `ntasksp`.
+ *  per-resource shell option is set, with the slot label of the first
+ *  jobspec task, and return the number of tasks to distribute over the
+ *  slots in `ntasksp`.
  */
 static int shell_info_create_slots (struct shell_info *info,
                                     struct slotmap *sm,
                                     int *ntasksp)
 {
     struct jobspec *jobspec = info->jobspec;
-    const char *labels[] = {
-        jobspec->slot_label ? jobspec->slot_label : SLOTMAP_DEFAULT_LABEL,
-        NULL
-    };
     int ntasks = jobspec->task_count;
     flux_error_t error;
 
     if (jobspec->per_resource != NULL) {
         /*  One slot per resource, and per_resource_count tasks per slot.
+         *  These slots ignore slots in R, so they can only have one label.
          */
+        if (jobspec_has_many_labels (jobspec)) {
+            shell_log_error ("per-resource cannot be used with multiple"
+                             " task slot labels");
+            return -1;
+        }
         if (slotmap_set_slots_per_resource (sm,
-                                            labels[0],
+                                            jobspec->labels[0],
                                             jobspec->per_resource,
                                             &error) < 0) {
             shell_log_error ("error distributing %d tasks per-%s over R: %s",
@@ -126,24 +142,45 @@ static int shell_info_create_slots (struct shell_info *info,
     else if (slotmap_has_slots (sm)) {
         const char *label;
 
-        /*  Use RFC 20 slots from R. RFC 20 requires the label of each slot
-         *  group to be that of a task slot in the jobspec, so another label
-         *  is an error.
+        /*  Use RFC 20 slots from R. With multiple tasks, e.g. for "or"
+         *  slots, the scheduler chose which labels to assign. RFC 20
+         *  requires the label of each slot group to be that of a task slot
+         *  in the jobspec, so a label of no jobspec task is an error.
          */
-        if ((label = slotmap_unknown_label (sm, labels))) {
+        if ((label = slotmap_unknown_label (sm, jobspec->labels))) {
             shell_log_error ("R slot label %s is not the slot label of a"
                              " jobspec task",
                              label);
             return -1;
         }
+        /*  Each task runs per_slot tasks in each slot with its label.
+         */
+        for (int i = 0; jobspec->labels[i]; i++) {
+            if (jobspec->per_slot[i] > 0
+                && slotmap_set_per_slot (sm,
+                                         jobspec->labels[i],
+                                         jobspec->per_slot[i]) < 0) {
+                shell_log_errno ("error setting tasks per slot");
+                return -1;
+            }
+        }
     }
     else {
+        /*  RFC 20 requires slots in R if jobspec tasks use more than one
+         *  slot label, since only R says which label the scheduler chose
+         *  for each node.
+         */
+        if (jobspec_has_many_labels (jobspec)) {
+            shell_log_error ("R has no slots, but jobspec uses multiple"
+                             " task slot labels");
+            return -1;
+        }
         /*  Create one slot per task, each with the cores and gpus of a
          *  jobspec slot, so tasks are placed as by the original shell
          *  task distribution.
          */
         if (slotmap_set_slots_even (sm,
-                                    labels[0],
+                                    jobspec->labels[0],
                                     ntasks,
                                     jobspec->cores_per_slot,
                                     &error) < 0) {
