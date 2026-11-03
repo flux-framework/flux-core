@@ -638,5 +638,29 @@ class TestContainerExclusiveNodeCount(unittest.TestCase):
         pool.check_feasibility(req)
 
 
+class TestTreePoolSlots(unittest.TestCase):
+    """RFC 20 task slots in R allocated by TreePool use the jobspec label."""
+
+    def test_slot_label_from_jobspec(self):
+        jobspec = {
+            "version": 1,
+            "resources": [
+                {
+                    "type": "slot",
+                    "count": 1,
+                    "label": "foo",
+                    "with": [{"type": "core", "count": 1}],
+                }
+            ],
+            "tasks": [{"command": ["true"], "slot": "foo", "count": {"total": 1}}],
+            "attributes": {"system": {"duration": 0}},
+        }
+        pool = TreePool(copy.deepcopy(R_2NODE), slots=True)
+        request = pool.parse_resource_request(jobspec)
+        self.assertEqual(request.slot_label, "foo")
+        execution = pool.alloc(1, request).to_dict()["execution"]
+        self.assertEqual(execution["R_lite"][0]["slots"][0]["label"], "foo")
+
+
 if __name__ == "__main__":
     unittest.main(testRunner=TAPTestRunner())
