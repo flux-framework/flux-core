@@ -72,6 +72,10 @@ class Rv1Set(ResourceSetImplementation):
         self._ranks: Dict[int, dict] = {}
         self._properties: Dict[str, Set[int]] = {}
         self._scheduling = None
+        # RFC 20 task slots by rank, set only by Rv1Pool for an allocation,
+        # each a tuple of (label, count, core, gpu) groups with idset
+        # strings. Slots in R are otherwise ignored.
+        self._slots = None
 
         if arg is None:
             return
@@ -418,24 +422,37 @@ class Rv1Set(ResourceSetImplementation):
 
     def _build_dict(self) -> dict:
         """Build the Rv1 R JSON dict from internal state."""
+        # Slots describe one allocation, so a rank added to the set after
+        # it was allocated, e.g. by append(), has none.
+        slots = getattr(self, "_slots", None) or {}
         by_resources: Dict[tuple, List[int]] = {}
         for rank, info in self._ranks.items():
-            key = (frozenset(info["cores"]), frozenset(info["gpus"]))
+            key = (
+                frozenset(info["cores"]),
+                frozenset(info["gpus"]),
+                slots.get(rank),
+            )
             by_resources.setdefault(key, []).append(rank)
 
         R_lite = []
-        for (cores, gpus), ranks in sorted(
+        for (cores, gpus, rank_slots), ranks in sorted(
             by_resources.items(), key=lambda item: min(item[1])
         ):
             children: dict = {"core": str(IDset(cores))}
             if gpus:
                 children["gpu"] = str(IDset(gpus))
-            R_lite.append(
-                {
-                    "rank": str(IDset(ranks)),
-                    "children": children,
-                }
-            )
+            entry = {
+                "rank": str(IDset(ranks)),
+                "children": children,
+            }
+            if rank_slots is not None:
+                entry["slots"] = []
+                for label, count, core, gpu in rank_slots:
+                    group = {"label": label, "count": count, "core": core}
+                    if gpu:
+                        group["gpu"] = gpu
+                    entry["slots"].append(group)
+            R_lite.append(entry)
 
         execution: dict = {
             "R_lite": R_lite,
