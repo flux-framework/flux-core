@@ -49,6 +49,12 @@ For jobspec version 1, the following keys are also available:
 This summary information is derived from the jobspec by the shell and
 is shared with plugins in order to avoid duplication of effort.
 
+If RFC 20 task slots in :var:`R` have more than one label, then
+:var:`cores_per_slot` and :var:`gpus_per_slot` are averages over all
+slots, and do not describe the slots of any one label. Plugins that need
+the resources of a task slot should use the task ``slot`` info (see
+:man3:`flux_shell_task_get_info`).
+
 Currently only version 1 jobspec is supported.
 
 :func:`flux_shell_jobspec_info_unpack` accomplishes the same thing with
