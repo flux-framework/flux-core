@@ -74,7 +74,9 @@ string with the following layout:
    "broker_rank":i,
    "ntasks":i,
    "taskids":s,
-   "resources": { "ncores":i, "cores":s, ... }
+   "resources": { "ncores":i, "cores":s, ... },
+   "slots": [ { "label":s, "count":i, "ntasks":i, "taskids":s,
+                "cores":s, "gpus":s } ]
 
 where :var:`id` is the shell rank, :var:`name` is the hostname of that shell
 rank, :var:`broker_rank` is the broker rank on which the target shell rank
@@ -82,6 +84,16 @@ of the query is running, :var:`ntasks` is the number of tasks running under
 that shell rank, :var:`taskids` is a list of task id assignments for those
 tasks (an RFC 22 idset string), and :var:`resources` is a dictionary of
 resource name to resource ids assigned to the shell rank.
+
+:var:`slots` is a list of the task slot groups on the shell rank, each
+with its :var:`label`, its number of slots (:var:`count`), the number and
+ids of tasks assigned to it (:var:`ntasks` and :var:`taskids`), and RFC 22
+idsets of its :var:`cores` and :var:`gpus`, which are shared by the tasks
+of the group. A group with no tasks has an empty :var:`taskids`. The
+groups are the RFC 20 task slots assigned by the scheduler in :var:`R`,
+or if :var:`R` has none, one group created by the shell from the jobspec.
+The shell uses only the resources of its groups, which may be fewer than
+:var:`resources`.
 
 :func:`flux_shell_info_unpack` and :func:`flux_shell_rank_info_unpack`
 accomplish the same thing with Jansson-style formatting arguments.
