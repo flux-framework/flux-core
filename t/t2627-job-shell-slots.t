@@ -423,13 +423,14 @@ test_expect_success 'or slots: per-resource with multiple labels fails' '
 	grep "per-resource cannot be used with multiple task slot labels" \
 	    or-per-resource.err
 '
-test_expect_success 'tasks with one slot label run without slots in R' '
+test_expect_success 'tasks sharing one slot label without slots in R fail' '
 	jq ".tasks[1].slot = \"alpha\" | .tasks[2].slot = \"alpha\"" \
 	    or-noslots.json >one-label.json &&
 	id=$(flux job submit one-label.json) &&
-	flux job attach $id | sort -n >one-label.out &&
-	test_debug "cat one-label.out" &&
-	test $(grep -c ": alpha " one-label.out) -eq 2
+	test_must_fail flux job attach $id 2>one-label.err &&
+	test_debug "cat one-label.err" &&
+	grep "multiple tasks bound to slot label alpha are not supported" \
+	    one-label.err
 '
 test_expect_success 'or slots: slot label not in tasks fails with an error' '
 	or_R "[{\"label\":\"alpha\",\"count\":2,\"core\":\"0-3\"}]" \

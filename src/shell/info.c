@@ -93,6 +93,34 @@ static flux_future_t *lookup_jobspec (flux_t *h, flux_jobid_t jobid)
     return f;
 }
 
+/*  Return 0 if no two jobspec tasks are bound to the same slot label with
+ *  slots in `sm`, or to the same slot label at all if R has no slots, since
+ *  then all slots get the label of the first task. Otherwise log an error
+ *  and return -1.
+ *
+ *  The meaning of multiple tasks sharing a slot label, i.e. MPMD across
+ *  shared slots, is not yet defined, so reject it rather than run only the
+ *  first task, which a future definition could contradict.
+ */
+static int check_shared_labels (struct shell_info *info, struct slotmap *sm)
+{
+    const char **labels = info->jobspec->labels;
+
+    for (int i = 0; labels[i]; i++) {
+        for (int j = 0; j < i; j++) {
+            if (streq (labels[i], labels[j])
+                && (!slotmap_has_slots (sm)
+                    || slotmap_count_slots (sm, labels[i]) > 0)) {
+                shell_log_error ("multiple tasks bound to slot label %s"
+                                 " are not supported",
+                                 labels[i]);
+                return -1;
+            }
+        }
+    }
+    return 0;
+}
+
 /*  Return true if jobspec tasks use more than one slot label.
  */
 static bool jobspec_has_many_labels (struct jobspec *jobspec)
@@ -106,10 +134,13 @@ static bool jobspec_has_many_labels (struct jobspec *jobspec)
     return false;
 }
 
-/*  Create slots in `sm` from the jobspec if R has no slots or the
- *  per-resource shell option is set, with the slot label of the first
- *  jobspec task, and return the number of tasks to distribute over the
- *  slots in `ntasksp`.
+/*  Check that no two jobspec tasks share a slot label (see
+ *  check_shared_labels()). Then, if R has no slots or the per-resource
+ *  shell option is set, create slots in `sm` from the jobspec with the
+ *  slot label of the first jobspec task. Otherwise, use the slots in R,
+ *  and set the per_slot task count of each label in `sm` from the jobspec
+ *  task bound to it. Return the number of tasks to distribute over the
+ *  slots in `ntasksp`. Log an error and return -1 on failure.
  */
 static int shell_info_create_slots (struct shell_info *info,
                                     struct slotmap *sm,
@@ -119,6 +150,8 @@ static int shell_info_create_slots (struct shell_info *info,
     int ntasks = jobspec->task_count;
     flux_error_t error;
 
+    if (check_shared_labels (info, sm) < 0)
+        return -1;
     if (jobspec->per_resource != NULL) {
         int n;
 
