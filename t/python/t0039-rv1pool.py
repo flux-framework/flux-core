@@ -133,6 +133,20 @@ R_local_props = {
     },
 }
 
+# 2 nodes: rank0 has power=450, rank1 has power=300. A value has no slot
+# of its own in R's properties map (name -> rank idset), so it is folded
+# into the name.
+R_valued_props = {
+    "version": 1,
+    "execution": {
+        "R_lite": [{"rank": "0-1", "children": {"core": "0-1"}}],
+        "starttime": 0,
+        "expiration": 0,
+        "nodelist": ["node0", "node1"],
+        "properties": {"power=450": "0", "power=300": "1"},
+    },
+}
+
 
 class TestRv1PoolConstruct(unittest.TestCase):
     def test_from_dict(self):
@@ -375,6 +389,28 @@ class TestRv1PoolAlloc(unittest.TestCase):
         a = pool.alloc(1, rr(0, 1, 1, constraint={"properties": ["+batch"]}))
         self.assertEqual(a.nnodes(), 1)
         self.assertNotIn("+batch", a._properties)
+
+    def test_alloc_matches_property_with_value(self):
+        # RFC 20: a presence query for the bare name must match a stored
+        # name=value key, whether or not the property has a value.
+        pool = Rv1Pool(R_valued_props)
+        a = pool.alloc(1, rr(0, 1, 1, constraint={"properties": ["power"]}))
+        self.assertEqual(a.nnodes(), 1)
+
+    def test_alloc_matches_literal_name_value_property(self):
+        # The literal key, e.g. "power=450", still matches as before.
+        pool = Rv1Pool(R_valued_props)
+        a = pool.alloc(1, rr(0, 1, 1, constraint={"properties": ["power=450"]}))
+        self.assertEqual(a.nnodes(), 1)
+        self.assertIn("power=450", a._properties)
+
+    def test_alloc_preserves_property_value_in_output_R(self):
+        # The stored key must not be split: a child instance reads its R
+        # through the same name=value convention, so splitting it here
+        # would silently drop the value on the next decode/encode.
+        pool = Rv1Pool(R_valued_props)
+        a = pool.alloc(1, rr(0, 1, 1, constraint={"properties": ["power"]}))
+        self.assertIn("power=450", a.to_dict()["execution"]["properties"])
 
 
 class TestRv1PoolIssue2473(unittest.TestCase):

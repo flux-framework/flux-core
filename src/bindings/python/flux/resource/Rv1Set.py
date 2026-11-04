@@ -527,6 +527,26 @@ class Rv1Set(ResourceSetImplementation):
         {"properties", "hostlist", "ranks", "and", "or", "not"}
     )
 
+    def _has_property(self, rank: int, name: str) -> bool:
+        """Return True if *rank* has the property *name*.
+
+        R has no slot for a property value, so a value is folded into the
+        property name instead (power + 450 -> power=450). A query for the
+        bare name must still match such a key, per RFC 20, without
+        self._properties itself being split: _build_dict() re-emits those
+        keys verbatim into the job's own R, and splitting here would
+        silently drop the value on the next decode/encode (e.g. into a
+        child instance). The literal key, e.g. "power=450", still matches.
+        """
+        if name in self._properties:
+            return rank in self._properties[name]
+        for prop, ranks in self._properties.items():
+            pos = prop.find("=")
+            if pos > 0 and pos < len(prop) - 1 and prop[:pos] == name:
+                if rank in ranks:
+                    return True
+        return False
+
     def _matches_constraint(self, rank: int, info: dict, constraint: dict) -> bool:
         """Return True if *rank* satisfies the RFC 31 *constraint* expression."""
         if not any(op in constraint for op in self._KNOWN_CONSTRAINT_OPS):
@@ -541,14 +561,10 @@ class Rv1Set(ResourceSetImplementation):
                         f"property constraint must be a string, got {type(prop).__name__}"
                     )
                 if prop.startswith("^"):
-                    real = prop[1:]
-                    if real in self._properties and rank in self._properties[real]:
+                    if self._has_property(rank, prop[1:]):
                         return False
                 else:
-                    if (
-                        prop not in self._properties
-                        or rank not in self._properties[prop]
-                    ):
+                    if not self._has_property(rank, prop):
                         return False
             return True
 
