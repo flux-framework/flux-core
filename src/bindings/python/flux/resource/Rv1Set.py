@@ -20,11 +20,13 @@ format.
 """
 
 import json
+import operator
 from collections.abc import Mapping
-from typing import Dict, List, Set
+from typing import Dict, List, Optional, Set
 
 from flux.hostlist import Hostlist
 from flux.idset import IDSET_FLAG_BRACKETS, IDSET_FLAG_RANGE, IDset
+from flux.resource.ResourcePoolImplementation import InfeasibleRequest
 from flux.resource.ResourceSetImplementation import ResourceSetImplementation
 
 # ---------------------------------------------------------------------------
@@ -523,10 +525,6 @@ class Rv1Set(ResourceSetImplementation):
     # Constraint matching (internal)
     # ------------------------------------------------------------------
 
-    _KNOWN_CONSTRAINT_OPS = frozenset(
-        {"properties", "hostlist", "ranks", "and", "or", "not"}
-    )
-
     def _has_property(self, rank: int, name: str) -> bool:
         """Return True if *rank* has the property *name*.
 
@@ -540,20 +538,84 @@ class Rv1Set(ResourceSetImplementation):
         """
         if name in self._properties:
             return rank in self._properties[name]
+        return self._find_folded_value(rank, name) is not None
+
+    def _find_folded_value(self, rank: int, name: str) -> Optional[str]:
+        """Scan stored property keys for one that folds *name* with a value
+        (e.g. "power=450") and covers *rank*. Returns the value, or None if
+        no such folded key covers *rank*.
+        """
         for prop, ranks in self._properties.items():
+            if rank not in ranks:
+                continue
             pos = prop.find("=")
             if pos > 0 and pos < len(prop) - 1 and prop[:pos] == name:
-                if rank in ranks:
-                    return True
-        return False
+                return prop[pos + 1 :]
+        return None
+
+    def _get_property_value(self, rank: int, name: str) -> Optional[str]:
+        """Return the value folded into a stored ``name=value`` key for
+        *rank*, or None if *rank* has no value for *name* (including when
+        the bare name is present with no folded value at all).
+        """
+        return self._find_folded_value(rank, name)
+
+    # Comparison operator prefixes, longest first so "<=" is not mistaken
+    # for "<". Mirrors Fluxion's ComparisonConstraint parsing
+    # (resource/libjobspec/constraint.cpp).
+    _COMPARISON_OPS = (
+        (">=", operator.ge),
+        ("<=", operator.le),
+        (">", operator.gt),
+        ("<", operator.lt),
+    )
+
+    @classmethod
+    def _is_comparison(cls, operands) -> bool:
+        """True if an operand list looks like a comparison, e.g. ["<400"].
+
+        The constraint operator for a comparison is the property name
+        itself, so it is detected by the shape of its single value rather
+        than by a fixed operator vocabulary (RFC 43 convention).
+        """
+        return (
+            isinstance(operands, list)
+            and len(operands) == 1
+            and isinstance(operands[0], str)
+            and operands[0][:1] in ("<", ">")
+        )
+
+    def _matches_comparison(self, rank: int, name: str, raw: str) -> bool:
+        """Return True if *rank*'s folded value for property *name*
+        satisfies the comparison in *raw* (e.g. "<400").
+
+        A rank with no value for *name*, or a value that cannot be read as
+        a number, does not match (mirrors Fluxion's
+        ``ComparisonConstraint::match``).
+        """
+        for prefix, op in self._COMPARISON_OPS:
+            if raw.startswith(prefix):
+                threshold_str = raw[len(prefix) :]
+                break
+        else:
+            raise InfeasibleRequest(f"comparison operator not specified in {raw!r}")
+
+        try:
+            threshold = float(threshold_str)
+        except ValueError:
+            raise InfeasibleRequest(f"comparison value {threshold_str!r} is not a number")
+
+        value_str = self._get_property_value(rank, name)
+        if value_str is None:
+            return False
+        try:
+            value = float(value_str)
+        except ValueError:
+            return False
+        return op(value, threshold)
 
     def _matches_constraint(self, rank: int, info: dict, constraint: dict) -> bool:
         """Return True if *rank* satisfies the RFC 31 *constraint* expression."""
-        if not any(op in constraint for op in self._KNOWN_CONSTRAINT_OPS):
-            raise ValueError(
-                f"unknown constraint operator(s): {list(constraint.keys())}"
-            )
-
         if "properties" in constraint:
             for prop in constraint["properties"]:
                 if not isinstance(prop, str):
@@ -596,4 +658,11 @@ class Rv1Set(ResourceSetImplementation):
                 raise ValueError(f"'not' operand must be a non-empty list, got {ops!r}")
             return not self._matches_constraint(rank, info, ops[0])
 
-        return True  # unreachable given the known-ops check above
+        if len(constraint) == 1:
+            ((name, operands),) = constraint.items()
+            if self._is_comparison(operands):
+                return self._matches_comparison(rank, name, operands[0])
+
+        raise InfeasibleRequest(
+            f"unknown constraint operator(s): {list(constraint.keys())}"
+        )
