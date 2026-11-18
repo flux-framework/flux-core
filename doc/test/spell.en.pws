@@ -1049,6 +1049,7 @@ configurability
 extensibility
 interoperability
 EPEL
+COPR
 pubkey
 builtins
 ignorefail
