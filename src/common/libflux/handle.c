@@ -17,6 +17,7 @@
 #include <string.h>
 #include <errno.h>
 #include <stdbool.h>
+#include <ctype.h>
 #include <dlfcn.h>
 #include <sys/epoll.h>
 #include <poll.h>
@@ -131,6 +132,24 @@ static char *find_file (const char *name, const char *searchpath)
     path = zlist_pop (l);
     zlist_destroy (&l);
     return path;
+}
+
+/* Return true if 'scheme' is a valid URI scheme per RFC 3986:
+ *   scheme = ALPHA *( ALPHA / DIGIT / "+" / "-" / "." )
+ *
+ * N.B. find_connector_dso() finds SCHEME.so with dirwalk_find(), which
+ * uses fnmatch(3). A valid scheme has no fnmatch special characters, so
+ * only a file named exactly SCHEME.so can match.
+ */
+static bool valid_scheme (const char *scheme)
+{
+    if (!scheme || !isalpha ((unsigned char)scheme[0]))
+        return false;
+    for (const char *p = scheme + 1; *p != '\0'; p++) {
+        if (!isalnum ((unsigned char)*p) && !strchr ("+-.", *p))
+            return false;
+    }
+    return true;
 }
 
 static connector_init_f *find_connector_dso (const char *scheme,
@@ -405,6 +424,11 @@ flux_t *flux_open_ex (const char *uri, int flags, flux_error_t *errp)
     if (path) {
         *path = '\0';
         path = strtrim (path + 3, " \t");
+    }
+    if (!valid_scheme (scheme)) {
+        errprintf (errp, "Invalid connector scheme '%s'", scheme);
+        errno = EINVAL;
+        goto error;
     }
     if (!(connector_init = find_connector_builtin (scheme))
         && !(connector_init = find_connector_dso (scheme, &dso, errp)))
