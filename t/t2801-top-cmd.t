@@ -242,6 +242,28 @@ test_expect_success NO_CHAIN_LINT 'flux-top does not exit on recursive failure' 
 	          --timeout=60 flux top ) &&
 	grep -qi "error connecting to Flux" recurse-fail.log
 '
+# A job's user.uri annotation is user-settable, so flux-top must not
+# pass a URI with a scheme other than ssh:// or local:// to the URI
+# resolver when a job is selected. Set a pid: URI on the non-batch
+# job (jobid3), select it (the first entry) and press enter. If flux-top
+# attempted to resolve the URI, a "failed to resolve" popup would appear.
+# Instead flux-top ignores the enter key and quits normally on "q".
+test_expect_success NO_CHAIN_LINT 'flux-top ignores job URI with unsafe scheme' '
+	flux job memo $(cat jobid3) uri=pid:1 &&
+	cat <<-EOF >unsafe-uri-expect.json &&
+	[
+	  { "expect": "bash",  "send": "j" },
+	  { "expect": "bash",  "send": "\n" },
+	  { "expect": ".",     "send": "q" }
+	]
+	EOF
+	$runpty -f asciicast -o unsafe-uri.log \
+		--expect unsafe-uri-expect.json \
+		--timeout=60 flux top &&
+	test_debug "cat unsafe-uri.log" &&
+	test_must_fail grep -i "failed to resolve" unsafe-uri.log &&
+	test_must_fail grep -i "error connecting" unsafe-uri.log
+'
 test_expect_success 'cleanup running jobs' '
 	flux cancel $(cat jobid2) $(cat jobid3) &&
 	flux job wait-event $(cat jobid2) clean &&
