@@ -19,6 +19,8 @@
 #include "src/common/libmissing/argz.h"
 #endif
 #include <libgen.h>
+#include <ctype.h>
+#include <stdbool.h>
 #include <flux/core.h>
 
 #include "src/common/libutil/popen2.h"
@@ -152,6 +154,43 @@ error:
     return rc;
 }
 
+/* Return true if string 's' is non-empty, does not begin with '-', and
+ * consists only of characters in 'allowed' or alphanumerics.
+ */
+static bool valid_token (const char *s, const char *allowed)
+{
+    if (!s || *s == '\0' || *s == '-')
+        return false;
+    for (const char *p = s; *p != '\0'; p++) {
+        if (!isalnum ((unsigned char)*p) && !strchr (allowed, *p))
+            return false;
+    }
+    return true;
+}
+
+/* Validate an ssh URI before it is used to build the ssh command line.
+ * URIs may come from untrusted sources, e.g. job annotations.
+ *
+ * [user@]host is an argument to ssh(1), so it must not begin with '-'
+ * or ssh reads it as an option (e.g. -oProxyCommand=...).
+ *
+ * The path is part of the remote command, which the remote shell
+ * interprets, so allow only characters with no special meaning to it.
+ */
+static bool valid_ssh_uri (struct yuarel *yuri)
+{
+    const char *name_chars = "._-";
+
+    if (yuri->password || yuri->query || yuri->fragment)
+        return false;
+    if (!valid_token (yuri->host, name_chars))
+        return false;
+    if (yuri->username && !valid_token (yuri->username, name_chars))
+        return false;
+    /* N.B. yuri->path does not include leading '/' */
+    return valid_token (yuri->path, "/._-+,@%=");
+}
+
 /* uri_path is interpreted as:
  *   [user@]hostname[:port]/unix-path
  * Sets *argvp, *argbuf (caller must free).
@@ -179,7 +218,7 @@ int build_ssh_command (const char *uri_path,
         errno = EINVAL;
         goto error;
     }
-    if (!yuri.path || !yuri.host || yuri.query || yuri.fragment) {
+    if (!valid_ssh_uri (&yuri)) {
         errno = EINVAL;
         goto error;
     }
