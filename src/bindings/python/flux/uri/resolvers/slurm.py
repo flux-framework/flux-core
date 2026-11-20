@@ -10,11 +10,17 @@
 
 import errno
 import os
+import re
 import subprocess
-from pathlib import PurePath
 
 from flux.hostlist import Hostlist
 from flux.uri import FluxURIResolver, URIResolverPlugin
+
+#  Slurm job ids are integers, optionally followed by an array task id
+#   (JOBID_TASKID) or heterogeneous job component (JOBID+OFFSET).
+#   The jobid is passed as an argument to Slurm commands (scontrol,
+#   squeue, srun), so restrict it to this form.
+SLURM_JOBID_RE = re.compile(r"[0-9]+([_+][0-9]+)?")
 
 
 def slurm_job_pids(jobid):
@@ -108,7 +114,7 @@ class URIResolver(URIResolverPlugin):
         return "Get URI for a Flux instance launched under Slurm"
 
     def resolve(self, uri):
-        jobid = PurePath(uri.path).parts[0]
+        jobid = uri.validated_arg(SLURM_JOBID_RE, "Slurm jobid")
 
         #  Get list of local Slurm job pids from scontrol.
         #  If that fails, then the job might be running remotely, so

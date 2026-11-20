@@ -10,7 +10,6 @@
 
 import os
 import re
-from pathlib import PurePath
 
 from flux.uri import URIResolverPlugin
 
@@ -94,7 +93,7 @@ class URIResolver(URIResolverPlugin):
         from the process environment, or if the process is a flux-broker,
         then from the first child.
         """
-        pid = PurePath(uri.path).parts[0]
+        pid = uri.validated_arg(r"[0-9]+", "PID")
         command = ""
         with open(f"/proc/{pid}/status") as sfile:
             command = sfile.read().split("\t")[1]

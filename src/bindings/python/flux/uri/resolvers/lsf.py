@@ -18,13 +18,18 @@ It can be used like:
 
 import getpass
 import os
+import re
 import shutil
 import subprocess
-from pathlib import PurePath
 
 import flux.hostlist as hostlist
 import yaml
 from flux.uri import FluxURIResolver, URIResolverPlugin
+
+#  LSF job ids are integers, optionally followed by an array index
+#   (JOBID[INDEX]). The jobid is passed as an argument to local commands
+#   and to a remote command via ssh, so restrict it to this form.
+LSF_JOBID_RE = re.compile(r"[0-9]+(\[[0-9]+\])?")
 
 
 def lsf_find_compute_node(jobid):
@@ -109,7 +114,7 @@ class URIResolver(URIResolverPlugin):
         return "Get URI for a Flux instance launched under IBM Spectrum LSF"
 
     def resolve(self, uri):
-        jobid = str(PurePath(uri.path).parts[0])
+        jobid = uri.validated_arg(LSF_JOBID_RE, "LSF jobid")
 
         if "is_compute" in uri.query_dict:
             uri = FluxURIResolver().resolve(f"pid:{lsf_job_pid(jobid)}")

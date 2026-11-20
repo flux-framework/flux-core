@@ -12,6 +12,7 @@ import os
 import platform
 import re
 from abc import ABC, abstractmethod
+from pathlib import PurePosixPath
 from urllib.parse import parse_qs, urlparse
 
 from flux.importer import import_plugins
@@ -123,6 +124,20 @@ class URIResolverURI(URI):
         #  Replace : with :FXX to allow path to be digits only
         super().__init__(uri.replace(":", ":FXX", 1))
         self.path = self.path.replace("FXX", "", 1)
+
+    def validated_arg(self, pattern, name):
+        """Return the first path component of the URI, e.g. a jobid or PID
+
+        Since URIs may come from untrusted sources (e.g. a job's user.uri
+        annotation), raise ValueError if the argument is missing or does
+        not fully match the regular expression ``pattern``.
+        """
+        parts = PurePosixPath(self.path).parts
+        if not parts:
+            raise ValueError(f"{name} required")
+        if not re.fullmatch(pattern, parts[0]):
+            raise ValueError(f"invalid {name} '{parts[0]}'")
+        return parts[0]
 
 
 class URIResolverPlugin(ABC):  # pragma: no cover
