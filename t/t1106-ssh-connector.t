@@ -163,6 +163,68 @@ test_expect_success 'ssh:// with missing path component fails in flux_open()' '
 	grep -q "flux_open:" nopath.out
 '
 
+test_expect_success 'create test ssh that records if it was executed' '
+	cat <<-EOF >ssh-marker.sh &&
+	#!/bin/sh
+	touch $(pwd)/ssh-was-run
+	exit 1
+	EOF
+	chmod +x ssh-marker.sh
+'
+# Usage: test_ssh_uri_rejected URI
+# Ensure that URI is rejected by the ssh connector before ssh is run
+test_ssh_uri_rejected() {
+	rm -f ssh-was-run &&
+	test_must_fail env FLUX_URI="$1" FLUX_SSH=$(pwd)/ssh-marker.sh \
+	    flux getattr size 2>rejected.err &&
+	test_debug "cat rejected.err" &&
+	grep "flux_open:" rejected.err &&
+	test ! -e ssh-was-run
+}
+test_expect_success 'ssh-marker.sh is run for a valid URI' '
+	rm -f ssh-was-run &&
+	test_must_fail env FLUX_URI=ssh://localhost/foo/bar \
+	    FLUX_SSH=$(pwd)/ssh-marker.sh \
+	    flux getattr size &&
+	test -f ssh-was-run
+'
+test_expect_success 'ssh:// with hostname starting with - is rejected' '
+	test_ssh_uri_rejected "ssh://-oProxyCommand=touch%20pwned/foo/bar" &&
+	test_ssh_uri_rejected "ssh://-oProxyCommand=touch pwned/foo/bar" &&
+	test ! -e pwned
+'
+test_expect_success 'ssh:// with username starting with - is rejected' '
+	test_ssh_uri_rejected "ssh://-oProxyCommand=touch%20pwned@localhost/foo" &&
+	test ! -e pwned
+'
+test_expect_success 'ssh:// with hostname with invalid characters is rejected' '
+	test_ssh_uri_rejected "ssh://local;host/foo/bar" &&
+	test_ssh_uri_rejected "ssh://local\$host/foo/bar" &&
+	test_ssh_uri_rejected "ssh://local host/foo/bar"
+'
+test_expect_success 'ssh:// with username with invalid characters is rejected' '
+	test_ssh_uri_rejected "ssh://fr\`ed@localhost/foo/bar" &&
+	test_ssh_uri_rejected "ssh://fr ed@localhost/foo/bar"
+'
+test_expect_success 'ssh:// with password is rejected' '
+	test_ssh_uri_rejected "ssh://fred:secret@localhost/foo/bar"
+'
+test_expect_success 'ssh:// with shell metacharacters in path is rejected' '
+	test_ssh_uri_rejected "ssh://localhost/foo;touch pwned" &&
+	test_ssh_uri_rejected "ssh://localhost/foo\$(touch pwned)" &&
+	test_ssh_uri_rejected "ssh://localhost/foo\`touch pwned\`" &&
+	test_ssh_uri_rejected "ssh://localhost/foo|touch" &&
+	test_ssh_uri_rejected "ssh://localhost/foo&touch" &&
+	test_ssh_uri_rejected "ssh://localhost/foo>bar" &&
+	test_ssh_uri_rejected "ssh://localhost/foo bar" &&
+	test_ssh_uri_rejected "ssh://localhost/foo'\''bar" &&
+	test_ssh_uri_rejected "ssh://localhost/foo\"bar" &&
+	test_ssh_uri_rejected "ssh://localhost/foo\\bar" &&
+	test_ssh_uri_rejected "ssh://localhost/~/foo" &&
+	test_ssh_uri_rejected "ssh://localhost/foo*" &&
+	test_ssh_uri_rejected "ssh://localhost/$(printf "foo\nbar")" &&
+	test ! -e pwned
+'
 test_expect_success 'create test ssh that emits errors on stderr' '
 	cat <<-EOF >ssh.sh &&
 	#!/bin/sh
