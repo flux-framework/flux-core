@@ -191,6 +191,25 @@ test_expect_success 'flux-uri mock testing of slurm resolver works' '
 	test_debug "cat squeue2.err" &&
 	grep -i "empty nodelist" squeue2.err
 '
+test_expect_success 'flux-uri slurm resolver rejects invalid jobids' '
+	for id in -1 --help "1;id" "1 2" "1\$(id)" abc; do
+		( export PATH=$(pwd):$PATH &&
+		  test_expect_code 1 flux uri "slurm:$id" 2>slurm-badid.err ) &&
+		test_debug "cat slurm-badid.err" &&
+		grep -i "invalid Slurm jobid" slurm-badid.err || return 1
+	done
+'
+test_expect_success 'flux-uri slurm resolver accepts array and het jobids' '
+	PATH=$(pwd):$PATH flux uri --local slurm:1234_1 &&
+	PATH=$(pwd):$PATH flux uri --local slurm:1234+1
+'
+test_expect_success 'flux-uri pid resolver rejects invalid pids' '
+	for id in -1 "1;id" abc "1 2"; do
+		test_expect_code 1 flux uri "pid:$id" 2>pid-badid.err &&
+		test_debug "cat pid-badid.err" &&
+		grep -i "invalid PID" pid-badid.err || return 1
+	done
+'
 test_expect_success 'setup fake csm_allocation_query for mock lsf testing' '
 	cat <<-EOF >csm_allocation_query &&
 	#!/bin/sh
@@ -207,6 +226,13 @@ test_expect_success 'flux-uri mock testing of lsf resolver works' '
 	echo $FLUX_URI >lsf.exp &&
 	SHELL=/bin/sh flux uri --local lsf:$LSB_JOBID >lsf.out &&
 	test_cmp lsf.exp lsf.out
+'
+test_expect_success 'flux-uri lsf resolver rejects invalid jobids' '
+	for id in -1 "1;id" "1 2" "1\$(id)" "1\`id\`" abc; do
+		test_expect_code 1 flux uri "lsf:$id" 2>lsf-badid.err &&
+		test_debug "cat lsf-badid.err" &&
+		grep -i "invalid LSF jobid" lsf-badid.err || return 1
+	done
 '
 test_expect_success 'cleanup jobs' '
 	flux cancel --all &&
