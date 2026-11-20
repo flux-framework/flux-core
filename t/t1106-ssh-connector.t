@@ -41,12 +41,19 @@ test_expect_success 'remote PATH is set' '
 	extract_env_command <basic.err >basic.env &&
 	grep -q "^PATH=" basic.env
 '
-test_expect_success 'remote PATH has rundir/bin first' '
-	grep -q "^PATH=$(dirname $TEST_SOCKDIR)/bin:" basic.env
+test_expect_success 'remote PATH does not include rundir/bin by default' '
+	test_must_fail grep "$(dirname $TEST_SOCKDIR)/bin" basic.env
 '
-test_expect_success 'remote PATH includes local flux bindir' '
+test_expect_success 'remote PATH has local flux bindir first' '
 	fbindir=$(dirname $(which flux)) &&
-	grep -q "^PATH=.*:$fbindir" basic.env
+	grep -q "^PATH=$fbindir:" basic.env
+'
+test_expect_success 'ssh:// with FLUX_USE_SSH_RUNDIR_PATH puts rundir/bin first' '
+	FLUX_URI=ssh://localhost${TEST_SOCKDIR} FLUX_SSH=$TEST_SSH \
+	  FLUX_USE_SSH_RUNDIR_PATH=1 \
+	  flux getattr size 2>rundir.err &&
+	extract_env_command <rundir.err >rundir.env &&
+	grep -q "^PATH=$(dirname $TEST_SOCKDIR)/bin:" rundir.env
 '
 test_expect_success 'remote PATH includes system bindirs' '
 	grep -q "^PATH=.*:/bin:/usr/bin" basic.env
@@ -224,6 +231,96 @@ test_expect_success 'ssh:// with shell metacharacters in path is rejected' '
 	test_ssh_uri_rejected "ssh://localhost/foo*" &&
 	test_ssh_uri_rejected "ssh://localhost/$(printf "foo\nbar")" &&
 	test ! -e pwned
+'
+# Simulate a remote system where flux(1) is only available in rundir/bin.
+# The fake ssh replaces each directory in the remote PATH other than
+# rundir/bin with an empty directory, so flux(1) is not found even when
+# it is installed in a system directory such as /usr/bin (and /bin is a
+# symlink to /usr/bin). A fake flux in a user-controlled rundir/bin must
+# not be run unless FLUX_USE_SSH_RUNDIR_PATH is set.
+test_expect_success 'create fake ssh that hides flux in remote PATH' '
+	mkdir -p emptybin &&
+	cat <<-EOF >ssh-nopath.sh &&
+	#!/bin/sh
+	# Usage: ssh-nopath.sh HOST env PATH=DIR:... [VAR=VAL...] CMD...
+	# Run CMD with PATH set to fakerundir/bin (if it was first in PATH)
+	# followed by an empty directory, so flux(1) is otherwise not found.
+	shift
+	newpath=$(pwd)/emptybin
+	case "\$2" in
+	    PATH=*/fakerundir/bin:*)
+	        newpath=$(pwd)/fakerundir/bin:\$newpath
+	        ;;
+	esac
+	cmd=\$1
+	shift 2
+	exec sh -c "\$cmd PATH=\$newpath \$*"
+	EOF
+	chmod +x ssh-nopath.sh &&
+	mkdir -p fakerundir/bin &&
+	cat <<-EOF >fakerundir/bin/flux &&
+	#!/bin/sh
+	: >$(pwd)/fake-flux-was-run
+	exit 1
+	EOF
+	chmod +x fakerundir/bin/flux
+'
+test_expect_success 'flux in URI rundir/bin is not run by default' '
+	rm -f fake-flux-was-run &&
+	test_must_fail env FLUX_URI=ssh://localhost$(pwd)/fakerundir/local-0 \
+	    FLUX_SSH=$(pwd)/ssh-nopath.sh \
+	    flux getattr size 2>notfound.err &&
+	test_debug "cat notfound.err" &&
+	test ! -e fake-flux-was-run
+'
+test_expect_success 'flux_open_ex() gives a hint when flux not found' '
+	cat <<-EOF >notfound.py &&
+	import flux
+	try:
+	    flux.Flux()
+	except OSError as err:
+	    print(err.strerror)
+	EOF
+	FLUX_URI=ssh://localhost$(pwd)/fakerundir/local-0 \
+	    FLUX_SSH=$(pwd)/ssh-nopath.sh \
+	    flux python notfound.py >notfound.out 2>/dev/null &&
+	test_debug "cat notfound.out" &&
+	grep "flux.*not found\\|No such file" notfound.out &&
+	grep "see FLUX_SSH_RCMD in flux-environment(7)" notfound.out
+'
+test_expect_success 'flux_open_ex() shows multi-line remote error on exit 127' '
+	cat <<-EOF >ssh-127.sh &&
+	#!/bin/sh
+	echo "Warning: Permanently added localhost to known hosts." >&2
+	echo "flux: error while loading shared libraries: libfoo.so" >&2
+	exit 127
+	EOF
+	chmod +x ssh-127.sh &&
+	FLUX_URI=ssh://localhost/foo/bar FLUX_SSH=$(pwd)/ssh-127.sh \
+	    flux python notfound.py >ssh127.out 2>/dev/null &&
+	test_debug "cat ssh127.out" &&
+	grep "Permanently added" ssh127.out &&
+	grep "error while loading shared libraries" ssh127.out &&
+	grep "FLUX_SSH_RCMD" ssh127.out
+'
+test_expect_success 'FLUX_USE_SSH_RUNDIR_PATH must be set to 1' '
+	for val in "" 0 yes true 11; do
+		rm -f fake-flux-was-run &&
+		test_must_fail env \
+		    FLUX_URI=ssh://localhost$(pwd)/fakerundir/local-0 \
+		    FLUX_SSH=$(pwd)/ssh-nopath.sh \
+		    FLUX_USE_SSH_RUNDIR_PATH="$val" \
+		    flux getattr size 2>/dev/null &&
+		test ! -e fake-flux-was-run || return 1
+	done
+'
+test_expect_success 'flux in URI rundir/bin is run with FLUX_USE_SSH_RUNDIR_PATH' '
+	rm -f fake-flux-was-run &&
+	test_must_fail env FLUX_URI=ssh://localhost$(pwd)/fakerundir/local-0 \
+	    FLUX_SSH=$(pwd)/ssh-nopath.sh \
+	    FLUX_USE_SSH_RUNDIR_PATH=1 \
+	    flux getattr size &&
+	test -f fake-flux-was-run
 '
 test_expect_success 'create test ssh that emits errors on stderr' '
 	cat <<-EOF >ssh.sh &&
