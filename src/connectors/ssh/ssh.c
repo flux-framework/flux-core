@@ -12,6 +12,7 @@
 #include "config.h"
 #endif
 #include <sys/param.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #ifdef HAVE_ARGZ_ADD
 #include <argz.h>
@@ -40,6 +41,7 @@
 #include "src/common/libmissing/secure_getenv.h"
 #endif
 #include "src/common/librouter/usock.h"
+#include "ccan/str/str.h"
 
 struct ssh_connector {
     struct usock_client *uclient;
@@ -114,7 +116,17 @@ static const char *which_dir (const char *prog, char *buf, size_t size)
     return result;
 }
 
-static int make_path (char *path, size_t size, const char *sockpath)
+/* Build PATH=... for the remote flux command.
+ *
+ * If use_rundir is true, prepend rundir/bin, where rundir is the directory
+ * containing the remote socket. The broker places a flux(1) symlink there
+ * (see #5583). Since rundir comes from the URI and is controlled by the
+ * instance owner, only do this when requested.
+ */
+static int make_path (char *path,
+                      size_t size,
+                      const char *sockpath,
+                      bool use_rundir)
 {
     char *sockpath_cpy;
     char buf[1024];
@@ -126,27 +138,29 @@ static int make_path (char *path, size_t size, const char *sockpath)
         || !(sockpath_cpy = strdup (sockpath)))
         return -1;
 
-    // append rundir/bin
-    rundir = dirname (sockpath_cpy);
-    if (rundir[0] != '/') {
-        if (strlcat (path, "/", size) >= size)
+    // prepend rundir/bin if requested
+    if (use_rundir) {
+        rundir = dirname (sockpath_cpy);
+        if (rundir[0] != '/') {
+            if (strlcat (path, "/", size) >= size)
+                goto error;
+        }
+        if (strlcat (path, rundir, size) >= size)
+            goto error;
+        if (strlcat (path, "/bin:", size) >= size)
             goto error;
     }
-    if (strlcat (path, rundir, size) >= size)
-        goto error;
-    if (strlcat (path, "/bin", size) >= size)
-        goto error;
 
     // append directory in which flux(1) was found locally
     if ((bindir = which_dir ("flux", buf, sizeof (buf)))) {
-        if (strlcat (path, ":", size) >= size)
-            goto error;
         if (strlcat (path, bindir, size) >= size)
+            goto error;
+        if (strlcat (path, ":", size) >= size)
             goto error;
     }
 
     // append system bin so libtool wrappers can work if necessary
-    if (strlcat (path, ":/bin:/usr/bin", size) >= size)
+    if (strlcat (path, "/bin:/usr/bin", size) >= size)
         goto error;
     rc = 0;
 error:
@@ -201,6 +215,7 @@ int build_ssh_command (const char *uri_path,
                        const char *ssh_cmd,
                        const char *flux_cmd,
                        const char *ld_lib_path,
+                       bool use_rundir,
                        char ***argvp,
                        char **argbuf)
 {
@@ -252,7 +267,7 @@ int build_ssh_command (const char *uri_path,
     }
     /* [PATH=remote_path] */
     if (!flux_cmd) {
-        if (make_path (buf, sizeof (buf), yuri.path) == 0) {
+        if (make_path (buf, sizeof (buf), yuri.path, use_rundir) == 0) {
             if (argz_add (&argz, &argz_len, buf) != 0)
                 goto nomem;
         }
@@ -297,12 +312,27 @@ error:
     return -1;
 }
 
+/* Return true if the ssh child process exited with status 127, which
+ * means the remote command could not be run, e.g. flux was not found.
+ * The child is reaped, so ctx->p is set to NULL. errno is preserved.
+ */
+static bool remote_cmd_not_found (struct ssh_connector *ctx)
+{
+    int saved_errno = errno;
+    int status = pclose2 (ctx->p);
+    ctx->p = NULL;
+    errno = saved_errno;
+    return status >= 0 && WIFEXITED (status) && WEXITSTATUS (status) == 127;
+}
+
 flux_t *connector_init (const char *path, int flags, flux_error_t *errp)
 {
     struct ssh_connector *ctx;
     const char *ssh_cmd;
     const char *flux_cmd;
     const char *ld_lib_path;
+    bool use_rundir;
+    const char *s;
     char *argbuf = NULL;
     char **argv = NULL;
     int popen_flags = 0;
@@ -329,6 +359,12 @@ flux_t *connector_init (const char *path, int flags, flux_error_t *errp)
      */
     ld_lib_path = secure_getenv ("LD_LIBRARY_PATH");
 
+    /* FLUX_USE_SSH_RUNDIR_PATH=1 searches the remote rundir/bin for flux
+     * first. Only use it for a trusted instance, since rundir comes from
+     * the URI. Require exactly "1" so it is not enabled by accident.
+     */
+    use_rundir = (s = getenv ("FLUX_USE_SSH_RUNDIR_PATH")) && streq (s, "1");
+
     /* Construct argv for ssh command from uri "path" (non-scheme part)
      * and flux and ssh command paths.
      */
@@ -336,6 +372,7 @@ flux_t *connector_init (const char *path, int flags, flux_error_t *errp)
                            ssh_cmd,
                            flux_cmd,
                            ld_lib_path,
+                           use_rundir,
                            &argv,
                            &argbuf) < 0)
         goto error;
@@ -377,8 +414,23 @@ flux_t *connector_init (const char *path, int flags, flux_error_t *errp)
          * emitted from shell rc files like .bashrc or .cshrc.
          */
         fd_set_nonblocking (popen2_get_stderr_fd (ctx->p));
-        if (read_all (popen2_get_stderr_fd (ctx->p), (void **) &data) > 0)
-            errprintf (errp, "%s", strstrip (data));
+        if (read_all (popen2_get_stderr_fd (ctx->p), (void **) &data) > 0) {
+            /* If the remote command could not be run (exit 127), show the
+             * remote error followed by a hint. Truncate the remote error so
+             * the hint fits in flux_error_t text (160 chars). This is best
+             * effort: if ssh prints other messages first, the real error may
+             * be cut off. The hint is short to leave room for the error, and
+             * the man page lists FLUX_USE_SSH_RUNDIR_PATH with its warning.
+             */
+            if (!flux_cmd && remote_cmd_not_found (ctx)) {
+                const char *hint = "\nHint: see FLUX_SSH_RCMD in"
+                                   " flux-environment(7)";
+                int max = sizeof (errp->text) - 1 - strlen (hint);
+                errprintf (errp, "%.*s%s", max, strstrip (data), hint);
+            }
+            else
+                errprintf (errp, "%s", strstrip (data));
+        }
         else {
             /* If there is no data emitted on the stderr of the remote command
              * then assume read of zero sentinel failed due to unexpected data
