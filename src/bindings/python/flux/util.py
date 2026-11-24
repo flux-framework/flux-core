@@ -125,6 +125,16 @@ def encode_topic(topic):
     return topic
 
 
+def visible_option_strings(action):
+    """Return the option strings of an argparse action without hidden aliases.
+
+    Hidden aliases are recorded in ``action.hidden_option_strings`` by the
+    ``hidden_aliases`` keyword of FluxArgumentParser.add_argument().
+    """
+    hidden = getattr(action, "hidden_option_strings", ())
+    return [o for o in action.option_strings if o not in hidden]
+
+
 def help_formatter(argwidth=40, raw_description=False):
     """
     Return our 'clean' HelpFormatter, if possible, with a wider default
@@ -144,10 +154,7 @@ def help_formatter(argwidth=40, raw_description=False):
                 (metavar,) = self._metavar_formatter(action, action.dest)(1)
                 return metavar
 
-            opts = list(action.option_strings)
-            if hasattr(action, "hidden_option_strings"):
-                hidden = action.hidden_option_strings
-                opts = [o for o in opts if o not in hidden]
+            opts = visible_option_strings(action)
 
             #  Default optstring is `-l, --long-opt`
             optstring = ", ".join(opts)
