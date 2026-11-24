@@ -11,7 +11,7 @@
 import argparse
 import sys
 
-from flux.util import help_formatter
+from flux.util import help_formatter, visible_option_strings
 
 
 def _add_with_hidden(container, *args, hidden_aliases=(), **kwargs):
@@ -25,6 +25,194 @@ def _add_with_hidden(container, *args, hidden_aliases=(), **kwargs):
     if hidden_aliases:
         action.hidden_option_strings = set(hidden_aliases)
     return action
+
+
+def _list_options_field(value):
+    """Encode one field of a --_list_options record (RFC 54).
+
+    An empty field is written as "-". Tab, carriage return and newline
+    characters are each replaced by one space.
+    """
+    if value is None or value == "" or value is argparse.SUPPRESS:
+        return "-"
+    value = str(value)
+    for char in "\t\r\n":
+        value = value.replace(char, " ")
+    return value
+
+
+def _list_options_record(*fields):
+    return "\t".join(_list_options_field(f) for f in fields) + "\n"
+
+
+def _list_options_type(action):
+    """Return the TYPE field for an action: choices joined with "|",
+    else the metavar (first element if a tuple), else the uppercase
+    dest, as in --help output.
+    """
+    if action.choices:
+        return "|".join(str(c) for c in action.choices)
+    metavar = action.metavar
+    if isinstance(metavar, tuple):
+        metavar = metavar[0] if metavar else None
+    if metavar is not None:
+        return metavar
+    return action.dest.upper()
+
+
+def _list_options_help(parser, action):
+    """Return the help of an action with argparse % formatting expanded."""
+    if action.help is None or action.help is argparse.SUPPRESS:
+        return None
+    try:
+        return parser._get_formatter()._expand_help(action)
+    except Exception:  # pylint: disable=broad-except
+        return action.help
+
+
+def _list_options_count(action):
+    if action.nargs == "?":
+        return "optional"
+    if action.nargs in ("*", "+", argparse.REMAINDER):
+        return "many"
+    if isinstance(action.nargs, int) and action.nargs > 1:
+        return "many"
+    return "one"
+
+
+def _first_line(text):
+    """Return the first non-empty line of text, stripped, or None."""
+    for line in (text or "").splitlines():
+        if line.strip():
+            return line.strip()
+    return None
+
+
+def _short_first(option_strings):
+    """Sort option strings so short ones (e.g. -x) come first."""
+    return sorted(option_strings, key=lambda opt: len(opt) > 2)
+
+
+class _ListOptionsAction(argparse.Action):
+    """Hidden action that writes a description of the parser and exits.
+
+    The description is in the format of RFC 54 and is used by shell
+    tab completion.
+    """
+
+    def __init__(self, option_strings, dest, **kwargs):
+        kwargs["nargs"] = 0
+        kwargs["default"] = argparse.SUPPRESS
+        kwargs["help"] = argparse.SUPPRESS
+        super().__init__(option_strings, dest, **kwargs)
+
+    @staticmethod
+    def describe(parser):
+        """Return the description of parser as a list of records."""
+        out = [_list_options_record("version", "1")]
+        if parser.usage:
+            out.append(_list_options_record("usage", parser.usage))
+        args = []
+        subcmds = []
+        # A posix parser stops reading options at the first positional
+        # argument, and a REMAINDER argument takes all later words.
+        stop = getattr(parser, "posix", False)
+        for action in parser._actions:
+            if isinstance(action, _ListOptionsAction):
+                continue
+            if isinstance(action, argparse._SubParsersAction):
+                subcmds.append(action)
+                continue
+            helpstr = _list_options_help(parser, action)
+            if not action.option_strings:
+                if action.nargs == argparse.REMAINDER:
+                    stop = True
+                args.append(
+                    _list_options_record(
+                        "arg",
+                        _list_options_type(action),
+                        _list_options_count(action),
+                        "stopopts" if stop else None,
+                        helpstr,
+                    )
+                )
+                stop = False
+                continue
+            if action.nargs == 0:
+                kind = "noarg"
+            elif action.nargs == "?":
+                # argparse takes the next word as the value if it is
+                # not an option
+                kind = "optnext"
+            elif action.nargs in (None, 1):
+                kind = "arg"
+            else:
+                # The option takes more than one word, which no other
+                # kind describes
+                kind = "other"
+            if kind == "noarg":
+                argtype = None
+            else:
+                argtype = _list_options_type(action)
+            hidden = action.help is argparse.SUPPRESS
+            visible = visible_option_strings(action)
+            aliases = [o for o in action.option_strings if o not in visible]
+            for names, flags in (
+                (visible, "hidden" if hidden else None),
+                (aliases, "hidden"),
+            ):
+                if names:
+                    out.append(
+                        _list_options_record(
+                            "opt",
+                            " ".join(_short_first(names)),
+                            kind,
+                            argtype,
+                            flags,
+                            helpstr,
+                        )
+                    )
+        out.extend(args)
+        for action in subcmds:
+            # Subcommand help is held by "pseudo actions" keyed by name.
+            # A subcommand added without help has no pseudo action.
+            choices = {a.dest: a for a in action._choices_actions}
+            seen = set()
+            for name, subparser in action.choices.items():
+                if id(subparser) in seen:
+                    # An alias follows its subcommand in choices
+                    out.append(_list_options_record("subcmd", name, "hidden", None))
+                    continue
+                seen.add(id(subparser))
+                choice = choices.get(name)
+                helpstr = None
+                hidden = False
+                if choice is not None:
+                    helpstr = _list_options_help(parser, choice)
+                    hidden = choice.help is argparse.SUPPRESS
+                if not hidden and not helpstr:
+                    helpstr = _first_line(subparser.description)
+                out.append(
+                    _list_options_record(
+                        "subcmd", name, "hidden" if hidden else None, helpstr
+                    )
+                )
+        return out
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        data = "".join(self.describe(parser)).encode("utf-8", "replace")
+        try:
+            sys.stdout.flush()
+            stdout = getattr(sys.stdout, "buffer", None)
+            if stdout is not None:
+                stdout.write(data)
+                stdout.flush()
+            else:
+                sys.stdout.write(data.decode("utf-8"))
+                sys.stdout.flush()
+        except OSError:
+            parser.exit(1)
+        parser.exit(0)
 
 
 class _FluxArgumentGroup(argparse._ArgumentGroup):
@@ -82,6 +270,13 @@ class FluxArgumentParser(argparse.ArgumentParser):
         # instead by the _get_option_tuples override below (bpo-26967 backport).
         super().__init__(*args, **kwargs)
         self.posix = posix
+        # Hidden option for shell completion (RFC 54). A parents= parser
+        # may have added it already.
+        if (
+            "-" in self.prefix_chars
+            and "--_list_options" not in self._option_string_actions
+        ):
+            self.add_argument("--_list_options", action=_ListOptionsAction)
 
     if sys.version_info < (3, 8):
 
