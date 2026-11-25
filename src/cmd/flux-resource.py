@@ -1044,10 +1044,14 @@ def main():
     )
     subparsers.required = True
 
-    acquire_mute_parser = subparsers.add_parser("acquire-mute")
+    acquire_mute_parser = subparsers.add_parser(
+        "acquire-mute", help="Stop sending resource.acquire responses"
+    )
     acquire_mute_parser.set_defaults(func=acquire_mute)
 
-    drain_parser = subparsers.add_parser("drain")
+    drain_parser = subparsers.add_parser(
+        "drain", help="Drain nodes, or list drained nodes"
+    )
     drain_parser.add_argument(
         "-f",
         "--force",
@@ -1100,7 +1104,7 @@ def main():
     drain_parser.add_argument("reason", help="Reason", nargs=argparse.REMAINDER)
     drain_parser.set_defaults(func=drain)
 
-    undrain_parser = subparsers.add_parser("undrain")
+    undrain_parser = subparsers.add_parser("undrain", help="Undrain nodes")
     undrain_parser.add_argument(
         "-u",
         "--update",
@@ -1122,7 +1126,9 @@ def main():
     undrain_parser.add_argument("reason", help="Reason", nargs=argparse.REMAINDER)
     undrain_parser.set_defaults(func=undrain)
 
-    status_parser = subparsers.add_parser("status")
+    status_parser = subparsers.add_parser(
+        "status", help="Show the system view of resources"
+    )
     status_parser.add_argument(
         "-o",
         "--format",
@@ -1163,7 +1169,7 @@ def main():
     status_parser.add_argument(
         "--from-stdin", action="store_true", help=argparse.SUPPRESS
     )
-    status_parser.add_argument("--config-file", help=argparse.SUPPRESS)
+    status_parser.add_argument("--config-file", metavar="FILE", help=argparse.SUPPRESS)
     status_parser.add_argument(
         "--skip-empty",
         action="store_true",
@@ -1171,7 +1177,9 @@ def main():
     )
     status_parser.set_defaults(func=status)
 
-    list_parser = subparsers.add_parser("list")
+    list_parser = subparsers.add_parser(
+        "list", help="Show the scheduler view of resources"
+    )
     list_parser.add_argument(
         "-o",
         "--format",
@@ -1218,11 +1226,13 @@ def main():
     list_parser.add_argument(
         "--from-stdin", action="store_true", help=argparse.SUPPRESS
     )
-    list_parser.add_argument("--config-file", help=argparse.SUPPRESS)
+    list_parser.add_argument("--config-file", metavar="FILE", help=argparse.SUPPRESS)
     list_parser.set_defaults(func=list_handler)
 
     # flux-resource info:
-    info_parser = subparsers.add_parser("info")
+    info_parser = subparsers.add_parser(
+        "info", help="Show a summary of the scheduler view of resources"
+    )
     info_parser.add_argument(
         "-s",
         "--states",
@@ -1248,7 +1258,7 @@ def main():
     info_parser.add_argument(
         "--from-stdin", action="store_true", help=argparse.SUPPRESS
     )
-    info_parser.add_argument("--config-file", help=argparse.SUPPRESS)
+    info_parser.add_argument("--config-file", metavar="FILE", help=argparse.SUPPRESS)
     # Options required in `info` because they are also present in `list`:
     info_parser.add_argument(
         "--skip-empty",
@@ -1260,7 +1270,9 @@ def main():
     )
     info_parser.set_defaults(func=info)
 
-    reload_parser = subparsers.add_parser("reload")
+    reload_parser = subparsers.add_parser(
+        "reload", help="Reload the resource inventory"
+    )
     reload_parser.set_defaults(func=reload)
     reload_parser.add_argument("path", help="path to R or hwloc <rank>.xml dir")
     reload_parser.add_argument(
@@ -1278,7 +1290,7 @@ def main():
         help="allow resources to contain invalid ranks",
     )
 
-    R_parser = subparsers.add_parser("R")
+    R_parser = subparsers.add_parser("R", help="Emit an RFC 20 resource set")
     R_parser.set_defaults(func=emit_R)
     R_parser.add_argument(
         "-s",
@@ -1304,9 +1316,11 @@ def main():
         help="Include only specified queues in output",
     )
     R_parser.add_argument("--from-stdin", action="store_true", help=argparse.SUPPRESS)
-    R_parser.add_argument("--config-file", help=argparse.SUPPRESS)
+    R_parser.add_argument("--config-file", metavar="FILE", help=argparse.SUPPRESS)
 
-    eventlog_parser = subparsers.add_parser("eventlog")
+    eventlog_parser = subparsers.add_parser(
+        "eventlog", help="Watch the resource journal"
+    )
     eventlog_parser.add_argument(
         "-f",
         "--format",
