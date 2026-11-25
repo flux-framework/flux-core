@@ -3080,13 +3080,40 @@ _flux_type_FORMAT()
     )"
 }
 
+# Source the file types/NAME for type name $1 from the first directory in
+# FLUX_BASH_COMPLETION_PATH or the flux-core bash completion directory that
+# has one. The search is done once per shell for each type name, whether
+# a file is found or not. Return 1 if _flux_type_NAME is not defined.
+_flux_type_load()
+{
+    local _flux_d _flux_dirs
+    local _flux_p="${FLUX_BASH_COMPLETION_PATH-}:@fluxbashcompletiondir@"
+
+    if [[ ${_flux_types_path-} != "$_flux_p" ]]; then
+        _flux_types_path=$_flux_p
+        _flux_types_seen=" "
+    fi
+    [[ $_flux_types_seen == *" $1 "* ]] && return 1
+    _flux_types_seen+="$1 "
+
+    IFS=: read -ra _flux_dirs <<< "$_flux_p"
+    for _flux_d in "${_flux_dirs[@]}"; do
+        if [[ -n $_flux_d && -f $_flux_d/types/$1 && -r $_flux_d/types/$1 ]]
+        then
+            . "$_flux_d/types/$1"
+            break
+        fi
+    done
+    declare -F "_flux_type_$1" >/dev/null
+}
+
 # Append the values of type name $1 that start with _flux_cur to
 # COMPREPLY. Return 1 if the type name is not known.
 _flux_complete_type()
 {
     [[ $1 == [$_flux_upper]* && $1 != *[!${_flux_upper}0123456789_]* ]] ||
         return 1
-    declare -F "_flux_type_$1" >/dev/null || return 1
+    declare -F "_flux_type_$1" >/dev/null || _flux_type_load "$1" || return 1
     "_flux_type_$1"
     return 0
 }
