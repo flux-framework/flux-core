@@ -399,8 +399,8 @@ static int event_sub (optparse_t *p, int argc, char **argv)
         log_err_exit ("flux_reactor_run");
     flux_msg_handler_destroy (mh);
 
-    if (unsubscribe_multiple (h, argc - optindex, argv + optindex) , 0)
-        log_err_exit ("flux_event_subscribe");
+    if (unsubscribe_multiple (h, argc - optindex, argv + optindex) < 0)
+        log_err_exit ("flux_event_unsubscribe");
     flux_close (h);
     return (0);
 }
