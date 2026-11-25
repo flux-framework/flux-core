@@ -110,7 +110,7 @@ def parse_args():
     """
     parser = FluxArgumentParser(
         prog="flux-multi-prog",
-        usage="flux multi-prog [OPTIONS] CONFIG",
+        usage="flux multi-prog [OPTIONS] FILE",
         description=description,
     )
     parser.add_argument(
@@ -122,7 +122,7 @@ def parse_args():
         + " each rank in IDS",
     )
     parser.add_argument(
-        "conf", metavar="CONFIG", type=str, help="multi-prog configuration file"
+        "conf", metavar="FILE", type=str, help="multi-prog configuration file"
     )
     return parser.parse_args()
 
