@@ -72,9 +72,12 @@ int main (int argc, char *argv[])
         }
     }
     if (optind == argc) {
-        len = read_all (STDIN_FILENO, (void **)&message);
-        if (len == 0)
+        ssize_t n;
+        if ((n = read_all (STDIN_FILENO, (void **)&message)) < 0)
+            log_err_exit ("error reading stdin");
+        if (n == 0)
             goto done;
+        len = n;
     } else {
         if ((e = argz_create (argv + optind, &message, &len)) != 0)
             log_errn_exit (e, "argz_create");
