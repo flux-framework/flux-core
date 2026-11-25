@@ -37,7 +37,9 @@ LOGGER = logging.getLogger("flux-job-post-event")
 @flux.util.CLIMain(LOGGER)
 def main():
     parser = FluxArgumentParser(prog="flux-job-post-event")
-    parser.add_argument("id", help="jobid to which event shall be posted")
+    parser.add_argument(
+        "id", metavar="JOBID", help="jobid to which event shall be posted"
+    )
     parser.add_argument("name", help="name of event to post")
     parser.add_argument(
         "context",
