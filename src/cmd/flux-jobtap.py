@@ -71,7 +71,9 @@ def main():
     )
     subparsers.required = True
 
-    load_parser = subparsers.add_parser("load")
+    load_parser = subparsers.add_parser(
+        "load", help="Load a plugin into the job manager"
+    )
     load_parser.add_argument(
         "-r",
         "--remove",
@@ -89,7 +91,9 @@ def main():
     )
     load_parser.set_defaults(func=jobtap_load)
 
-    remove_parser = subparsers.add_parser("remove")
+    remove_parser = subparsers.add_parser(
+        "remove", help="Remove a plugin from the job manager"
+    )
     remove_parser.add_argument(
         "plugin",
         help="Plugin name or pattern to remove. "
@@ -97,7 +101,7 @@ def main():
     )
     remove_parser.set_defaults(func=jobtap_remove)
 
-    list_parser = subparsers.add_parser("list")
+    list_parser = subparsers.add_parser("list", help="List loaded plugins")
     list_parser.add_argument(
         "-a",
         "--all",
@@ -106,7 +110,9 @@ def main():
     )
     list_parser.set_defaults(func=jobtap_list)
 
-    query_parser = subparsers.add_parser("query")
+    query_parser = subparsers.add_parser(
+        "query", help="Show extended information about a plugin"
+    )
     query_parser.add_argument("plugin", help="Plugin name to query")
     query_parser.set_defaults(func=jobtap_query)
 

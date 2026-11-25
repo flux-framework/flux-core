@@ -201,7 +201,7 @@ def parse_args():
     )
     subparsers.required = True
 
-    list_parser = subparsers.add_parser("list")
+    list_parser = subparsers.add_parser("list", help="List active housekeeping tasks")
     list_parser.add_argument(
         "-i",
         "--include",
@@ -226,7 +226,9 @@ def parse_args():
     )
     list_parser.set_defaults(func=housekeeping_list)
 
-    kill_parser = subparsers.add_parser("kill")
+    kill_parser = subparsers.add_parser(
+        "kill", help="Terminate active housekeeping tasks"
+    )
     kill_parser.add_argument(
         "-s",
         "--signal",
