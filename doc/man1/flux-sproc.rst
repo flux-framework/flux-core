@@ -6,7 +6,7 @@ flux-sproc(1)
 SYNOPSIS
 ========
 
-**flux** **sproc** *ps* [*-n*] [*--rank=RANK*] [*--service=SERVICE*] [*--format=FORMAT*]
+**flux** **sproc** *ps* [*-n*] [*--rank=RANK*] [*--service=SERVICE*] [*--format=TEMPLATE*]
 **flux** **sproc** *kill* [*-w*] [*--rank=RANK*] [*--service=SERVICE*] *SIGNUM* *PID|LABEL*
 **flux** **sproc** *wait* [*-o*] [*--rank=RANK*] [*--service=SERVICE*] *PID|LABEL*
 
@@ -39,7 +39,7 @@ List active and zombie subprocesses.
 
    Query the specified service. The default is **rexec**.
 
-.. option:: -o, --format=FORMAT
+.. option:: -o, --format=TEMPLATE
 
    Specify output format using Python's string format syntax. Supported
    field names include **pid**, **state**, **statex**, **flags**,
