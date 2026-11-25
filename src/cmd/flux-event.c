@@ -36,7 +36,6 @@ int main (int argc, char *argv[])
 {
     int n;
     optparse_t *p;
-    flux_t *h;
 
     log_init ("flux-event");
     if (!(p = optparse_create ("flux-event")))
@@ -51,14 +50,12 @@ int main (int argc, char *argv[])
         exit (1);
     }
 
-    if (!(h = flux_open (NULL, 0)))
-        log_err_exit ("flux_open");
-
-    optparse_set_data (p, "handle", h);
+    /* Connect to the broker in each subcommand, after its options are
+     * parsed, so that options such as --help need no broker.
+     */
     if (optparse_run_subcommand (p, argc, argv) < 0)
         log_err_exit ("subcommand");
 
-    flux_close (h);
     optparse_destroy (p);
     log_fini ();
     return 0;
@@ -196,7 +193,7 @@ static void event_pub_register (optparse_t *parent)
 
 static int event_pub (optparse_t *p, int argc, char **argv)
 {
-    flux_t *h = optparse_get_data (p, "handle");
+    flux_t *h;
     int optindex = optparse_option_index (p);
     char *topic;
     char *payload = NULL;
@@ -209,6 +206,9 @@ static int event_pub (optparse_t *p, int argc, char **argv)
         exit (1);
     }
     topic = argv[optindex++];
+
+    if (!(h = flux_open (NULL, 0)))
+        log_err_exit ("flux_open");
 
     /* Concatenate any remaining arguments to form payload.
      */
@@ -272,6 +272,7 @@ static int event_pub (optparse_t *p, int argc, char **argv)
     }
 
     free (payload);
+    flux_close (h);
     return (0);
 }
 
@@ -372,13 +373,13 @@ static void event_cb (flux_t *h,
 
 static int event_sub (optparse_t *p, int argc, char **argv)
 {
-    flux_t *h = optparse_get_data (p, "handle");
+    flux_t *h;
     int optindex = optparse_option_index (p);
     flux_reactor_t *r;
     flux_msg_handler_t *mh;
 
-    if (!h)
-        log_err_exit ("failed to get handle");
+    if (!(h = flux_open (NULL, 0)))
+        log_err_exit ("flux_open");
     if (!(r = flux_get_reactor (h)))
         log_err_exit ("failed to get reactor");
 
@@ -400,6 +401,7 @@ static int event_sub (optparse_t *p, int argc, char **argv)
 
     if (unsubscribe_multiple (h, argc - optindex, argv + optindex) , 0)
         log_err_exit ("flux_event_subscribe");
+    flux_close (h);
     return (0);
 }
 
