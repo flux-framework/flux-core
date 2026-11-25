@@ -92,7 +92,7 @@ pkgconfig_DATA = flux-core.pc \
 endif
 
 noinst_SCRIPTS = \
-	completions/get_builtins.sh \
+	completions/get_core_commands.sh \
 	completions/flux.pre
 
 EXTRA_DIST = \
@@ -100,10 +100,13 @@ EXTRA_DIST = \
 	flux.conf \
 	$(noinst_SCRIPTS)
 
-completions/flux: completions/flux.pre completions/get_builtins.sh
+completions/flux: completions/flux.pre completions/get_core_commands.sh \
+		$(top_srcdir)/src/cmd/Makefile.am \
+		$(top_srcdir)/src/broker/Makefile.am
 	$(AM_V_GEN)test -d completions || mkdir completions && \
 	$(SED) 's|@fluxbashcompletiondir@|$(fluxbashcompletiondir)|' $< > $@ && \
-	$(srcdir)/completions/get_builtins.sh \
-	$(top_srcdir)/src/cmd/builtin >> $@
+	$(srcdir)/completions/get_core_commands.sh \
+	$(top_srcdir)/src/cmd/Makefile.am \
+	$(top_srcdir)/src/broker/Makefile.am >> $@
 
 bashcomp_DATA =	completions/flux

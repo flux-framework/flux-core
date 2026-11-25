@@ -589,9 +589,6 @@ test_expect_success 'shutdown: completes instance jobids only' '
 test_expect_success 'completion coverage: all commands covered or explicitly excluded' '
     # Restore the real __get_flux_subcommands (overridden at top for static tests)
     eval "$_orig_get_flux_subcommands" &&
-    # Populate FLUX_BUILTINS so __get_flux_subcommands enumerates builtin commands
-    eval $(bash "${SHARNESS_TEST_SRCDIR}/../etc/completions/get_builtins.sh" \
-        "${SHARNESS_TEST_SRCDIR}/../src/cmd/builtin") &&
 
     # Commands that have completions but are dispatched without a _flux_<cmd>
     # function (handled inline in _flux_core or via a shared function):
