@@ -371,6 +371,7 @@ class ColorAction(argparse.Action):
         nargs="?",
         default="auto",
         metavar="WHEN",
+        choices=("always", "never", "auto"),
         help="Use color; WHEN can be 'never', 'always' or 'auto' (default)",
         **kwargs,
     ):
@@ -382,6 +383,7 @@ class ColorAction(argparse.Action):
             nargs=nargs,
             default=ColorAction.ColorWhen(default),
             metavar=metavar,
+            choices=choices,
             help=help,
             **kwargs,
         )
