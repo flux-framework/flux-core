@@ -545,9 +545,11 @@ def main():
     )
     subparsers.required = True
 
-    cleanup_push_parser = subparsers.add_parser("cleanup-push")
+    cleanup_push_parser = subparsers.add_parser(
+        "cleanup-push", help="Add a command to run after the initial program"
+    )
     cleanup_push_parser.add_argument(
-        "cmdline", help="Command line", nargs=argparse.REMAINDER
+        "cmdline", metavar="COMMAND", help="Command line", nargs=argparse.REMAINDER
     )
     cleanup_push_parser.set_defaults(func=cleanup_push)
 
