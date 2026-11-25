@@ -392,7 +392,7 @@ class MiniCmd:
             "-q",
             "--queue",
             type=str,
-            metavar="NAME",
+            metavar="QUEUE",
             help="Submit a job to a specific named queue",
         )
         parser.add_argument(
@@ -406,7 +406,7 @@ class MiniCmd:
         parser.add_argument(
             "--urgency",
             help="Set job urgency (0-31), hold=0, default=16, expedite=31",
-            metavar="N",
+            metavar="URGENCY",
             default="16",
         )
         parser.add_argument(
@@ -419,19 +419,19 @@ class MiniCmd:
             "-o",
             "--setopt",
             action="append",
-            help="Set shell option OPT. An optional value is supported with"
-            + " OPT=VAL (default VAL=1) (multiple use OK)",
-            metavar="OPT",
+            help="Set shell option KEY. An optional value is supported with"
+            + " KEY=VAL (default VAL=1) (multiple use OK)",
+            metavar="KEY[=VAL]",
         )
         parser.add_argument(
             "-S",
             "--setattr",
             action="append",
-            help="Set job attribute ATTR. An optional value is supported "
-            + " with ATTR=VAL (default VAL=1). If ATTR starts with ^, "
+            help="Set job attribute KEY. An optional value is supported "
+            + " with KEY=VAL (default VAL=1). If KEY starts with ^, "
             + "then VAL is a file containing valid JSON which will be used "
             + "as the value of the attribute. (multiple use OK)",
-            metavar="ATTR",
+            metavar="KEY[=VAL]",
         )
         parser.add_argument(
             "--add-file",
