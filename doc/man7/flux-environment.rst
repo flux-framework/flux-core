@@ -115,6 +115,18 @@ The following are set in the environment of each task spawned by
    before any tasks are started, and cleaned up after all tasks have exited.
    All a job's tasks on a given node share the same directory.
 
+   The directory is created in the broker rundir if possible, otherwise in
+   :envvar:`TMPDIR` or ``/tmp``. If :envvar:`TMPDIR` cannot be created, or
+   if it or a directory above it can be modified by other users, it is reset
+   to ``/tmp`` with a warning. In an unprivileged container, ownership of
+   the directories above :envvar:`TMPDIR` cannot be checked, so a
+   :envvar:`TMPDIR` other than ``/tmp`` is always reset. If the directory
+   cannot be created in any of these locations, the job fails.
+
+   The directory name is ``jobtmp-RANK-JOBID-XXXXXX``, where ``XXXXXX`` is a
+   unique suffix, so use :envvar:`FLUX_JOB_TMPDIR` or ``{{tmpdir}}`` instead
+   of building the path.
+
 .. envvar:: FLUX_KVS_NAMESPACE
 
    Each job is assigned a unique, job-owner-writable Flux KVS key space that
