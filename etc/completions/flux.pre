@@ -2704,9 +2704,10 @@ _flux_is_noprobe_cmd()
 }
 
 # Source the drop-in file for top-level command $1 the first time it is
-# needed, unless its completion function is already defined. The search
-# is done once per shell for each command, whether a file is found or not.
-# Return success if the command has a drop-in file or completion function.
+# needed, unless its completion function or hook is already defined. The
+# search is done once per shell for each command, whether a file is found
+# or not. Return success if the command has a drop-in file, completion
+# function or hook.
 _flux_dropin_load()
 {
     local _flux_f=${1//[-.]/_} _flux_d _flux_dirs
@@ -2721,6 +2722,7 @@ _flux_dropin_load()
         _flux_dropin_found=" "
     fi
     declare -F "_flux_ext_$_flux_f" >/dev/null && return 0
+    declare -F "_flux_hook_$_flux_f" >/dev/null && return 0
     if [[ $_flux_dropin_seen == *" $1 "* ]]; then
         [[ $_flux_dropin_found == *" $1 "* ]]
         return
@@ -3118,9 +3120,28 @@ _flux_complete_type()
     return 0
 }
 
+# Call _flux_hook_CMD, the hook of top-level command CMD, if it is defined.
+# A hook is called with no arguments before the value of an option or a
+# positional argument is completed, with these variables set:
+#   _flux_chain  array of the command words after flux, e.g. (resource list)
+#   _flux_opt    the option whose value is completed, or empty
+#   _flux_argn   the index of the positional argument, or empty
+#   _flux_cur    the partial value
+# A hook returns 0 after setting COMPREPLY, or 1 to let automatic
+# completion continue. Return 1 if there is no hook or it returned 1.
+_flux_call_hook()
+{
+    local _flux_f=_flux_hook_${_flux_chain[0]//[-.]/_}
+
+    declare -F "$_flux_f" >/dev/null || return 1
+    "$_flux_f" && return 0
+    COMPREPLY=()
+    return 1
+}
+
 # Set COMPREPLY to the values of an option or positional argument, whose
-# value description is $1, that start with $2. Return 1 if there is no
-# way to find values.
+# value description is $1, that start with $2. Call the hook of the
+# top-level command first. Return 1 if there is no way to find values.
 _flux_complete_value()
 {
     local -a _flux_tnames _flux_tlits
@@ -3133,13 +3154,17 @@ _flux_complete_value()
         _flux_cur=${2##*,}
     fi
     COMPREPLY=()
-    if ((${#_flux_tlits[@]} > 0)); then
-        _flux_add_words "${_flux_tlits[@]}"
+    if _flux_call_hook; then
         _flux_rc=0
+    else
+        if ((${#_flux_tlits[@]} > 0)); then
+            _flux_add_words "${_flux_tlits[@]}"
+            _flux_rc=0
+        fi
+        for _flux_w in "${_flux_tnames[@]}"; do
+            _flux_complete_type "$_flux_w" && _flux_rc=0
+        done
     fi
-    for _flux_w in "${_flux_tnames[@]}"; do
-        _flux_complete_type "$_flux_w" && _flux_rc=0
-    done
     if [[ -n $_flux_pfx ]]; then
         for ((_flux_i = 0; _flux_i < ${#COMPREPLY[@]}; _flux_i++)); do
             COMPREPLY[_flux_i]=$_flux_pfx${COMPREPLY[_flux_i]}
