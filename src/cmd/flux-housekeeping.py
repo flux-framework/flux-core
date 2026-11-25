@@ -246,7 +246,7 @@ def parse_args():
         "-j",
         "--jobid",
         type=JobID,
-        help='target housekeeping tasks for this jobid or "all" for all jobs',
+        help="target housekeeping tasks for this jobid",
     )
     kill_parser.add_argument(
         "--all", action="store_true", help="kill all active housekeeping tasks"
