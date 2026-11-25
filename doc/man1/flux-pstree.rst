@@ -35,7 +35,7 @@ can be overridden on the command line.
 
 The :program:`flux pstree` command additionally supports listing extended
 job information before the tree display with the :option:`--extended`,
-:option:`--details=NAME`, or :option:`--detail-format=FORMAT`  options, e.g.
+:option:`--details=NAME`, or :option:`--detail-format=TEMPLATE`  options, e.g.
 
 ::
 
@@ -79,7 +79,7 @@ option.
 By default, the enclosing Flux instance, or root of the tree, is included
 in output, unless extended details are displayed as when any of the
 :option:`--extended`, :option:`--details=NAME` or
-:option:`--detail-format=FORMAT` options are used, or if one or more jobids
+:option:`--detail-format=TEMPLATE` options are used, or if one or more jobids
 are directly targeted with a ``JOBID`` argument. This behavior can be changed
 via the :option:`--skip-root=[yes|no]` option.
 
@@ -134,16 +134,16 @@ OPTIONS
    are combined as ``n*[label]``. With this option, the combination of
    like jobs is disabled.
 
-.. option:: -o, --label=FORMAT
+.. option:: -o, --label=TEMPLATE
 
    Specify output format for node labels using Python format strings.
    Supports all format fields supported by :man1:`flux-jobs`.
 
-.. option:: --parent-label=FORMAT
+.. option:: --parent-label=TEMPLATE
 
    Label tree parents with a different format than child jobs.
 
-.. option:: --detail-format=FORMAT
+.. option:: --detail-format=TEMPLATE
 
    Specify an explicit details format to display before the tree part.
    Care should be taken that each line of the format is the same width
