@@ -1620,10 +1620,14 @@ static int shell_initrc (flux_shell_t *shell)
     const char *default_rcfile = shell_conf_get ("shell_initrc");
     const char *result;
 
-    if ((result = flux_attr_get (shell->h, "conf.shell_pluginpath")))
-        plugstack_set_searchpath (shell->plugstack, result);
-    if ((result = flux_attr_get (shell->h, "conf.shell_initrc")))
-        default_rcfile = result;
+    /* Only honor instance owner overrides for the instance owner's jobs.
+     */
+    if (getuid () == shell->broker_owner) {
+        if ((result = flux_attr_get (shell->h, "conf.shell_pluginpath")))
+            plugstack_set_searchpath (shell->plugstack, result);
+        if ((result = flux_attr_get (shell->h, "conf.shell_initrc")))
+            default_rcfile = result;
+    }
 
     /* Change current working directory once before all tasks are
      * created, so that each task does not need to chdir().
