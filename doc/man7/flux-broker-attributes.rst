@@ -238,11 +238,15 @@ broker.uuid :ref:`[readonly] <attr_readonly>`
 
 conf.shell_initrc :ref:`[runtime] <attr_runtime>`
    The path to the :man1:`flux-shell` initrc script.  Default:
-   ``${sysconfdir}/flux/shell/initrc.lua``.
+   ``${sysconfdir}/flux/shell/initrc.lua``. This attribute applies only
+   to jobs run by the instance owner. Jobs run by other users use the
+   default.
 
 conf.shell_pluginpath :ref:`[runtime] <attr_runtime>`
    The list of colon-separated directories to be searched by :man1:`flux-shell`
-   for shell plugins.  Default: ``${libdir}/flux/shell/plugins``.
+   for shell plugins.  Default: ``${libdir}/flux/shell/plugins``. This
+   attribute applies only to jobs run by the instance owner. Jobs run by
+   other users use the default.
 
 config.path
    A config file or directory (containing ``*.toml`` config files) for
