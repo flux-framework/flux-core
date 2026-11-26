@@ -318,7 +318,10 @@ test_expect_success 'job-shell: cover invalid buffer type' '
 	flux job attach $id 2> stderr-invalid-buffering.out &&
 	grep "invalid buffer type" stderr-invalid-buffering.out
 '
-test_expect_success 'job-shell: creates missing TMPDIR by default' '
+#  The job shell does not use a TMPDIR that other users can modify.
+test_dir_is_private && test_set_prereq PRIVATE_TRASHDIR
+test_expect_success PRIVATE_TRASHDIR \
+	'job-shell: creates missing TMPDIR by default' '
 	TMPDIR=$(pwd)/mytmpdir flux run true &&
 	test -d mytmpdir
 '
@@ -343,13 +346,15 @@ test_expect_success 'job-shell: make rundir temporarily unwritable' '
 	chmod 500 $(flux getattr rundir)
 '
 
-test_expect_success 'job-shell: FLUX_JOB_TMPDIR is created in TMPDIR' '
+test_expect_success PRIVATE_TRASHDIR \
+	'job-shell: FLUX_JOB_TMPDIR is created in TMPDIR' '
 	TMPDIR=$(pwd)/mytmpdir \
 		flux run printenv FLUX_JOB_TMPDIR >tmpdir.out &&
 	grep $(pwd)/mytmpdir tmpdir.out
 '
 
-test_expect_success 'job-shell: job fails if FLUX_JOB_TMPDIR cannot be created' '
+test_expect_success PRIVATE_TRASHDIR \
+	'job-shell: job fails if FLUX_JOB_TMPDIR cannot be created' '
 	chmod u-w mytmpdir &&
 	! TMPDIR=$(pwd)/mytmpdir \
 		flux run true 2>badjobtmp.err &&
