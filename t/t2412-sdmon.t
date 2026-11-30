@@ -38,9 +38,7 @@ start_test_unit() {
 stop_test_unit() {
 	systemctl --user stop $1
 }
-reset_test_unit() {
-	systemctl --user reset-failed $1
-}
+cleanup test_stop_systemd_units shell-${testname} imp-shell-${testname}
 
 # Usage: wait_for_none MAXSEC
 wait_for_none() {
@@ -97,7 +95,7 @@ test_expect_success 'wait for it to leave the sdmon.online group' '
 	run_timeout 30 $groups waitfor --count=0 sdmon.online
 '
 test_expect_success 'load sdmon module' '
-	flux module load sdmon
+	flux module load sdmon usr_glob="*shell-${testname}*"
 '
 test_expect_success 'wait for module stats to show test unit' '
 	wait_for_some 30
@@ -138,11 +136,5 @@ test_expect_success 'remove sdexec,sdbus modules' '
 	flux module remove sdexec &&
 	flux module remove sdbus &&
 	flux module remove sdbus-sys
-'
-test_expect_success 'clean up any residual test units' '
-	stop_test_unit shell-${testname} || true &&
-	stop_test_unit imp-shell-${testname} || true &&
-	reset_test_unit shell-${testname} || true &&
-	reset_test_unit imp-shell-${testname} || true
 '
 test_done

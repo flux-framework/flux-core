@@ -330,6 +330,17 @@ test_have_guest_signing() {
         c = S(); c.sign_unwrap(c.sign_wrap(b'x'))" >/dev/null 2>&1
 }
 
+#  Stop and reset systemd user units, ignoring errors. Register with
+#  cleanup so that test units are not left running after a failed test:
+#
+#  Usage: cleanup test_stop_systemd_units UNIT...
+#
+test_stop_systemd_units() {
+    systemctl --user stop "$@" 2>/dev/null
+    systemctl --user reset-failed "$@" 2>/dev/null
+    true
+}
+
 #  flux-security version check. If flux is built with flux-security,
 #  check that version >= x.y.z:
 #

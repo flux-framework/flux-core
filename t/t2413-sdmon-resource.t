@@ -32,9 +32,11 @@ EOT
 
 test_under_flux 1 full --config-path=$(pwd)/config -Slog-stderr-level=1
 
-testname="t2412-$$"
+testname="t2413-$$"
 
 groups="flux python ${SHARNESS_TEST_SRCDIR}/scripts/groups.py"
+
+cleanup test_stop_systemd_units shell-${testname}
 
 # Usage: start test unit NAME (without service suffix)
 start_test_unit() {
@@ -92,7 +94,7 @@ test_expect_success 'clear dmesg, then reload sdmon, resource, sched-simple' '
 	flux dmesg -C &&
 	flux module remove sched-simple &&
 	flux module remove resource &&
-	flux module reload sdmon &&
+	flux module reload sdmon usr_glob="*shell-${testname}*" &&
 	flux module load resource &&
 	flux module load sched-simple
 '
@@ -110,8 +112,4 @@ test_expect_success 'unit cleanup was logged' '
 	grep "shell-${testname}.service needs cleanup" dmesg.out &&
 	grep "cleanup complete" dmesg.out
 '
-test_expect_success 'clean up any residual test units' '
-        stop_test_unit shell-${testname} 2>/dev/null || true
-'
-
 test_done
