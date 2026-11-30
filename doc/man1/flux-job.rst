@@ -495,7 +495,7 @@ Options:
 
 .. option:: -d, --delimiter=STRING
 
-  Set the output delimiter to STRING (default=``,``).
+  Set the output delimiter to STRING (default: ``,``).
 
 .. option:: -r, --ranks=IDSET
 
