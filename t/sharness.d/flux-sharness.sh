@@ -341,6 +341,20 @@ test_stop_systemd_units() {
     true
 }
 
+#  Restrict the sdmon module of a test instance to the job shell units of
+#  this instance. By default sdmon watches every job shell unit in the
+#  systemd user instance, which is shared with other Flux instances, so a
+#  unit left over from another test would keep this instance's resources
+#  offline. sdexec appends the instance name to unit names, so match on
+#  that. Call after test_under_flux, before the first job.
+#
+test_sdmon_restrict_to_instance() {
+    local name=$(flux getattr jobid-path | sed 's|^/||; s|/|-|g')
+    flux exec flux module reload sdmon usr_glob="*shell-*:*${name}.service" &&
+    flux python ${SHARNESS_TEST_SRCDIR}/scripts/groups.py \
+        waitfor --count=$(flux getattr size) sdmon.online
+}
+
 #  flux-security version check. If flux is built with flux-security,
 #  check that version >= x.y.z:
 #
