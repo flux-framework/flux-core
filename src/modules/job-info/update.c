@@ -233,6 +233,7 @@ cleanup:
      * called via zlistx_delete() */
     zhashx_delete (ctx->index_uw, uc->index_key);
     zlistx_delete (ctx->update_watchers, uc->handle);
+    json_decref (event);
 }
 
 static int eventlog_watch (struct update_ctx *uc)
