@@ -198,15 +198,19 @@ test_expect_success 'multiple aggregated co-processes on multiple nodes' '
 # rank 3 kills its own shell, and exit-timeout=none ensures the leader waits
 # on the aggregation reference rather than a timeout. Verify the leader
 # observes the lost shell and the job then completes.
+#
+# Nothing kills the task and co-process of the lost shell, so both exit on
+# their own once that shell is gone, rather than linger after the test.
 test_expect_success 'lost follower shell is handled with aggregated output' '
 	write_rc lost.lua "{
-	  mon = { command = {\"sh\", \"-c\", \"echo COPROC; sleep 300\"},
+	  mon = { command = {\"sh\", \"-c\",
+	           \"echo COPROC; while kill -0 \$PPID; do sleep 1; done\"},
 	          output = \"lost-{{id}}.log\" }
 	}" &&
 	cat >killshell.sh <<-EOF &&
 	#!/bin/sh
 	flux pmi barrier
-	test \$(flux getattr rank) -eq 3 && kill -9 \$PPID
+	test \$(flux getattr rank) -eq 3 && kill -9 \$PPID && exit 0
 	sleep 300
 	EOF
 	chmod +x killshell.sh &&
