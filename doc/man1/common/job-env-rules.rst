@@ -33,7 +33,8 @@ via a set of *RULE* expressions. The currently supported rules are
 
    ``VAL`` may also contain a mustache template, in which case the template
    will be substituted in the job shell with the corresponding value before
-   launching job tasks. See `MUSTACHE TEMPLATES`_ for more information.
+   launching job tasks. See MUSTACHE TEMPLATES in :man1:`flux-run` for more
+   information.
 
    Examples:
        ``PATH=/bin``, ``PATH=$PATH:/bin``, ``FOO=${BAR}something``,
