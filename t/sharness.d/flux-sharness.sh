@@ -270,6 +270,7 @@ test_under_flux() {
     TERM=${ORIGINAL_TERM} \
     TEST_UNDER_FLUX_PERSONALITY="${personality:-default}" \
       exec flux start --test-size=${size} \
+                      --test-tmpdir \
                       ${BROKER_RUNDIR+--test-rundir=${BROKER_RUNDIR}} \
                       ${BROKER_RUNDIR+--test-rundir-cleanup} \
                       ${RC1_PATH+-o -Sbroker.rc1_path="${RC1_PATH}"} \
