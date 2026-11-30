@@ -66,4 +66,10 @@ test_expect_success 'flux-jobs {instance.stats.total} works' '
 test_expect_success 'flux-jobs {instance.progress} works' '
 	test $(flux jobs -no {instance.progress:.1f} $id2) = 0.2
 '
+# Shut down the instance cleanly. Otherwise it is canceled when the test
+# instance exits, and its sleep jobs can outlive the test.
+test_expect_success 'shut down the instance job' '
+	flux shutdown --quiet $id2 &&
+	flux job wait-event -t 60 $id2 clean
+'
 test_done
