@@ -280,4 +280,10 @@ test_expect_success 'flux-pstree --detail-format --skip-root=no works' '
 	test_debug "cat ${name}.output" &&
 	test "$(head -n1 ${name}.output)" = ". ."
 '
+# Shut down the job hierarchy cleanly. Otherwise it is canceled when the
+# test instance exits, and its sleep jobs can outlive the test.
+test_expect_success 'shut down the job hierarchy' '
+	flux shutdown --quiet $rid &&
+	flux job wait-event -t 60 $rid clean
+'
 test_done
