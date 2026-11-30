@@ -321,4 +321,17 @@ test_expect_success "coprocess.define without a name is an error" '
 	grep -i "missing required .name" noname.err
 '
 
+test_expect_success 'coprocess does not inherit FLUX_IMP_EXEC_USERID' '
+	write_rc impenv.lua "{
+	  env = { command = {\"sh\", \"-c\",
+	           \"echo IMP_USERID=\${FLUX_IMP_EXEC_USERID-unset}\"},
+	          output = \"impenv.log\" }
+	}" &&
+	FLUX_IMP_EXEC_USERID=$(id -u) \
+	    flux start flux run -o userrc=$(pwd)/impenv.lua \
+	    ${SHARNESS_TEST_SRCDIR}/scripts/waitfile.lua \
+	    --timeout=30 --pattern=IMP_USERID= impenv.log &&
+	test_debug "cat impenv.log" &&
+	grep "IMP_USERID=unset" impenv.log
+'
 test_done

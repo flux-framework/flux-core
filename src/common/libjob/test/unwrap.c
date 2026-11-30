@@ -219,6 +219,69 @@ static void sign_security (void)
 }
 #endif
 
+static void verify_allowed (void)
+{
+    flux_error_t error;
+    uint32_t userid;
+    char *result;
+    char *s;
+
+    memset (error.text, 0, sizeof (error.text));
+    result = unwrap_string_verify_allowed (NULL, &userid, &error);
+    ok (result == NULL && strlen (error.text) > 0,
+        "unwrap_string_verify_allowed() fails with NULL input: %s",
+        error.text);
+
+    if (!(s = sign_none_wrap ("bar", 4, getuid ())))
+        BAIL_OUT ("sign_none_wrap failed");
+    userid = 0;
+    memset (error.text, 0, sizeof (error.text));
+    result = unwrap_string_verify_allowed (s, &userid, &error);
+#if HAVE_FLUX_SECURITY
+    /* Whether mech=none is allowed depends on the installed config,
+     * so compare with flux_sign_unwrap().
+     */
+    flux_security_t *sec;
+    int rc;
+
+    if (!(sec = flux_security_create (0))
+        || flux_security_configure (sec, NULL) < 0)
+        BAIL_OUT ("error configuring flux-security");
+    rc = flux_sign_unwrap (sec, s, NULL, NULL, NULL, 0);
+    if (rc == 0) {
+        ok (result != NULL && userid == getuid (),
+            "unwrap_string_verify_allowed() accepts allowed mech=none");
+        is (result,
+            "bar",
+            "got expected result");
+    }
+    else {
+        ok (result == NULL && strstr (error.text, "not allowed") != NULL,
+            "unwrap_string_verify_allowed() rejects disallowed mech=none: %s",
+            error.text);
+    }
+    flux_security_destroy (sec);
+#else
+    ok (result != NULL && userid == getuid (),
+        "unwrap_string_verify_allowed() works without flux-security");
+    is (result,
+        "bar",
+        "got expected result");
+    free (result);
+    free (s);
+
+    if (!(s = sign_none_wrap ("bar", 4, getuid () - 1)))
+        BAIL_OUT ("sign_none_wrap failed");
+    memset (error.text, 0, sizeof (error.text));
+    result = unwrap_string_verify_allowed (s, &userid, &error);
+    ok (result == NULL && strlen (error.text) > 0,
+        "unwrap_string_verify_allowed() fails with wrong userid: %s",
+        error.text);
+#endif
+    free (result);
+    free (s);
+}
+
 int main (int argc, char *argv[])
 {
     plan (NO_PLAN);
@@ -234,6 +297,7 @@ int main (int argc, char *argv[])
 #if HAVE_FLUX_SECURITY
     sign_security ();
 #endif
+    verify_allowed ();
 
     done_testing ();
     return 0;

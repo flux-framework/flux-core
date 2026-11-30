@@ -385,10 +385,31 @@ test_expect_success 'job-shell: rexec-shutdown-timeout catches bad values' '
 	test_must_fail flux run -o rexec-shutdown-timeout=1 true &&
 	test_must_fail flux run -o rexec-shutdown-timeout=1.1f true
 '
+flux version | grep -q libflux-security && test_set_prereq FLUX_SECURITY
+test_have_guest_signing && test_set_prereq GUEST_SIGNING
+test_expect_success GUEST_SIGNING 'job-shell: signed-run runs a job' '
+	signed-run -n1 echo hello >signed-run.out &&
+	test "$(cat signed-run.out)" = "hello"
+'
+test_expect_success GUEST_SIGNING,FLUX_SECURITY \
+	'job-shell: signed-run does not sign J with mech=none' '
+	signed-run -n1 true &&
+	flux job info $(flux job last) J | cut -d. -f1 | base64 -d \
+	    >signed-run.header &&
+	test_debug "cat -v signed-run.header" &&
+	grep -a mechanism signed-run.header &&
+	test_must_fail grep -a "mechanism.none" signed-run.header
+'
 #  The shell takes the owner of the enclosing instance from
 #  FLUX_IMP_EXEC_USERID when the IMP sets it, since an instance running
 #  as another user cannot be trusted to report it.  Set the variable in
 #  the environment of a test instance to stand in for the IMP.
+#
+#  When this differs from the shell userid, the job is a guest job, so
+#  run it with signed-run so J is signed like a real guest job.
+flux python -c "from flux.security import SecurityContext as S; \
+    c = S(); c.sign_unwrap(c.sign_wrap(b'x', mech_type='none'))" 2>&1 \
+    | grep -q "mechanism=none not allowed" && test_set_prereq NONE_DISALLOWED
 test_expect_success 'job-shell: create instance_owner userrc' '
 	cat <<-EOF >owner.lua
 	plugin.register {
@@ -409,24 +430,33 @@ test_expect_success 'job-shell: instance_owner is security.owner by default' '
 	test_debug "cat owner.out" &&
 	grep "instance_owner=$(id -u)" owner.out
 '
-test_expect_success 'job-shell: FLUX_IMP_EXEC_USERID overrides security.owner' '
+test_expect_success GUEST_SIGNING \
+	'job-shell: FLUX_IMP_EXEC_USERID overrides security.owner' '
 	FLUX_IMP_EXEC_USERID=4242 \
-	    flux start flux run -o userrc=owner.lua true >owner-imp.out 2>&1 &&
+	    flux start signed-run -o userrc=owner.lua true \
+	    >owner-imp.out 2>&1 &&
 	test_debug "cat owner-imp.out" &&
 	grep "instance_owner=4242" owner-imp.out
 '
-test_expect_success 'job-shell: malformed FLUX_IMP_EXEC_USERID is an error' '
-	FLUX_IMP_EXEC_USERID=bogus \
+test_expect_success 'job-shell: malformed FLUX_IMP_EXEC_USERID is fatal' '
+	test_must_fail env FLUX_IMP_EXEC_USERID=bogus \
 	    flux start flux run -o userrc=owner.lua true >owner-bad.out 2>&1 &&
 	test_debug "cat owner-bad.out" &&
 	grep "error parsing FLUX_IMP_EXEC_USERID=bogus" owner-bad.out &&
-	grep "instance_owner=0" owner-bad.out
+	test_must_fail grep "instance_owner=" owner-bad.out
 '
-test_expect_success 'job-shell: empty FLUX_IMP_EXEC_USERID is an error' '
-	FLUX_IMP_EXEC_USERID= \
+test_expect_success 'job-shell: empty FLUX_IMP_EXEC_USERID is fatal' '
+	test_must_fail env FLUX_IMP_EXEC_USERID= \
 	    flux start flux run -o userrc=owner.lua true >owner-empty.out 2>&1 &&
 	test_debug "cat owner-empty.out" &&
 	grep "error parsing FLUX_IMP_EXEC_USERID=" owner-empty.out &&
-	grep "instance_owner=0" owner-empty.out
+	test_must_fail grep "instance_owner=" owner-empty.out
+'
+test_expect_success FLUX_SECURITY,NONE_DISALLOWED \
+	'job-shell: guest J signed with disallowed mechanism is rejected' '
+	test_must_fail env FLUX_IMP_EXEC_USERID=$(($(id -u)+1)) \
+	    flux start flux run true >mech-guest.out 2>&1 &&
+	test_debug "cat mech-guest.out" &&
+	grep "failed to unwrap J:.*mechanism=none not allowed" mech-guest.out
 '
 test_done
