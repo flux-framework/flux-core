@@ -204,9 +204,6 @@ Round trip RPC times are shown with ``-vv``, e.g.
   └─ 7 test7: offline for 12.754h
 
 
-
-::
-
 At times an error summary for *lost* nodes may be useful, e.g.
 
 ::
