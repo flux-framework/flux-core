@@ -635,7 +635,7 @@ MISCELLANEOUS
    instance running as another user.  See :rfc:`15`.
 
    This variable is internal to the job shell, which uses it to set the
-   :var:`instance_owner` member of the shell info object.  Shell plugins
+   :c:var:`instance_owner` member of the shell info object.  Shell plugins
    should use :man3:`flux_shell_info_unpack` rather than reading this
    variable directly.
 
@@ -646,7 +646,7 @@ MISCELLANEOUS
    by ``exec.sdexec-constrain-resources``. See :man5:`flux-config-exec`.
 
    This variable is internal to the job shell, which uses it to set the
-   :var:`constrained_resources` member of the shell info object. Shell
+   :c:var:`constrained_resources` member of the shell info object. Shell
    plugins should use :man3:`flux_shell_info_unpack` rather than reading
    this variable directly. The shell's PMI server additionally publishes
    ``flux.constrained-resources`` so that a Flux instance launched as a job
