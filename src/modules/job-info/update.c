@@ -584,27 +584,31 @@ void update_watch_cb (flux_t *h,
     else {
         struct update_msg *umsg;
 
-        if (uc->update_object) {
-            if (flux_msg_authorize (msg, uc->userid) < 0)
-                goto error;
-            if (flux_respond_pack (uc->ctx->h,
-                                   msg,
-                                   "{s:O}",
-                                   uc->key, uc->update_object) < 0) {
-                flux_log_error (ctx->h, "%s: flux_respond", __FUNCTION__);
-                goto cleanup;
-            }
-        }
         /* if uc->update_object has not been set, the initial lookup
          * has not completed.  The security check will be done in
          * watch_lookup_continuation when the initial lookup completes.
          */
+        if (uc->update_object
+            && flux_msg_authorize (msg, uc->userid) < 0)
+            goto error;
+
         if (!(umsg = update_msg_create (ctx, msg)))
             goto error;
 
         if (!(umsg->handle = zlistx_add_end (uc->update_msgs, umsg))) {
             update_msg_destroy (umsg);
             goto error;
+        }
+
+        if (uc->update_object) {
+            if (flux_respond_pack (uc->ctx->h,
+                                   msg,
+                                   "{s:O}",
+                                   uc->key, uc->update_object) < 0) {
+                flux_log_error (ctx->h, "%s: flux_respond", __FUNCTION__);
+                zlistx_delete (uc->update_msgs, umsg->handle);
+                goto cleanup;
+            }
         }
     }
 
