@@ -24,6 +24,12 @@ struct shell_svc;
 void shell_svc_destroy (struct shell_svc *svc);
 struct shell_svc *shell_svc_create (flux_shell_t *shell);
 
+/* Unregister the service while the plugin stack is still loaded.
+ * Run the reactor until the broker confirms, so that requests already
+ * routed to this shell are handled and not dropped.
+ */
+int shell_svc_unregister (struct shell_svc *svc);
+
 /* Send an RPC to a shell 'method' by shell rank.
  */
 flux_future_t *shell_svc_vpack (struct shell_svc *svc,
