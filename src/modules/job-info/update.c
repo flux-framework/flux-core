@@ -118,10 +118,12 @@ error:
     return NULL;
 }
 
+/* errno is preserved, so callers may respond with the prior errno */
 static void eventlog_watch_cancel (struct update_ctx *uc)
 {
     flux_future_t *f;
     int matchtag;
+    int saved_errno = errno;
 
     /* in some cases, possible eventlog watch hasn't started yet */
     if (!uc->eventlog_watch_f || uc->eventlog_watch_canceled)
@@ -136,10 +138,12 @@ static void eventlog_watch_cancel (struct update_ctx *uc)
                              "{s:i}",
                              "matchtag", matchtag))) {
         flux_log_error (uc->ctx->h, "%s: flux_rpc_pack", __FUNCTION__);
-        return;
+        goto out;
     }
     flux_future_destroy (f);
     uc->eventlog_watch_canceled = true;
+out:
+    errno = saved_errno;
 }
 
 static void eventlog_continuation (flux_future_t *f, void *arg)
@@ -167,19 +171,19 @@ static void eventlog_continuation (flux_future_t *f, void *arg)
     if (flux_job_event_watch_get (f, &s) < 0) {
         flux_log_error (ctx->h, "%s: flux_job_event_watch_get", __FUNCTION__);
         eventlog_watch_cancel (uc);
-        goto cleanup;
+        goto error;
     }
 
     if (!(event = eventlog_entry_decode (s))) {
         flux_log_error (uc->ctx->h, "%s: eventlog_entry_decode", __FUNCTION__);
         eventlog_watch_cancel (uc);
-        goto cleanup;
+        goto error;
     }
 
     if (eventlog_entry_parse (event, NULL, &name, &context) < 0) {
         flux_log_error (uc->ctx->h, "%s: eventlog_entry_decode", __FUNCTION__);
         eventlog_watch_cancel (uc);
-        goto cleanup;
+        goto error;
     }
 
     if (context && streq (name, uc->update_name)) {
@@ -209,7 +213,7 @@ static void eventlog_continuation (flux_future_t *f, void *arg)
                                        uc->key, uc->update_object) < 0) {
                     flux_log_error (ctx->h, "%s: flux_respond", __FUNCTION__);
                     eventlog_watch_cancel (uc);
-                    goto cleanup;
+                    goto error;
                 }
                 msg = flux_msglist_next (uc->msglist);
             }
@@ -369,7 +373,7 @@ static void lookup_continuation (flux_future_t *f, void *arg)
         if (flux_respond_pack (uc->ctx->h, msg, "{s:O}",
                                uc->key, uc->update_object) < 0) {
             flux_log_error (ctx->h, "%s: flux_respond", __FUNCTION__);
-            goto cleanup;
+            goto error;
         }
 
     next:
