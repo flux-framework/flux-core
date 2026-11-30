@@ -203,8 +203,7 @@ test_expect_success 'multiple aggregated co-processes on multiple nodes' '
 # their own once that shell is gone, rather than linger after the test.
 test_expect_success 'lost follower shell is handled with aggregated output' '
 	write_rc lost.lua "{
-	  mon = { command = {\"sh\", \"-c\",
-	           \"echo COPROC; while kill -0 \$PPID; do sleep 1; done\"},
+	  mon = { command = {\"${SHARNESS_TEST_SRCDIR}/scripts/sleep-until-orphaned.sh\"},
 	          output = \"lost-{{id}}.log\" }
 	}" &&
 	cat >killshell.sh <<-EOF &&

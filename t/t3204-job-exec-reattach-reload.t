@@ -89,7 +89,8 @@ test_expect_success 'clean up non-recoverable job' '
 # failure the only thing that can fail the job.
 test_expect_success 'submit a real (bulk-exec) job and wait for start' '
 	id3=$(flux submit --flags=debug --input=/dev/null \
-	                  --wait-event=start sleep 300)
+	                  --wait-event=start \
+	                  ${SHARNESS_TEST_SRCDIR}/scripts/sleep-until-orphaned.sh)
 '
 test_expect_success 'reload job-exec module' '
 	flux module reload job-exec
