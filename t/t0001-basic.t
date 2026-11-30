@@ -344,6 +344,30 @@ test_expect_success 'flux-start --test-start-mode=badmode fails' "
 test_expect_success 'flux-start --test-rundir-cleanup without --test-size fails' "
 	test_must_fail flux start ${ARGS} --test-rundir-cleanup true
 "
+test_expect_success 'flux-start --test-tmpdir without --test-size fails' "
+	test_must_fail flux start ${ARGS} --test-tmpdir true
+"
+# N.B. use a parent directory in /tmp, since the trash directory path may
+# be too long for the broker's AF_UNIX sockets.
+test_expect_success 'flux-start --test-tmpdir sets TMPDIR and removes it' '
+	parent=$(mktemp -d) &&
+	test_when_finished "rm -rf $parent" &&
+	TMPDIR=$parent \
+	    flux start ${ARGS} -s2 --test-tmpdir \
+	    "printenv TMPDIR && flux getattr rundir && flux getattr statedir" \
+	    >test-tmpdir.out &&
+	test_debug "cat test-tmpdir.out" &&
+	test $(grep -c "^$parent/flux-start-" test-tmpdir.out) -eq 3 &&
+	test -z "$(ls -A $parent)"
+'
+test_expect_success 'flux-start --test-tmpdir is removed after broker SIGKILL' '
+	parent=$(mktemp -d) &&
+	test_when_finished "rm -rf $parent" &&
+	test_expect_code 137 env TMPDIR=$parent \
+	    flux start ${ARGS} -s1 --test-tmpdir \
+	    "touch \$TMPDIR/leftover && kill -9 \$(flux getattr broker.pid)" &&
+	test -z "$(ls -A $parent)"
+'
 test_expect_success 'flux-start --verbose=2 enables PMI tracing' "
 	flux start ${ARGS} \
 		--test-size=1 --verbose=2 \
