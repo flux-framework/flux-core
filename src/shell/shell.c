@@ -313,8 +313,16 @@ static void shell_connect_flux (flux_shell_t *shell)
 {
     uint32_t rank;
     int flags = optparse_hasopt (shell->p, "reconnect") ? FLUX_O_RPCTRACK : 0;
+    const char *uri;
 
-    if (!(shell->h = flux_open (NULL, flags)))
+    /*  The job shell only connects to its local broker, so require a
+     *  local:// URI. If FLUX_URI is not set, flux_open() uses the
+     *  built-in local:// URI.
+     */
+    uri = getenv ("FLUX_URI");
+    if (uri && !strstarts (uri, "local://"))
+        shell_die (1, "FLUX_URI=%s: only local:// URIs are allowed", uri);
+    if (!(shell->h = flux_open (uri, flags)))
         shell_die_errno (1, "flux_open");
 
     if (optparse_hasopt (shell->p, "reconnect"))
