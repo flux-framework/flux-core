@@ -226,7 +226,7 @@ test_expect_success 'start size=2 instance with ipc://' '
 '
 test_expect_success 'start size=3 instance with ipc:// and custom topology' '
 	BINDDIR=$(mktemp -d) &&
-	test_when_finished "rm -rf $BINDIR" &&
+	test_when_finished "rm -rf $BINDDIR" &&
 	mkdir conf8a &&
 	cat <<-EOT >conf8a/bootstrap.toml &&
 	[bootstrap]
