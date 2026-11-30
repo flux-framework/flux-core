@@ -49,6 +49,43 @@ test_expect_success 'flux-shell: initrc: plugin.searchpath set via broker attr' 
 	grep "plugin.searchpath = /test/foo" print-searchpath.out &&
 	flux setattr conf.shell_pluginpath "${old_pluginpath}"
 '
+#  The shell takes the instance owner from FLUX_IMP_EXEC_USERID when set.
+#  Set it to another userid in a test instance to simulate a guest job,
+#  and run the job with signed-run so J is signed like a real guest job.
+test_have_guest_signing && test_set_prereq GUEST_SIGNING
+test_expect_success 'flux-shell: initrc: create searchpath initrc' '
+	cat <<-EOF >print-searchpath2.lua
+	shell.log("plugin.searchpath = "..plugin.searchpath)
+	EOF
+'
+test_expect_success GUEST_SIGNING \
+	'flux-shell: initrc: conf.shell_* ignored for guest' '
+	cat <<-EOF >guest.sh &&
+	flux setattr conf.shell_initrc $(pwd)/test-initrc.lua &&
+	flux setattr conf.shell_pluginpath /test/foo &&
+	signed-run true &&
+	signed-run -o initrc=$(pwd)/print-searchpath2.lua true
+	EOF
+	FLUX_IMP_EXEC_USERID=$(($(id -u)+1)) \
+	    flux start sh guest.sh >guest.out 2>&1 &&
+	test_debug "cat guest.out" &&
+	test_must_fail grep "loaded test-initrc" guest.out &&
+	grep "plugin.searchpath = " guest.out &&
+	test_must_fail grep "plugin.searchpath = /test/foo" guest.out
+'
+test_expect_success 'flux-shell: initrc: conf.shell_* used for owner' '
+	cat <<-EOF >owner.sh &&
+	flux setattr conf.shell_initrc $(pwd)/test-initrc.lua &&
+	flux setattr conf.shell_pluginpath /test/foo &&
+	flux run true &&
+	flux run -o initrc=$(pwd)/print-searchpath2.lua true
+	EOF
+	FLUX_IMP_EXEC_USERID=$(id -u) \
+	    flux start sh owner.sh >owner.out 2>&1 &&
+	test_debug "cat owner.out" &&
+	grep "loaded test-initrc" owner.out &&
+	grep "plugin.searchpath = /test/foo" owner.out
+'
 test_expect_success 'flux-shell: default initrc obeys FLUX_SHELL_RC_PATH' '
 	mkdir test-dir.d &&
 	cat >test-dir.d/test.lua <<-EOF &&
