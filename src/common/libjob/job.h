@@ -273,10 +273,15 @@ int flux_job_timeleft (flux_t *h, flux_error_t *errp, double *timeleft);
 
 /*  Unwrap signed data to a NUL terminated string, e.g. J -> jobspec.
  *
- *  If verify is true, then fail if signing mechanism is invalid or
- *   signing user does not match current uid. On failure, error.text
- *   is filled in with an error message. (errno not necessarily
- *   guaranteed to be valid).
+ *  If verify is true, then fail if the signature is invalid or the
+ *  signing user does not match the current uid. On failure, error.text
+ *  is filled in with an error message. (errno not necessarily
+ *  guaranteed to be valid).
+ *
+ *  N.B. any signing mechanism known to flux-security is accepted, even
+ *  with verify=true. The flux-security sign.allowed-types configuration
+ *  is not enforced. To decide whether to trust signed data, use
+ *  flux_sign_unwrap(3) from flux-security directly.
  *
  *  Works when flux-core is built with or without flux-security
  *
