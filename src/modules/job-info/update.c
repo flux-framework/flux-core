@@ -299,6 +299,7 @@ error:
 cleanup:
     umsg = zlistx_first (uc->update_msgs);
     while (umsg) {
+        uuid_count_decr (ctx->update_watchers_uuid_count, umsg->msg);
         zhashx_delete (ctx->update_watchers_matchtags, umsg->matchtag_key);
         umsg = zlistx_next (uc->update_msgs);
     }
@@ -435,6 +436,7 @@ static void lookup_continuation (flux_future_t *f, void *arg)
         if (flux_msg_authorize (umsg->msg, uc->userid) < 0) {
             if (flux_respond_error (ctx->h, umsg->msg, errno, NULL) < 0)
                 flux_log_error (ctx->h, "%s: flux_respond_error", __FUNCTION__);
+            uuid_count_decr (ctx->update_watchers_uuid_count, umsg->msg);
             zhashx_delete (ctx->update_watchers_matchtags, umsg->matchtag_key);
             zlistx_delete (uc->update_msgs, umsg->handle);
             goto next;
@@ -481,6 +483,7 @@ error:
 cleanup:
     umsg = zlistx_first (uc->update_msgs);
     while (umsg) {
+        uuid_count_decr (ctx->update_watchers_uuid_count, umsg->msg);
         zhashx_delete (ctx->update_watchers_matchtags, umsg->matchtag_key);
         umsg = zlistx_next (uc->update_msgs);
     }
@@ -551,6 +554,7 @@ static int update_lookup (struct info_ctx *ctx,
         flux_log_error (ctx->h, "%s: zhashx_insert", __FUNCTION__);
         goto error_index_key;
     }
+    uuid_count_incr (ctx->update_watchers_uuid_count, umsg->msg);
 
     return 0;
 
@@ -642,6 +646,7 @@ void update_watch_cb (flux_t *h,
             flux_log_error (ctx->h, "%s: zhashx_insert", __FUNCTION__);
             goto error;
         }
+        uuid_count_incr (ctx->update_watchers_uuid_count, umsg->msg);
 
         if (uc->update_object) {
             if (flux_respond_pack (uc->ctx->h,
@@ -649,6 +654,7 @@ void update_watch_cb (flux_t *h,
                                    "{s:O}",
                                    uc->key, uc->update_object) < 0) {
                 flux_log_error (ctx->h, "%s: flux_respond", __FUNCTION__);
+                uuid_count_decr (ctx->update_watchers_uuid_count, msg);
                 zhashx_delete (ctx->update_watchers_matchtags,
                                umsg->matchtag_key);
                 zlistx_delete (uc->update_msgs, umsg->handle);
@@ -713,6 +719,8 @@ static void update_watch_cancel (struct update_ctx *uc,
                                     "%s: flux_respond_error",
                                     __FUNCTION__);
                 }
+                uuid_count_decr (uc->ctx->update_watchers_uuid_count,
+                                 umsg->msg);
                 zhashx_delete (uc->ctx->update_watchers_matchtags,
                                umsg->matchtag_key);
                 zlistx_delete (uc->update_msgs, umsg->handle);
@@ -724,6 +732,8 @@ static void update_watch_cancel (struct update_ctx *uc,
         umsg = zlistx_first (uc->update_msgs);
         while (umsg) {
             if (flux_disconnect_match (msg, umsg->msg)) {
+                uuid_count_decr (uc->ctx->update_watchers_uuid_count,
+                                 umsg->msg);
                 zhashx_delete (uc->ctx->update_watchers_matchtags,
                                umsg->matchtag_key);
                 zlistx_delete (uc->update_msgs, umsg->handle);
@@ -750,10 +760,12 @@ void update_watchers_cancel (struct info_ctx *ctx,
             update_watch_cancel (uc, msg, cancel);
             return;
         }
-        /* else fallthrough to loop over everything */
+        /* else fallthrough to possibly loop over everything */
     }
 
  fallthrough:
+    if (!uuid_count_contains (ctx->update_watchers_uuid_count, msg))
+        return;
     uc = zlistx_first (ctx->update_watchers);
     while (uc) {
         update_watch_cancel (uc, msg, cancel);
@@ -780,7 +792,8 @@ int update_watch_setup (struct info_ctx *ctx)
      * update_watchers list */
     if (!(ctx->index_uw = zhashx_new ()))
         return -1;
-    if (!(ctx->update_watchers_matchtags = zhashx_new ()))
+    if (!(ctx->update_watchers_matchtags = zhashx_new ())
+        || !(ctx->update_watchers_uuid_count = zhashx_new ()))
         return -1;
     return 0;
 }
@@ -813,6 +826,8 @@ void update_watch_cleanup (struct info_ctx *ctx)
     }
     if (ctx->update_watchers_matchtags)
         zhashx_destroy (&ctx->update_watchers_matchtags);
+    if (ctx->update_watchers_uuid_count)
+        zhashx_destroy (&ctx->update_watchers_uuid_count);
 }
 
 int update_watch_count (struct info_ctx *ctx)
