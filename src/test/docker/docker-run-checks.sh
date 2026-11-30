@@ -265,6 +265,7 @@ else
         -e UNIT_TEST_ONLY \
         -e QUICK_CHECK \
         -e SHARD \
+        -e CHECK_LEAKS \
         -e chain_lint \
         -e JOBS \
         -e USER \
