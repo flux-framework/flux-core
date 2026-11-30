@@ -182,7 +182,7 @@ static void index_uw_remove (struct info_ctx *ctx, struct update_ctx *uc)
         zhashx_delete (ctx->index_uw, uc->index_key);
 }
 
-/* Add umsg to the matchtag index */
+/* Add umsg to the matchtag and uuid count indexes */
 static int update_msg_index (struct update_ctx *uc, struct update_msg *umsg)
 {
     if (zhashx_insert (uc->ctx->update_watchers_matchtags,
@@ -191,17 +191,19 @@ static int update_msg_index (struct update_ctx *uc, struct update_msg *umsg)
         errno = EEXIST;
         return -1;
     }
+    uuid_count_incr (uc->ctx->update_watchers_uuid_count, umsg->msg);
     return 0;
 }
 
-/* Remove umsg from the matchtag index and destroy it */
+/* Remove umsg from the indexes and destroy it */
 static void update_msg_delete (struct update_ctx *uc, struct update_msg *umsg)
 {
+    uuid_count_decr (uc->ctx->update_watchers_uuid_count, umsg->msg);
     zhashx_delete (uc->ctx->update_watchers_matchtags, umsg->matchtag_key);
     zlistx_delete (uc->update_msgs, umsg->handle);
 }
 
-/* Remove all of uc's messages from the matchtag index, remove uc from
+/* Remove all of uc's messages from the indexes, remove uc from
  * index_uw, and destroy uc.
  */
 static void update_ctx_delete (struct info_ctx *ctx, struct update_ctx *uc)
@@ -210,6 +212,7 @@ static void update_ctx_delete (struct info_ctx *ctx, struct update_ctx *uc)
 
     umsg = zlistx_first (uc->update_msgs);
     while (umsg) {
+        uuid_count_decr (ctx->update_watchers_uuid_count, umsg->msg);
         zhashx_delete (ctx->update_watchers_matchtags, umsg->matchtag_key);
         umsg = zlistx_next (uc->update_msgs);
     }
@@ -759,10 +762,12 @@ void update_watchers_cancel (struct info_ctx *ctx,
             update_watch_cancel (uc, msg, cancel);
             return;
         }
-        /* else fallthrough to loop over everything */
+        /* else fallthrough to possibly loop over everything */
     }
 
  fallthrough:
+    if (!uuid_count_contains (ctx->update_watchers_uuid_count, msg))
+        return;
     uc = zlistx_first (ctx->update_watchers);
     while (uc) {
         update_watch_cancel (uc, msg, cancel);
@@ -789,7 +794,8 @@ int update_watch_setup (struct info_ctx *ctx)
      * update_watchers list */
     if (!(ctx->index_uw = zhashx_new ()))
         return -1;
-    if (!(ctx->update_watchers_matchtags = zhashx_new ()))
+    if (!(ctx->update_watchers_matchtags = zhashx_new ())
+        || !(ctx->update_watchers_uuid_count = zhashx_new ()))
         return -1;
     return 0;
 }
@@ -822,6 +828,8 @@ void update_watch_cleanup (struct info_ctx *ctx)
     }
     if (ctx->update_watchers_matchtags)
         zhashx_destroy (&ctx->update_watchers_matchtags);
+    if (ctx->update_watchers_uuid_count)
+        zhashx_destroy (&ctx->update_watchers_uuid_count);
 }
 
 int update_watch_count (struct info_ctx *ctx)
