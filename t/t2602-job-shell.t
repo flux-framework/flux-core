@@ -471,4 +471,13 @@ test_expect_success FLUX_SECURITY,NONE_DISALLOWED \
 	test_debug "cat mech-guest.out" &&
 	grep "failed to unwrap J:.*mechanism=none not allowed" mech-guest.out
 '
+test_expect_success 'job-shell: request to a shell leaving its reactor is answered' '
+	cat <<-EOF >svc-race.lua &&
+	plugin.searchpath = "${SHARNESS_TEST_DIRECTORY}/shell/plugins/.libs"
+	plugin.load { file = "svc-race.so" }
+	EOF
+	flux run -N2 -n2 -t 1m -o userrc=svc-race.lua true 2>svc-race.err &&
+	test_debug "cat svc-race.err" &&
+	grep "test-ping answered" svc-race.err
+'
 test_done
