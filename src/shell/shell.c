@@ -292,6 +292,10 @@ static uid_t get_instance_owner (flux_t *h)
     if ((s = getenv ("FLUX_IMP_EXEC_USERID"))) {
         if (parse_userid (s, &id) < 0)
             shell_die (1, "error parsing FLUX_IMP_EXEC_USERID=%s", s);
+        /* Do not pass this to subprocesses started with the shell's
+         * environment.
+         */
+        unsetenv ("FLUX_IMP_EXEC_USERID");
         return id;
     }
     if (!(s = flux_attr_get (h, "security.owner"))) {
