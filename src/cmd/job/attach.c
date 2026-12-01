@@ -36,6 +36,7 @@
 #include "src/common/libsubprocess/fbuf_watcher.h"
 #include "src/common/libtaskmap/taskmap_private.h"
 #include "src/common/libjob/idf58.h"
+#include "src/common/libjob/shell_service.h"
 
 #include "src/common/libterminus/pty.h"
 #include "src/common/libdebugged/debugged.h"
@@ -141,6 +142,7 @@ struct attach_ctx {
     optparse_t *p;
     bool output_header_parsed;
     int leader_rank;
+    uint32_t userid;
     char *service;
     double timestamp_zero;
     int eventlog_watch_count;
@@ -1008,6 +1010,8 @@ void attach_exec_event_continuation (flux_future_t *f, void *arg)
                          "capture",
                          &ctx->pty_capture) < 0)
             log_err_exit ("error decoding shell.init context");
+        if (!job_shell_service_check (service, ctx->userid))
+            log_msg_exit ("unexpected job shell service name");
         if (!(ctx->service = strdup (service)))
             log_err_exit ("strdup service from shell.init");
 
@@ -1392,6 +1396,8 @@ void attach_event_continuation (flux_future_t *f, void *arg)
         }
     }
     else if (streq (event->name, "submit")) {
+        if (json_unpack (event->context, "{s:i}", "userid", &ctx->userid) < 0)
+            log_err_exit ("error decoding submit context");
         if (!(ctx->exec_eventlog_f = flux_job_event_watch (ctx->h,
                                                            ctx->id,
                                                            "guest.exec.eventlog",
