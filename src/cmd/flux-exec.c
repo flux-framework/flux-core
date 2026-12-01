@@ -31,6 +31,7 @@
 #include "src/common/libutil/monotime.h"
 #include "src/common/libidset/idset.h"
 #include "src/common/libeventlog/eventlog.h"
+#include "src/common/libjob/shell_service.h"
 #include "src/common/libutil/log.h"
 #include "src/common/libutil/basename.h"
 #include "src/common/libsubprocess/fbuf.h"
@@ -679,6 +680,7 @@ int get_jobid_rexec_info (flux_t *h,
     flux_future_t *f;
     flux_jobid_t id;
     flux_job_state_t state;
+    uint32_t userid;
     const char *ranks;
     struct idset *ids;
     bool done = false;
@@ -690,14 +692,15 @@ int get_jobid_rexec_info (flux_t *h,
                             "job-list.list-id",
                             FLUX_NODEID_ANY,
                             0,
-                            "{s:I s:[ss]}",
+                            "{s:I s:[sss]}",
                             "id", id,
-                            "attrs", "ranks", "state"))
+                            "attrs", "ranks", "state", "userid"))
         || flux_rpc_get_unpack (f,
-                                "{s:{s:i s:s}}",
+                                "{s:{s:i s:s s:i}}",
                                 "job",
                                  "state", &state,
-                                 "ranks", &ranks) < 0) {
+                                 "ranks", &ranks,
+                                 "userid", &userid) < 0) {
         if (errno == ENOENT)
             log_msg_exit ("job %s not found", jobid);
         log_err_exit ("unable to get info for job %s", jobid);
@@ -735,6 +738,8 @@ int get_jobid_rexec_info (flux_t *h,
             const char *service = NULL;
             if (json_unpack (context, "{s:s}", "service", &service) < 0)
                 log_msg_exit ("failed to get service from shell.init event");
+            if (!job_shell_service_check (service, userid))
+                log_msg_exit ("unexpected job shell service name");
             if (asprintf (servicep, "%s.rexec", service) < 0)
                 log_err_exit ("unable to create job rexec topic string");
             done = true;
