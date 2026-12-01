@@ -101,7 +101,6 @@ static struct update_ctx *update_ctx_create (struct info_ctx *ctx,
     }
     uc->flags = flags;
 
-    /* for lookups, the msglist will never be > 1 in length */
     if (!(uc->msglist = flux_msglist_create ()))
         goto error;
     flux_msglist_append (uc->msglist, msg);
