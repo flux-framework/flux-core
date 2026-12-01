@@ -456,6 +456,7 @@ static int update_lookup (struct info_ctx *ctx,
     }
 
     if (zhashx_insert (ctx->index_uw, uc->index_key, uc) < 0) {
+        errno = EEXIST;
         flux_log_error (ctx->h, "%s: zhashx_insert", __FUNCTION__);
         goto error_list;
     }
