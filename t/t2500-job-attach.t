@@ -460,6 +460,17 @@ test_expect_success 'attach: writing to stdin of closed tasks returns EPIPE' '
 	test_debug "cat pipe.out" &&
 	grep -i "Broken pipe" pipe.out
 '
+test_expect_success 'attach: unexpected shell service name is rejected' '
+	id=$(flux submit --wait-event=start \
+		--setattr=system.exec.test.run_duration=60s true) &&
+	flux kvs eventlog append --namespace=$(flux job namespace $id) \
+		exec.eventlog shell.init \
+		"{\"service\":\"shutdown\",\"leader-rank\":0}" &&
+	test_must_fail flux job attach $id 2>badservice.err &&
+	test_debug "cat badservice.err" &&
+	grep "unexpected job shell service name" badservice.err &&
+	flux cancel $id
+'
 test_expect_success 'attach: EPERM generates sensible error' '
 	jobid=$(flux job last) &&
 	( export FLUX_HANDLE_USERID=42 &&
