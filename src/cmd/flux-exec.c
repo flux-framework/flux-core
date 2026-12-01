@@ -725,7 +725,9 @@ int get_jobid_rexec_info (flux_t *h,
         const char *name;
 
         if (flux_job_event_watch_get (f, &event) < 0)
-            log_msg_exit ("failed to get shell.init event for %s", jobid);
+            log_msg_exit ("failed to get shell.init event for %s: %s",
+                          jobid,
+                          future_strerror (f, errno));
 
         if (!(o = eventlog_entry_decode (event))
             || eventlog_entry_parse (o, NULL, &name, &context) < 0)
