@@ -475,6 +475,15 @@ test_expect_success NO_CHAIN_LINT 'flux-top cycles left and right work' '
 		flux top --queue=batch
 '
 
+# Shut down the batch instance cleanly, so its sleep job does not outlive
+# the test, then cancel the other jobs.
+test_expect_success 'cleanup queue jobs' '
+	FLUX_URI_RESOLVE_LOCAL=t flux shutdown --quiet $(cat jobidQ1) &&
+	flux cancel $(cat jobidQ2) $(cat jobidQ3) &&
+	flux job wait-event -t 60 $(cat jobidQ1) clean &&
+	flux job wait-event -t 60 $(cat jobidQ2) clean &&
+	flux job wait-event -t 60 $(cat jobidQ3) clean
+'
 test_expect_success 'enable private mode' '
 	flux config load <<-EOT
 	[access]
