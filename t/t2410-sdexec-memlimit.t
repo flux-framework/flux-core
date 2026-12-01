@@ -65,6 +65,8 @@ test_under_flux 1 full --config-path=$(pwd)/config
 
 flux setattr log-stderr-level 6
 
+test_sdmon_restrict_to_instance || error "failed to restrict sdmon"
+
 sdexec="flux exec --service sdexec"
 getcg=$(pwd)/getcg.sh
 

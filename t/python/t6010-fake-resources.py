@@ -21,6 +21,7 @@ by the sharness test t6010-fake-resources.t.
 """
 
 import os
+import shutil
 import tempfile
 import unittest
 
@@ -300,6 +301,20 @@ class TestLoadAmender(unittest.TestCase):
     descriptive messages so the rc1 task can surface configuration mistakes
     clearly."""
 
+    def setUp(self):
+        # Loading an amender file creates __pycache__ next to it, so write
+        # the files to a directory that is removed after each test.
+        self.tmpdir = tempfile.mkdtemp()
+
+    def tearDown(self):
+        shutil.rmtree(self.tmpdir)
+
+    def write_amender(self, text):
+        path = os.path.join(self.tmpdir, "amender.py")
+        with open(path, "w") as f:
+            f.write(text)
+        return path
+
     def test_module_function_form_resolves(self):
         """`module:function` returns the named attribute of the
         imported module. Uses os.path.basename as a stable stdlib callable —
@@ -328,23 +343,14 @@ class TestLoadAmender(unittest.TestCase):
     def test_file_path_form_resolves(self):
         """A spec without ':' is loaded as a file; the file's
         ``amend`` callable is returned."""
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            suffix=".py",
-            delete=False,
-        ) as f:
-            f.write(
-                "def amend(R, hwloc_xml=None):\n"
-                "    R['from_file'] = True\n"
-                "    return R\n"
-            )
-            path = f.name
-        try:
-            amender = load_amender(path)
-            result = amender({}, hwloc_xml=None)
-            self.assertEqual(result, {"from_file": True})
-        finally:
-            os.unlink(path)
+        path = self.write_amender(
+            "def amend(R, hwloc_xml=None):\n"
+            "    R['from_file'] = True\n"
+            "    return R\n"
+        )
+        amender = load_amender(path)
+        result = amender({}, hwloc_xml=None)
+        self.assertEqual(result, {"from_file": True})
 
     def test_file_path_missing_file_raises(self):
         """A path that doesn't exist raises with a clear message."""
@@ -356,38 +362,22 @@ class TestLoadAmender(unittest.TestCase):
 
     def test_file_without_amend_callable_raises(self):
         """A file that loads but has no ``amend`` attribute raises."""
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            suffix=".py",
-            delete=False,
-        ) as f:
-            f.write("def not_amend(R, hwloc_xml=None):\n" "    return R\n")
-            path = f.name
-        try:
-            with self.assertRaises(RuntimeError) as ctx:
-                load_amender(path)
-            msg = str(ctx.exception)
-            self.assertIn("amend-r", msg)
-            self.assertIn("amend", msg)
-        finally:
-            os.unlink(path)
+        path = self.write_amender(
+            "def not_amend(R, hwloc_xml=None):\n" "    return R\n"
+        )
+        with self.assertRaises(RuntimeError) as ctx:
+            load_amender(path)
+        msg = str(ctx.exception)
+        self.assertIn("amend-r", msg)
+        self.assertIn("amend", msg)
 
     def test_file_with_syntax_error_raises(self):
         """A malformed Python file produces a clean error rather
         than a bare SyntaxError leaking up."""
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            suffix=".py",
-            delete=False,
-        ) as f:
-            f.write("def amend(R, hwloc_xml=None\n    return R\n")
-            path = f.name
-        try:
-            with self.assertRaises(RuntimeError) as ctx:
-                load_amender(path)
-            self.assertIn("amend-r", str(ctx.exception))
-        finally:
-            os.unlink(path)
+        path = self.write_amender("def amend(R, hwloc_xml=None\n    return R\n")
+        with self.assertRaises(RuntimeError) as ctx:
+            load_amender(path)
+        self.assertIn("amend-r", str(ctx.exception))
 
 
 class TestFakeResourcesIsAbstract(unittest.TestCase):

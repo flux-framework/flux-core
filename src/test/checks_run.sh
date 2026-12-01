@@ -23,12 +23,22 @@
 #  chain_lint    Run sharness with --chain-lint if chain_lint=t
 #  SYSTEM        Run only the system sharness tests
 #  SHARD=I/N     Run only shard I of N of the tests (see shard-tests.sh)
+#  CHECK_LEAKS   Fail if tests leave processes or files in TMPDIR
+#                (see check-leaks.py)
 #
 #  And, obviously, some crucial variables that configure itself cares about:
 #
 #  CC, CXX, LDFLAGS, CFLAGS, etc.
 #
 
+
+#  With CHECK_LEAKS=t, re-execute this script under check-leaks.py, which
+#   fails if the build and tests leave processes behind or files in TMPDIR.
+#
+if test "$CHECK_LEAKS" = "t" -a -z "$CHECK_LEAKS_ACTIVE"; then
+  export CHECK_LEAKS_ACTIVE=t
+  exec python3 src/test/check-leaks.py "$0" "$@"
+fi
 
 #  Ensure uname -m reports 32bit architecture if platform was specified
 #   as 386:

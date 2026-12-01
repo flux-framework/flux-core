@@ -152,6 +152,9 @@ static struct optparse_option opts[] = {
       .name = "test-rundir-cleanup", .has_arg = 0,
       .usage = "Clean up --test-rundir DIR upon flux-start completion", },
     { .group = 2,
+      .name = "test-tmpdir", .has_arg = 0,
+      .usage = "Set TMPDIR to a new directory, removed upon completion", },
+    { .group = 2,
       .name = "test-instance-name", .has_arg = 1, .arginfo = "NAME",
       .usage = "Set the session instance name (the jobid-path root)", },
     { .group = 2,
@@ -457,6 +460,24 @@ void add_args_list (char **argz,
     optparse_getopt_iterator_reset (opt, name);
     while ((arg = optparse_getopt_next (opt, name)))
         add_argzf (argz, argz_len, "%s%s", prepend, arg);
+}
+
+/* Create a unique directory in TMPDIR (or /tmp) and set TMPDIR to it, so
+ * that the brokers and their children create temporary files there.
+ * Remove it recursively when flux-start exits. Only a directory created
+ * here is removed, never one named by the user.
+ */
+static void create_test_tmpdir (void)
+{
+    char *tmpdir = getenv ("TMPDIR");
+    char *path = xasprintf ("%s/flux-start-XXXXXX", tmpdir ? tmpdir : "/tmp");
+
+    if (!mkdtemp (path))
+        log_err_exit ("mkdtemp %s", path);
+    if (setenv ("TMPDIR", path, 1) < 0)
+        log_err_exit ("setenv TMPDIR");
+    cleanup_push_string (cleanup_directory_recursive, path);
+    free (path);
 }
 
 char *create_rundir (void)
@@ -1108,6 +1129,9 @@ int start_session (const char *cmd_argz,
         log_err_exit ("flux_timer_watcher_create");
     if (!(ctx.clients = zlist_new ()))
         log_err_exit ("zlist_new");
+
+    if (optparse_hasopt (ctx.opts, "test-tmpdir"))
+        create_test_tmpdir ();
 
     if (optparse_hasopt (ctx.opts, "test-rundir")) {
         struct stat sb;

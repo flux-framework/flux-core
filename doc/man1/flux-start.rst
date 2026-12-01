@@ -200,6 +200,15 @@ OPTIONS
    Recursively remove the directory specified with :option:`--test-rundir` upon
    completion of :program:`flux start`.
 
+.. option:: --test-tmpdir
+
+   Create a unique directory in :envvar:`TMPDIR` (or ``/tmp`` if it is not
+   set) and set :envvar:`TMPDIR` to it for the brokers and their children,
+   so that their temporary files, including the broker rundir and statedir,
+   are created there. The directory is recursively removed upon completion
+   of :program:`flux start`, even if a broker was killed and could not clean
+   up after itself.
+
 .. option:: --test-pmi-clique=MODE
 
    Set the PMI :term:`clique` mode, which determines how

@@ -270,6 +270,7 @@ test_under_flux() {
     TERM=${ORIGINAL_TERM} \
     TEST_UNDER_FLUX_PERSONALITY="${personality:-default}" \
       exec flux start --test-size=${size} \
+                      --test-tmpdir \
                       ${BROKER_RUNDIR+--test-rundir=${BROKER_RUNDIR}} \
                       ${BROKER_RUNDIR+--test-rundir-cleanup} \
                       ${RC1_PATH+-o -Sbroker.rc1_path="${RC1_PATH}"} \
@@ -328,6 +329,31 @@ test_have_guest_signing() {
     flux version | grep -q libflux-security || return 0
     flux python -c "from flux.security import SecurityContext as S; \
         c = S(); c.sign_unwrap(c.sign_wrap(b'x'))" >/dev/null 2>&1
+}
+
+#  Stop and reset systemd user units, ignoring errors. Register with
+#  cleanup so that test units are not left running after a failed test:
+#
+#  Usage: cleanup test_stop_systemd_units UNIT...
+#
+test_stop_systemd_units() {
+    systemctl --user stop "$@" 2>/dev/null
+    systemctl --user reset-failed "$@" 2>/dev/null
+    true
+}
+
+#  Restrict the sdmon module of a test instance to the job shell units of
+#  this instance. By default sdmon watches every job shell unit in the
+#  systemd user instance, which is shared with other Flux instances, so a
+#  unit left over from another test would keep this instance's resources
+#  offline. sdexec appends the instance name to unit names, so match on
+#  that. Call after test_under_flux, before the first job.
+#
+test_sdmon_restrict_to_instance() {
+    local name=$(flux getattr jobid-path | sed 's|^/||; s|/|-|g')
+    flux exec flux module reload sdmon usr_glob="*shell-*:*${name}.service" &&
+    flux python ${SHARNESS_TEST_SRCDIR}/scripts/groups.py \
+        waitfor --count=$(flux getattr size) sdmon.online
 }
 
 #  flux-security version check. If flux is built with flux-security,

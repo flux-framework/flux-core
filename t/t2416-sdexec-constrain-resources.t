@@ -59,6 +59,8 @@ EOT3
 
 test_under_flux 2 full --config-path=$(pwd)/config
 
+test_sdmon_restrict_to_instance || error "failed to restrict sdmon"
+
 getcg=$(pwd)/getcg.sh
 
 # The cpuset controller is only written to cpuset.subtree_control by systemd

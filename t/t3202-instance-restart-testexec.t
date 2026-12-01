@@ -66,7 +66,9 @@ test_expect_success 'run a real job and wait for it to start' '
 	mkdir -p statedir_real &&
 	flux start --setattr=statedir=$(pwd)/statedir_real \
 	     flux submit --flags=debug --input=/dev/null \
-	                 --wait-event=start sleep 300 >id3.out
+	                 --wait-event=start \
+	                 ${SHARNESS_TEST_SRCDIR}/scripts/sleep-until-orphaned.sh \
+	                 >id3.out
 '
 
 test_expect_success 'restart instance, bulk-exec job failed at shutdown' '

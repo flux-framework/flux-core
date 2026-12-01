@@ -366,6 +366,7 @@ matrix.add_build(
         CXX="clang++-18",
         CFLAGS="-O2 -gdwarf-4",
         chain_lint="t",
+        CHECK_LEAKS="t",
     ),
     args="--with-flux-security",
     command_args="--workdir=/usr/src/" + "workdir/" * 15,

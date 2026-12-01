@@ -492,6 +492,7 @@ dist_check_SCRIPTS = \
 	scripts/tssh \
 	scripts/sign-as.py \
 	scripts/signed-run \
+	scripts/sleep-until-orphaned.sh \
 	scripts/runpty.py \
 	scripts/dmesg-grep.py \
 	scripts/stats-listen.py \
