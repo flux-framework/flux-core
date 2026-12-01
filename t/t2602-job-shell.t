@@ -16,6 +16,18 @@ test_expect_success 'job-shell: errors on unknown argument' '
 	test_expect_code 1 ${FLUX_BUILD_DIR}/src/shell/flux-shell --foo ${id}
 '
 
+# N.B. The FLUX_URI check runs before the jobid is used, so this test
+# does not need a real job.
+test_expect_success 'job-shell: requires a local:// FLUX_URI' '
+	for uri in ssh://nohost.invalid/x loop:// interthread://x fd://3; do
+		test_expect_code 1 env FLUX_URI=$uri \
+			${FLUX_BUILD_DIR}/src/shell/flux-shell 1234 \
+			2>shell-uri.err &&
+		test_debug "cat shell-uri.err" &&
+		grep "only local:// URIs are allowed" shell-uri.err || return 1
+	done
+'
+
 test_expect_success 'job-shell: reads J not jobspec' '
 	id=$(flux submit --wait-event=priority \
 		-n1 --urgency=hold true) &&

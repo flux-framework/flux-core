@@ -72,7 +72,9 @@ Shell Lifecycle
 
 Each :program:`flux shell` connects to the local broker, fetches the jobspec
 and resource set **R** for the job from the job-info module, and uses this
-information to plan which tasks to locally execute.
+information to plan which tasks to locally execute. The shell only connects
+to the broker with a ``local://`` URI: if :envvar:`FLUX_URI` is set, it must
+begin with ``local://``.
 
 Each shell proceeds through the following lifecycle phases:
 
