@@ -21,7 +21,7 @@ jobs:
     steps:
     - uses: actions/checkout@v7.0.1
     - name: Check Spelling
-      uses: crate-ci/typos@v1.51.1
+      uses: crate-ci/typos@v1.52.2
 
   coccinelle:
     name: coccinelle
@@ -298,7 +298,7 @@ jobs:
         && matrix.create_release
         && github.repository == 'flux-framework/flux-core'
       env: ${{matrix.env}}
-      uses: softprops/action-gh-release@v3.0.3
+      uses: softprops/action-gh-release@v3.0.4
       with:
         tag_name: ${{ matrix.tag }}
         name: flux-core ${{ matrix.tag }}
