@@ -135,6 +135,37 @@ int shell_svc_register (struct shell_svc *svc,
     return 0;
 }
 
+static void unregister_continuation (flux_future_t *f, void *arg)
+{
+    struct shell_svc *svc = arg;
+
+    if (flux_future_get (f, NULL) < 0)
+        shell_log_errno ("unregister %s", svc->name);
+    flux_reactor_stop (flux_future_get_reactor (f));
+}
+
+/* Unregister the service and run the reactor until the broker responds.
+ * The response follows any request that the broker routed to this shell
+ * before the service was removed, so those requests reach their handlers.
+ * After this, the broker fails new requests with ENOSYS.
+ */
+int shell_svc_unregister (struct shell_svc *svc)
+{
+    flux_future_t *f;
+
+    if (!svc || !svc->registered)
+        return 0;
+    svc->registered = 0;
+    if (!(f = flux_service_unregister (svc->shell->h, svc->name))
+        || flux_future_then (f, -1., unregister_continuation, svc) < 0
+        || flux_reactor_run (svc->shell->r, 0) < 0) {
+        flux_future_destroy (f);
+        return -1;
+    }
+    flux_future_destroy (f);
+    return 0;
+}
+
 void shell_svc_destroy (struct shell_svc *svc)
 {
     if (svc) {

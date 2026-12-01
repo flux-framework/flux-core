@@ -610,6 +610,7 @@ check_LTLIBRARIES = \
 	shell/plugins/fork.la \
 	shell/plugins/finish.la \
 	shell/plugins/linger.la \
+	shell/plugins/svc-race.la \
 	shell/plugins/jobdict.la \
 	job-manager/plugins/priority-wait.la \
 	job-manager/plugins/priority-invert.la \
@@ -1054,6 +1055,13 @@ shell_plugins_finish_la_CPPFLAGS = $(test_cppflags)
 shell_plugins_finish_la_LDFLAGS = \
 	$(fluxplugin_ldflags) -module -rpath /nowhere
 shell_plugins_finish_la_LIBADD = \
+	$(top_builddir)/src/common/libflux-core.la
+
+shell_plugins_svc_race_la_SOURCES = shell/plugins/svc-race.c
+shell_plugins_svc_race_la_CPPFLAGS = $(test_cppflags)
+shell_plugins_svc_race_la_LDFLAGS = \
+	$(fluxplugin_ldflags) -module -rpath /nowhere
+shell_plugins_svc_race_la_LIBADD = \
 	$(top_builddir)/src/common/libflux-core.la
 
 shell_plugins_linger_la_SOURCES = shell/plugins/linger.c

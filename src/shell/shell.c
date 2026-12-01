@@ -2250,6 +2250,13 @@ int main (int argc, char *argv[])
         shell.rc = 1;
     }
 
+    /* Unregister the shell service after shell.exit, which may still
+     * use it, but before the plugin stack is destroyed.  Requests that
+     * arrive before the unregister completes reach their handlers.
+     */
+    if (shell_svc_unregister (shell.svc) < 0)
+        shell_log_errno ("error unregistering shell service");
+
     shell.rc = shell_max_task_exit (&shell);
     shell_debug ("exit %d", shell.rc);
 
