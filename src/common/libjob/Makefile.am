@@ -43,7 +43,8 @@ libjob_la_SOURCES = \
 	jjc.h \
 	unwrap.c \
 	unwrap.h \
-	idf58.h
+	idf58.h \
+	shell_service.h
 
 TESTS = \
 	test_job.t \
