@@ -360,7 +360,8 @@ static void wait_event_continuation (flux_future_t *f, void *arg)
     }
 
     if (flux_job_event_watch_get (f, &event) < 0)
-        log_err_exit ("flux_job_event_watch_get");
+        log_msg_exit ("flux_job_event_watch_get: %s",
+                      future_strerror (f, errno));
 
     if (!(o = eventlog_entry_decode (event)))
         log_err_exit ("eventlog_entry_decode");

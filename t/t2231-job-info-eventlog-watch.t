@@ -595,6 +595,61 @@ test_expect_success NO_CHAIN_LINT 'disconnect cleans up guest watcher after coun
 '
 
 #
+# shell.init service name check
+#
+
+# Usage: shell_init_job SERVICE_JSON
+# Run a test exec job (no job shell) and append a shell.init event with
+# context SERVICE_JSON to its exec eventlog.  Print the jobid.
+shell_init_job() {
+	local id=$(flux submit --wait-event=start \
+		--setattr=system.exec.test.run_duration=60s true) &&
+	flux kvs eventlog append --namespace=$(flux job namespace $id) \
+		exec.eventlog shell.init "$1" &&
+	echo $id
+}
+test_expect_success 'job-info: append shell.init with invalid service name' '
+	badid=$(shell_init_job "{\"service\":\"shutdown\"}")
+'
+test_expect_success 'job-info: watch fails on invalid shell.init (running)' '
+	test_must_fail fj_wait_event -p exec $badid shell.init 2>badsvc1.err &&
+	test_debug "cat badsvc1.err" &&
+	grep "invalid service name" badsvc1.err
+'
+test_expect_success 'job-info: watch fails on invalid shell.init (inactive)' '
+	flux cancel $badid &&
+	fj_wait_event $badid clean &&
+	test_must_fail fj_wait_event -p exec $badid shell.init 2>badsvc2.err &&
+	test_debug "cat badsvc2.err" &&
+	grep "invalid service name" badsvc2.err
+'
+test_expect_success 'job-info: watch fails on service with wrong userid' '
+	id=$(shell_init_job "{\"service\":\"$(id -u)1-shell-x\"}") &&
+	test_when_finished "flux cancel $id" &&
+	test_must_fail fj_wait_event -p exec $id shell.init 2>badsvc3.err &&
+	test_debug "cat badsvc3.err" &&
+	grep "invalid service name" badsvc3.err
+'
+test_expect_success 'job-info: watch fails on shell.init without service' '
+	id=$(shell_init_job "{\"leader-rank\":0}") &&
+	test_when_finished "flux cancel $id" &&
+	test_must_fail fj_wait_event -p exec $id shell.init 2>badsvc4.err &&
+	test_debug "cat badsvc4.err" &&
+	grep "invalid service name" badsvc4.err
+'
+test_expect_success 'job-info: watch works on service with job userid prefix' '
+	id=$(shell_init_job "{\"service\":\"$(id -u)-shell-x\"}") &&
+	test_when_finished "flux cancel $id" &&
+	fj_wait_event -p exec $id shell.init
+'
+test_expect_success 'job-info: watch works on valid shell.init' '
+	goodid=$(flux submit --wait-event=start true) &&
+	fj_wait_event -p exec $goodid shell.init &&
+	fj_wait_event $goodid clean &&
+	fj_wait_event -p exec $goodid shell.init
+'
+
+#
 # stats & corner cases
 #
 

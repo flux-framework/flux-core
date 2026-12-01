@@ -753,6 +753,17 @@ test_expect_success 'flux job: hostpids -t, --timeout works' '
 	id2=$(flux submit --urgency=hold true) &&
 	test_must_fail flux job hostpids -t 0.1 $id2
 '
+test_expect_success 'flux job: hostpids rejects unexpected service name' '
+	id3=$(flux submit --wait-event=start \
+		--setattr=system.exec.test.run_duration=60s true) &&
+	test_when_finished "flux cancel $id3" &&
+	flux kvs eventlog append --namespace=$(flux job namespace $id3) \
+		exec.eventlog shell.init \
+		"{\"service\":\"shutdown\",\"leader-rank\":0}" &&
+	test_must_fail flux job hostpids $id3 2>badservice.err &&
+	test_debug "cat badservice.err" &&
+	grep "invalid service name" badservice.err
+'
 test_expect_success 'terminate running jobs' '
 	flux cancel --all &&
 	flux queue idle

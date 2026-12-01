@@ -114,9 +114,10 @@ struct guest_watch_ctx {
     flux_future_t *guest_namespace_watch_f;
     flux_future_t *main_namespace_watch_f;
 
-    /* flags indicating what was found in main eventlog */
+    /* data found in main eventlog */
     bool guest_started;
     bool guest_released;
+    uint32_t userid;
 
     /* data from guest namespace */
     int guest_offset;
@@ -302,6 +303,16 @@ static int check_guest_namespace_status (struct guest_watch_ctx *gw,
         json_t *context = NULL;
         if (eventlog_entry_parse (event, NULL, &name, &context) < 0)
             goto error;
+        /* RFC 21: the first event is "submit", with the job owner */
+        if (index == 0) {
+            int userid;
+            if (!streq (name, "submit")
+                || json_unpack (context, "{s:i}", "userid", &userid) < 0) {
+                errno = EPROTO;
+                goto error;
+            }
+            gw->userid = userid;
+        }
         if (streq (name, "start"))
             gw->guest_started = true;
         if (streq (name, "release")) {
@@ -337,6 +348,7 @@ static void get_main_eventlog_continuation (flux_future_t *f, void *arg)
     struct guest_watch_ctx *gw = arg;
     struct info_ctx *ctx = gw->ctx;
     const char *s;
+    const char *errmsg = NULL;
 
     if (flux_rpc_get_unpack (f, "{s:s}", "eventlog", &s) < 0) {
         if (errno != ENOENT && errno != EPERM)
@@ -358,8 +370,10 @@ static void get_main_eventlog_continuation (flux_future_t *f, void *arg)
      * check fallthrough to be done there.
      */
 
-    if (check_guest_namespace_status (gw, s) < 0)
+    if (check_guest_namespace_status (gw, s) < 0) {
+        errmsg = "error parsing job eventlog";
         goto error;
+    }
 
     if (gw->guest_released) {
         /* guest namespace copied to main KVS, just watch it like normal */
@@ -381,7 +395,7 @@ static void get_main_eventlog_continuation (flux_future_t *f, void *arg)
     return;
 
 error:
-    if (flux_respond_error (ctx->h, gw->msg, errno, NULL) < 0)
+    if (flux_respond_error (ctx->h, gw->msg, errno, errmsg) < 0)
         flux_log_error (ctx->h, "%s: flux_respond_error", __FUNCTION__);
 done:
     /* flux future destroyed in delete_guest_watcher() via
@@ -558,6 +572,54 @@ cleanup:
     delete_guest_watcher (ctx, gw);
 }
 
+/* Tools send requests to the service named in the shell.init event of
+ * the exec eventlog. The job owner can write this event. The broker only
+ * lets a guest register services that begin with "<userid>-" (see
+ * service_allow() in the broker), so fail the watch if the service name
+ * does not begin with the job userid, or if an exec eventlog entry cannot
+ * be decoded. This only checks that the service belongs to the job owner.
+ * On failure, cancel the eventlog watch and return -1 with errno and
+ * 'errmsg' set.
+ */
+static int check_guest_event (struct guest_watch_ctx *gw,
+                              const char *event,
+                              const char **errmsg)
+{
+    json_t *o;
+    const char *name;
+    json_t *context;
+    const char *service;
+    char prefix[16];
+    int rc = -1;
+
+    if (!streq (gw->path, "exec.eventlog"))
+        return 0;
+    if (!(o = eventlog_entry_decode (event))
+        || eventlog_entry_parse (o, NULL, &name, &context) < 0) {
+        *errmsg = "error decoding exec eventlog entry";
+        errno = EPROTO;
+        goto out;
+    }
+    if (streq (name, "shell.init")) {
+        snprintf (prefix, sizeof (prefix), "%ju-", (uintmax_t)gw->userid);
+        if (json_unpack (context, "{s:s}", "service", &service) < 0
+            || !strstarts (service, prefix)) {
+            *errmsg = "shell.init event has an invalid service name";
+            errno = EINVAL;
+            goto out;
+        }
+    }
+    rc = 0;
+out:
+    if (rc < 0) {
+        int saved_errno = errno;
+        (void) send_eventlog_watch_cancel (gw, NULL, false);
+        errno = saved_errno;
+    }
+    json_decref (o);
+    return rc;
+}
+
 static int guest_namespace_watch (struct guest_watch_ctx *gw)
 {
     const char *topic = "job-info.eventlog-watch";
@@ -618,6 +680,7 @@ static void guest_namespace_watch_continuation (flux_future_t *f, void *arg)
     struct guest_watch_ctx *gw = arg;
     struct info_ctx *ctx = gw->ctx;
     const char *event;
+    const char *errmsg = NULL;
 
     if (flux_job_event_watch_get (f, &event) < 0) {
         if (errno == ENOTSUP) {
@@ -673,6 +736,9 @@ static void guest_namespace_watch_continuation (flux_future_t *f, void *arg)
         goto out;
     }
 
+    if (check_guest_event (gw, event, &errmsg) < 0)
+        goto error;
+
     if (flux_respond_pack (ctx->h, gw->msg, "{s:s}", "event", event) < 0) {
         flux_log_error (ctx->h, "%s: flux_respond_pack",
                         __FUNCTION__);
@@ -692,7 +758,7 @@ out:
     return;
 
 error:
-    if (flux_respond_error (ctx->h, gw->msg, errno, NULL) < 0)
+    if (flux_respond_error (ctx->h, gw->msg, errno, errmsg) < 0)
         flux_log_error (ctx->h, "%s: flux_respond_error", __FUNCTION__);
 cleanup:
     /* flux future destroyed in delete_guest_watcher() via
@@ -781,6 +847,7 @@ static void main_namespace_watch_continuation (flux_future_t *f, void *arg)
     struct guest_watch_ctx *gw = arg;
     struct info_ctx *ctx = gw->ctx;
     const char *event;
+    const char *errmsg = NULL;
 
     if (flux_job_event_watch_get (f, &event) < 0) {
         if (errno != ENOENT && errno != ENODATA)
@@ -807,6 +874,8 @@ static void main_namespace_watch_continuation (flux_future_t *f, void *arg)
     gw->main_offset += strlen (event);
 
     if (gw->main_offset > gw->guest_offset) {
+        if (check_guest_event (gw, event, &errmsg) < 0)
+            goto error;
         if (flux_respond_pack (ctx->h, gw->msg, "{s:s}", "event", event) < 0) {
             flux_log_error (ctx->h, "%s: flux_respond_pack",
                             __FUNCTION__);
@@ -826,7 +895,7 @@ out:
     return;
 
 error:
-    if (flux_respond_error (ctx->h, gw->msg, errno, NULL) < 0)
+    if (flux_respond_error (ctx->h, gw->msg, errno, errmsg) < 0)
         flux_log_error (ctx->h, "%s: flux_respond_error", __FUNCTION__);
 cleanup:
     /* flux future destroyed in delete_guest_watcher() via
