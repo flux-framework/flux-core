@@ -66,6 +66,7 @@ Some portions of the configuration use formats other than TOML:
 
 - The ``resource.path`` key optionally points to a file in RFC 20 (R version 1) JSON format.
 - The ``bootstrap.curve_cert`` key optionally points to a CURVE certificate in a ZeroMQ certificate file format.
+
 For clarity, these files should be located outside of the TOML configuration
 directory.
 

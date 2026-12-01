@@ -614,6 +614,7 @@ sdexec_stop_timer_signal
 
 
 In this example:
+
 - No ``max-kill-timeout`` is configured (shown as -1.0)
 - The ``effective-max-kill-timeout`` is 640.0 seconds, calculated from
   ``max-kill-count=8`` with exponential backoff: (5 * 5) + 5 + 10 + 20 + 40

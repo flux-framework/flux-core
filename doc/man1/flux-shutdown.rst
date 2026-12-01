@@ -118,4 +118,4 @@ SEE ALSO
 ========
 
 :man1:`flux-start`, :man1:`flux-uptime`, :man1:`flux-uri`, :man1:`flux-dump`,
-:man5:`flux-config-kvs`,:linux:man8:`systemd-tmpfiles`
+:man5:`flux-config-kvs`, :linux:man8:`systemd-tmpfiles`

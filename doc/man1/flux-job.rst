@@ -495,7 +495,7 @@ Options:
 
 .. option:: -d, --delimiter=STRING
 
-  Set the output delimiter to STRING (default=``,``).
+  Set the output delimiter to STRING (default: ``,``).
 
 .. option:: -r, --ranks=IDSET
 
@@ -506,7 +506,7 @@ Options:
 
   Timeout the command after DURATION, which is specified in FSD.
   (a floating point value with optional suffix ``s`` for seconds,
-   ``m`` for minutes, ``h`` for hours, or ``d`` for days).
+  ``m`` for minutes, ``h`` for hours, or ``d`` for days).
 
 eventlog
 --------

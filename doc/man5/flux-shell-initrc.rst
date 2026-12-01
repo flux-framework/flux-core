@@ -380,7 +380,7 @@ file.
   When the ``output`` template resolves to the same path on every shell, all
   co-process output is forwarded to and written by the leader shell. In the
   case of high output volume, a per-shell output template should be preferred
-  (i.e. on that includes ``{{node.id}}`` or `{{node.name}}``) to avoid
+  (i.e. on that includes ``{{node.id}}`` or ``{{node.name}}``) to avoid
   overwhelming the leader.
 
 

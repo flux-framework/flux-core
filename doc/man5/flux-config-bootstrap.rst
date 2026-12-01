@@ -33,10 +33,11 @@ by configuring ``tbon.topo`` as described in :man5:`flux-config-tbon`.
 
 A broker determines its own rank by looking for its hostname in the ``hosts``
 array.  The index of the first matching entry is the broker's rank.  The
-information in the ``hosts`` array also provides
- - the `bind` endpoint that the broker configures to accept connections
-   from downstream peers
- - the `connect` endpoint it uses to connect to its parent
+information in the ``hosts`` array also provides:
+
+- the `bind` endpoint that the broker configures to accept connections
+  from downstream peers
+- the `connect` endpoint it uses to connect to its parent
 
 Each point to point connection between brokers is authenticated and encrypted
 using ZeroMQ native CURVE cryptography.  This requires a shared certificate
