@@ -831,6 +831,30 @@ test_expect_success 'kvs-watch.lookup request INITIAL_SENTINEL w/o APPEND fails 
 		| ${RPC_STREAM} kvs-watch.lookup 71
 '
 
+# Each iteration of watch_getroot_race starts a watch while a commit
+# is in flight, so the commit races the namespace monitor setup in
+# kvs-watch. Run several in parallel on a non-zero rank, each on its own
+# namespace so every watch sets up a new monitor.
+test_expect_success 'kvs watch sees commit racing namespace monitor setup' '
+	for i in $(seq 1 8); do
+		flux kvs namespace create getroot-race-$i || return 1
+	done &&
+	pids="" &&
+	for i in $(seq 1 8); do
+		flux exec -r 1 ${FLUX_BUILD_DIR}/t/kvs/watch_getroot_race \
+			getroot-race-$i key 300 500 5 &
+		pids="$pids $!"
+	done &&
+	result=0 &&
+	for pid in $pids; do
+		wait $pid || result=1
+	done &&
+	test $result -eq 0 &&
+	for i in $(seq 1 8); do
+		flux kvs namespace remove getroot-race-$i || return 1
+	done
+'
+
 #
 # ensure no lingering pending requests
 #
