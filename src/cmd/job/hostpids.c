@@ -26,6 +26,7 @@
 
 #include "src/common/libutil/log.h"
 #include "src/common/libjob/idf58.h"
+#include "src/common/libjob/shell_service.h"
 #include "src/common/libeventlog/eventlog.h"
 #include "src/common/libdebugged/debugged.h"
 #include "ccan/str/str.h"
@@ -69,6 +70,7 @@ struct hostpids_ctx {
     flux_jobid_t id;
     optparse_t *opts;
     int leader_rank;
+    uint32_t userid;
     char shell_service[128];
 };
 
@@ -128,6 +130,8 @@ static void event_watch_cb (flux_future_t *f, void *arg)
                          "leader-rank", &ctx->leader_rank,
                          "service", &service) < 0)
             log_err_exit ("error decoding shell.init event");
+        if (!job_shell_service_check (service, ctx->userid))
+            log_msg_exit ("unexpected job shell service name");
         if (strlcpy (ctx->shell_service, service, len) >= len)
             log_msg_exit ("error caching shell service name");
     }
@@ -151,9 +155,13 @@ static void check_valid_jobid (struct hostpids_ctx *ctx, const char *jobid)
 
     /*  Arrange for early exit if job is in INACTIVE or CLEANUP
      */
-    if (!(f = flux_job_list_id (ctx->h, ctx->id, "[\"state\"]")))
+    if (!(f = flux_job_list_id (ctx->h, ctx->id, "[\"state\",\"userid\"]")))
         log_err_exit ("failed to issue job-list.list-id RPC");
-    if (flux_rpc_get_unpack (f, "{s:{s:i}}", "job", "state", &state) < 0) {
+    if (flux_rpc_get_unpack (f,
+                             "{s:{s:i s:i}}",
+                             "job",
+                               "state", &state,
+                               "userid", &ctx->userid) < 0) {
         if (errno == ENOENT)
             log_msg_exit ("%s: No such job", jobid);
         log_err_exit ("job list failed for %s", jobid);
