@@ -275,6 +275,17 @@ test_expect_success 'cancel jobs' '
 	flux cancel --all &&
 	flux job wait-event $id1 clean
 '
+test_expect_success 'flux exec --jobid rejects unexpected service name' '
+	id=$(flux submit --wait-event=start \
+		--setattr=system.exec.test.run_duration=60s true) &&
+	test_when_finished "flux cancel $id" &&
+	flux kvs eventlog append --namespace=$(flux job namespace $id) \
+		exec.eventlog shell.init \
+		"{\"service\":\"shutdown\",\"leader-rank\":0}" &&
+	test_must_fail flux exec --jobid=$id true 2>badservice.err &&
+	test_debug "cat badservice.err" &&
+	grep "invalid service name" badservice.err
+'
 test_expect_success 'flux exec --jobid on inactive job fails' '
 	test_must_fail flux exec --jobid=$id1 hostname 2>inactive.err &&
 	test_debug "cat inactive.err" &&
