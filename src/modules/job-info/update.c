@@ -118,6 +118,16 @@ error:
     return NULL;
 }
 
+/* Remove uc from index_uw, but only if the index currently points at
+ * this uc.  A canceled uc is unindexed early and a new uc may have
+ * taken its index key.
+ */
+static void index_uw_remove (struct info_ctx *ctx, struct update_ctx *uc)
+{
+    if (zhashx_lookup (ctx->index_uw, uc->index_key) == uc)
+        zhashx_delete (ctx->index_uw, uc->index_key);
+}
+
 /* errno is preserved, so callers may respond with the prior errno */
 static void eventlog_watch_cancel (struct update_ctx *uc)
 {
@@ -142,6 +152,8 @@ static void eventlog_watch_cancel (struct update_ctx *uc)
     }
     flux_future_destroy (f);
     uc->eventlog_watch_canceled = true;
+    /* new watchers must not join a uc that is shutting down */
+    index_uw_remove (uc->ctx, uc);
 out:
     errno = saved_errno;
 }
@@ -235,7 +247,7 @@ error:
 cleanup:
     /* flux future destroyed in update_ctx_destroy, which is
      * called via zlistx_delete() */
-    zhashx_delete (ctx->index_uw, uc->index_key);
+    index_uw_remove (ctx, uc);
     zlistx_delete (ctx->update_watchers, uc->handle);
     json_decref (event);
 }
@@ -411,7 +423,7 @@ error:
 cleanup:
     /* flux future destroyed in update_ctx_destroy, which is called
      * via zlistx_delete() */
-    zhashx_delete (ctx->index_uw, uc->index_key);
+    index_uw_remove (ctx, uc);
     zlistx_delete (ctx->update_watchers, uc->handle);
     json_decref (eventlog);
 }
