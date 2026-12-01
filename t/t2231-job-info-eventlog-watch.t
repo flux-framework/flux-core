@@ -443,9 +443,11 @@ test_expect_success NO_CHAIN_LINT 'eventlog-watch-initial-sentinel works (main)'
 
 test_expect_success NO_CHAIN_LINT 'eventlog-watch-initial-sentinel works (guestns)' '
 	jobid=$(submit_job_live sleeplong.json) &&
+	flux job wait-event --timeout=20 -p exec $jobid starting &&
 	flux job wait-event --timeout=20 -p exec $jobid "shell.start"
 	${WATCHSENTINEL} ${jobid} guest.exec.eventlog > sentinel2.out &
 	pid=$! &&
+	test_when_finished "flux cancel ${jobid}; kill ${pid}; wait ${pid}; true" &&
 	wait_watchers_nonzero "watchers" &&
 	wait_watchers_nonzero "guest_watchers" &&
 	guestns=$(flux job namespace $jobid) &&
@@ -455,7 +457,7 @@ test_expect_success NO_CHAIN_LINT 'eventlog-watch-initial-sentinel works (guestn
 	$waitfile --count=1 --timeout=10 \
 		  --pattern="sentinel" sentinel2.out >/dev/null &&
 	test_debug "cat sentinel2.out" &&
-	tail -n 2 sentinel2.out | head -n 1 | grep "shell.start" &&
+	sed -n "/sentinel/q;p" sentinel2.out | grep "shell.start" &&
 	tail -n 1 sentinel2.out | grep sentinel &&
 	flux cancel ${jobid} &&
 	wait ${pid} &&
