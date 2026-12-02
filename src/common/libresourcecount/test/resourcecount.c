@@ -472,8 +472,8 @@ void test_next (void)
     struct resourcecount *count;
 
     count = resourcecount_decode ("27");
-    ok (resourcecount_next (count, 26) == RESOURCECOUNT_INVALID_VALUE,
-        "resourcecount_next '27', 26 -> RESOURCECOUNT_INVALID_VALUE works");
+    ok (resourcecount_next (count, 26) == 27,
+        "resourcecount_next '27', 26 -> 27 works");
     ok (resourcecount_next (count, 27) == RESOURCECOUNT_INVALID_VALUE,
         "resourcecount_next '27', 27 -> RESOURCECOUNT_INVALID_VALUE works");
     ok (resourcecount_next (count, 28) == RESOURCECOUNT_INVALID_VALUE,

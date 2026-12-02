@@ -418,7 +418,9 @@ unsigned int resourcecount_next (const struct resourcecount *count, unsigned int
     unsigned int next = RESOURCECOUNT_INVALID_VALUE;
 
     if (count) {
-        if (count->isrange) {
+        if (count->isinteger && count->min > value) {
+            next = count->min;
+        } else if (count->isrange) {
             if (value < count->min) {
                 next = resourcecount_first (count);
             } else {
