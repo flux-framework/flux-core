@@ -75,7 +75,7 @@ char *uri_resolve (const char *uri, flux_error_t *errp)
     struct yuarel yuri;
     char *result = NULL;
     char *errors = NULL;
-    char *argv[] = { "flux", "uri", (char *) uri, NULL };
+    char *argv[] = { "flux", "uri", "--", (char *) uri, NULL };
     int flags = errp != NULL ? POPEN2_CAPTURE_STDERR : 0;
 
     char *cpy = strdup (uri);
