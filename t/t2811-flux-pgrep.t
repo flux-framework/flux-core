@@ -111,4 +111,16 @@ test_expect_success 'flux-pgrep reads flux-jobs formats configuration' '
 		flux pgrep -o myformat test &&
 	flux pkill test
 '
+test_expect_success 'flux-pgrep --format=help needs no expression' '
+	flux pgrep --format=help >format-help.out &&
+	grep "output formats" format-help.out
+'
+test_expect_success 'flux-pgrep fails without an expression' '
+	test_must_fail flux pgrep 2>noexpr.err &&
+	grep "required: EXPRESSION" noexpr.err &&
+	test_must_fail flux pgrep -o default 2>noexpr2.err &&
+	grep "required: EXPRESSION" noexpr2.err &&
+	test_must_fail flux pkill 2>noexpr3.err &&
+	grep "required: EXPRESSION" noexpr3.err
+'
 test_done
