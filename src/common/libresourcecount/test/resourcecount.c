@@ -366,8 +366,6 @@ void test_iteration (void)
         "resourcecount_create (NULL, NULL) == NULL works");
     ok (resourcecount_first (NULL) == RESOURCECOUNT_INVALID_VALUE,
         "resourcecount_first (NULL) == RESOURCECOUNT_INVALID_VALUE works");
-    ok (resourcecount_next (NULL, 2) == RESOURCECOUNT_INVALID_VALUE,
-        "resourcecount_next (NULL, ...) == RESOURCECOUNT_INVALID_VALUE works");
     ok (resourcecount_last (NULL) == RESOURCECOUNT_INVALID_VALUE,
         "resourcecount_last (NULL) == RESOURCECOUNT_INVALID_VALUE works");
 }
@@ -455,6 +453,59 @@ void test_bounded_last (void)
         "resourcecount_bounded_last (NULL, ...) == RESOURCECOUNT_INVALID_VALUE works");
 }
 
+void test_next (void)
+{
+    struct resourcecount *count;
+
+    count = resourcecount_decode ("27");
+    ok (resourcecount_next (count, 26) == RESOURCECOUNT_INVALID_VALUE,
+        "resourcecount_next '27', 26 -> RESOURCECOUNT_INVALID_VALUE works");
+    ok (resourcecount_next (count, 27) == RESOURCECOUNT_INVALID_VALUE,
+        "resourcecount_next '27', 27 -> RESOURCECOUNT_INVALID_VALUE works");
+    ok (resourcecount_next (count, 28) == RESOURCECOUNT_INVALID_VALUE,
+        "resourcecount_next '27', 28 -> RESOURCECOUNT_INVALID_VALUE works");
+    resourcecount_destroy (count);
+
+    count = resourcecount_decode ("2-100:8:+");
+    ok (resourcecount_next (count, 1) == 2,
+        "resourcecount_next '2-100:8:+', 1 -> 2 works");
+    ok (resourcecount_next (count, 40) == 42,
+        "resourcecount_next '2-100:8:+', 40 -> 42 works");
+    ok (resourcecount_next (count, 100) == RESOURCECOUNT_INVALID_VALUE,
+        "resourcecount_next '2-100:8:+', 100 -> RESOURCECOUNT_INVALID_VALUE works");
+    resourcecount_destroy (count);
+
+    count = resourcecount_decode ("2-100:2:*");
+    ok (resourcecount_next (count, 0) == 2,
+        "resourcecount_next '2-100:2:*', 0 -> 2 works");
+    ok (resourcecount_next (count, 40) == 64,
+        "resourcecount_next '2-100:2:*', 40 -> 64 works");
+    ok (resourcecount_next (count, 100) == RESOURCECOUNT_INVALID_VALUE,
+        "resourcecount_next '2-100:2:*', 100 -> RESOURCECOUNT_INVALID_VALUE works");
+    resourcecount_destroy (count);
+
+    count = resourcecount_decode ("2-100:2:^");
+    ok (resourcecount_next (count, 0) == 4,
+        "resourcecount_next '2-100:2:^', 0 -> 4 works");
+    ok (resourcecount_next (count, 40) == 49,
+        "resourcecount_next '2-100:2:^', 40 -> 49 works");
+    ok (resourcecount_next (count, 100) == RESOURCECOUNT_INVALID_VALUE,
+        "resourcecount_next '2-100:2:^', 100 -> RESOURCECOUNT_INVALID_VALUE works");
+    resourcecount_destroy (count);
+
+    count = resourcecount_decode ("4,9,16");
+    ok (resourcecount_next (count, 1) == 4,
+        "resourcecount_next '4,9,16', 1 -> 4 works");
+    ok (resourcecount_next (count, 10) == 16,
+        "resourcecount_next '4,9,16', 10 -> 16 works");
+    ok (resourcecount_next (count, 16) == RESOURCECOUNT_INVALID_VALUE,
+        "resourcecount_next '4,9,16', 16 -> RESOURCECOUNT_INVALID_VALUE works");
+    resourcecount_destroy (count);
+
+    ok (resourcecount_next (NULL, 2) == RESOURCECOUNT_INVALID_VALUE,
+        "resourcecount_next (NULL, ...) == RESOURCECOUNT_INVALID_VALUE works");
+}
+
 void test_boolean_accessors (void)
 {
     struct resourcecount *count;
@@ -530,6 +581,7 @@ int main (int argc, char *argv[])
     test_iteration ();
     test_last_timeout ();
     test_bounded_last ();
+    test_next ();
     test_boolean_accessors ();
     test_overflow ();
 
