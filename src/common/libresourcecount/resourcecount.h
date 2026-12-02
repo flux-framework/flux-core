@@ -57,12 +57,10 @@ char *resourcecount_encode (const struct resourcecount *count, int flags);
  */
 unsigned int resourcecount_first (const struct resourcecount *count);
 
-/* Return the next value in the resourcecount.
- * Returns RESOURCECOUNT_INVALID_VALUE if 'value' is the last valid value,
- * or if count is NULL or a simple integer (as there is no "next" value).
- * N.B. if count->isrange, this does not check if 'value' is a valid value;
- * it should only be called using valid values produced by prior calls to
- * resourcecount_first or resourcecount_next.
+/* Return the next valid value greater than 'value' in 'count'.
+ * Returns RESOURCECOUNT_INVALID_VALUE if there is no greater valid value,
+ * or if 'count' is NULL or a simple integer (as there is no "next" value).
+ * N.B. 'value' does not itself need to be a valid value in 'count'.
  */
 unsigned int resourcecount_next (const struct resourcecount *count, unsigned int value);
 
