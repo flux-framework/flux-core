@@ -279,30 +279,42 @@ void test_codec (void)
 
 struct inout test_iteration_inputs[] = {
     /* wrap the JSON in an array to also allow integer and string types
-     * and use flags member to store last value 
+     * flags member is ignored
      */
-    { "[1]",              1,   "1" },
-    { "[0]",              0,   "0" },
-    { "[\"0\"]",          0,   "0" },
-    { "[\"13\"]",         13,  "13" },
-    { "[\"5,7,13\"]",     13,  "5,7,13" },
-    { "[\"1-8\"]",        8,   "1,2,3,4,5,6,7,8" },
-    { "[\"1-10:3\"]",     10,  "1,4,7,10" },
-    { "[\"1-9:3\"]",      7,   "1,4,7" },
-    { "[\"2-16:2:*\"]",   16,  "2,4,8,16" },
-    { "[\"2-16:3:*\"]",   6,   "2,6" },
-    { "[\"5-20:2:^\"]",   16,  "9,16" },
-    { "[\"10-100:2:^\"]", 100, "16,25,36,49,64,81,100" },
-    { "[\"9-100:3:^\"]",  64,  "27,64" },
-    { "[\"1-100:4:^\"]",  81,  "1,16,81" },
-    { "[{\"min\": 4, \"max\": 6}]", 6, "4,5,6" },
-    { "[{\"min\": 1, \"max\": 3, \"operand\": 2}]", 3, "1,3" },
-    { "[{\"min\": 4, \"max\": 6, \"operand\": 1, \"operator\": \"+\"}]",   6, "4,5,6" },
-    { "[{\"min\": 1, \"max\": 3, \"operand\": 2, \"operator\": \"+\"}]",   3, "1,3" },
-    { "[{\"min\": 2, \"max\": 16, \"operand\": 2, \"operator\": \"*\"}]",  16, "2,4,8,16" },
-    { "[{\"min\": 2, \"max\": 16, \"operand\": 2, \"operator\": \"^\"}]",  16, "4,9,16" },
-    { "[{\"min\": 1, \"max\": 16, \"operand\": 2, \"operator\": \"^\"}]",  16, "1,4,9,16" },
-    { "[{\"min\": 2, \"max\": 100, \"operand\": 3, \"operator\": \"^\"}]", 64, "8,27,64" },
+    { "[1]",              0, "1,1" },
+    { "[0]",              0, "0,0" },
+    { "[\"0\"]",          0, "0,0" },
+    { "[\"13\"]",         0, "13,13" },
+    { "[\"5,7,13\"]",     0, "5,7,13,13,7,5" },
+    { "[\"1-8\"]",        0, "1,2,3,4,5,6,7,8,8,7,6,5,4,3,2,1" },
+    { "[\"1-10:3\"]",     0, "1,4,7,10,10,7,4,1" },
+    { "[\"1-9:3\"]",      0, "1,4,7,7,4,1" },
+    { "[\"2-16:2:*\"]",   0, "2,4,8,16,16,8,4,2" },
+    { "[\"2-16:3:*\"]",   0, "2,6,6,2" },
+    { "[\"5-20:2:^\"]",   0, "9,16,16,9" },
+    { "[\"10-100:2:^\"]", 0, "16,25,36,49,64,81,100,100,81,64,49,36,25,16" },
+    { "[\"9-100:3:^\"]",  0, "27,64,64,27" },
+    { "[\"1-100:4:^\"]",  0, "1,16,81,81,16,1" },
+    { "[{\"min\": 4, \"max\": 6}]",                 0, "4,5,6,6,5,4" },
+    { "[{\"min\": 1, \"max\": 3, \"operand\": 2}]", 0, "1,3,3,1" },
+    { "[{\"min\": 4, \"max\": 6, \"operand\": 1, \"operator\": \"+\"}]",
+      0,
+      "4,5,6,6,5,4" },
+    { "[{\"min\": 1, \"max\": 3, \"operand\": 2, \"operator\": \"+\"}]",
+      0,
+      "1,3,3,1" },
+    { "[{\"min\": 2, \"max\": 16, \"operand\": 2, \"operator\": \"*\"}]",
+      0,
+      "2,4,8,16,16,8,4,2" },
+    { "[{\"min\": 2, \"max\": 16, \"operand\": 2, \"operator\": \"^\"}]",
+      0,
+      "4,9,16,16,9,4" },
+    { "[{\"min\": 1, \"max\": 16, \"operand\": 2, \"operator\": \"^\"}]",
+      0,
+      "1,4,9,16,16,9,4,1" },
+    { "[{\"min\": 2, \"max\": 100, \"operand\": 3, \"operator\": \"^\"}]",
+      0,
+      "8,27,64,64,27,8" },
 
     /* expected failures */
     { "[-1]",      0, NULL },
@@ -343,6 +355,11 @@ void test_iteration (void)
                     i += sprintf (s + i, "%u,", value);
                     value = resourcecount_next (count, value);
                 }
+                value = resourcecount_last (count);
+                while (value != RESOURCECOUNT_INVALID_VALUE) {
+                    i += sprintf (s + i, "%u,", value);
+                    value = resourcecount_prev (count, value);
+                }
                 s[i - 1] = '\0';
                 bool match = streq (s, ip->out);
                 ok (match == true,
@@ -350,11 +367,6 @@ void test_iteration (void)
                     ip->in, ip->out);
                 if (!match) {
                     diag ("instead got %s", s);
-                }
-                match = resourcecount_last (count) == ip->flags;
-                ok (count && match, "resourcecount_last '%s' -> %u works", ip->in, ip->flags);
-                if (!match) {
-                    diag ("instead got resourcecount_last() = %u", resourcecount_last (count));
                 }
             }
         }
@@ -414,10 +426,12 @@ void test_prev (void)
     struct resourcecount *count;
 
     count = resourcecount_decode ("27");
-    ok (resourcecount_prev (count, 100) == 27,
-        "resourcecount_prev '27', 100 -> 27 works");
-    ok (resourcecount_prev (count, 25) == RESOURCECOUNT_INVALID_VALUE,
-        "resourcecount_prev '27', 25 -> RESOURCECOUNT_INVALID_VALUE works");
+    ok (resourcecount_prev (count, 28) == 27,
+        "resourcecount_prev '27', 28 -> 27 works");
+    ok (resourcecount_prev (count, 27) == RESOURCECOUNT_INVALID_VALUE,
+        "resourcecount_prev '27', 27 -> RESOURCECOUNT_INVALID_VALUE works");
+    ok (resourcecount_prev (count, 26) == RESOURCECOUNT_INVALID_VALUE,
+        "resourcecount_prev '27', 26 -> RESOURCECOUNT_INVALID_VALUE works");
     resourcecount_destroy (count);
 
     count = resourcecount_decode ("2-100:2:*");
