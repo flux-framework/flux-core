@@ -195,6 +195,22 @@ test_expect_success 'ssh-marker.sh is run for a valid URI' '
 	    flux getattr size &&
 	test -f ssh-was-run
 '
+test_expect_success 'ssh-marker.sh is run for a URI with F58 job ID in path' '
+	rm -f ssh-was-run &&
+	test_must_fail env FLUX_URI=ssh://localhost/foo/jobtmp-0-ƒ8vbAMu/bar \
+	    FLUX_SSH=$(pwd)/ssh-marker.sh \
+	    flux getattr size &&
+	test -f ssh-was-run
+'
+test_expect_success 'ssh:// with non-ASCII hostname or username is rejected' '
+	test_ssh_uri_rejected "ssh://lƒcalhost/foo/bar" &&
+	test_ssh_uri_rejected "ssh://ƒ@localhost/foo/bar"
+'
+test_expect_success 'ssh:// with other non-ASCII path is rejected' '
+	test_ssh_uri_rejected "ssh://localhost/foo/é/bar" &&
+	test_ssh_uri_rejected "ssh://localhost/foo/$(printf "\\343\\200\\200")bar" &&
+	test_ssh_uri_rejected "ssh://localhost/foo/$(printf "\\306")bar"
+'
 test_expect_success 'ssh:// with hostname starting with - is rejected' '
 	test_ssh_uri_rejected "ssh://-oProxyCommand=touch%20pwned/foo/bar" &&
 	test_ssh_uri_rejected "ssh://-oProxyCommand=touch pwned/foo/bar" &&
@@ -230,6 +246,7 @@ test_expect_success 'ssh:// with shell metacharacters in path is rejected' '
 	test_ssh_uri_rejected "ssh://localhost/~/foo" &&
 	test_ssh_uri_rejected "ssh://localhost/foo*" &&
 	test_ssh_uri_rejected "ssh://localhost/$(printf "foo\nbar")" &&
+	test_ssh_uri_rejected "ssh://localhost/ƒoo;touch pwned" &&
 	test ! -e pwned
 '
 # Simulate a remote system where flux(1) is only available in rundir/bin.

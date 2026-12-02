@@ -169,15 +169,27 @@ error:
 }
 
 /* Return true if string 's' is non-empty, does not begin with '-', and
- * consists only of characters in 'allowed' or alphanumerics.
+ * consists only of characters in 'allowed' or alphanumerics. If
+ * 'allow_f58' is true, also allow the UTF-8 encoding of U+0192 (the F58
+ * job ID prefix "ƒ"), since a socket path may contain the F58 job ID of
+ * an instance that runs as a job. Other non-ASCII bytes are rejected,
+ * since some shells treat some of them as word separators, e.g. U+3000.
  */
-static bool valid_token (const char *s, const char *allowed)
+static bool valid_token (const char *s, const char *allowed, bool allow_f58)
 {
+    const char *p = s;
+
     if (!s || *s == '\0' || *s == '-')
         return false;
-    for (const char *p = s; *p != '\0'; p++) {
-        if (!isalnum ((unsigned char)*p) && !strchr (allowed, *p))
+    while (*p != '\0') {
+        unsigned char c = *p;
+        if (allow_f58 && strstarts (p, "ƒ")) {
+            p += strlen ("ƒ");
+            continue;
+        }
+        if (c >= 0x80 || (!isalnum (c) && !strchr (allowed, c)))
             return false;
+        p++;
     }
     return true;
 }
@@ -190,6 +202,7 @@ static bool valid_token (const char *s, const char *allowed)
  *
  * The path is part of the remote command, which the remote shell
  * interprets, so allow only characters with no special meaning to it.
+ * The F58 job ID prefix "ƒ" is also allowed in the path.
  */
 static bool valid_ssh_uri (struct yuarel *yuri)
 {
@@ -197,12 +210,12 @@ static bool valid_ssh_uri (struct yuarel *yuri)
 
     if (yuri->password || yuri->query || yuri->fragment)
         return false;
-    if (!valid_token (yuri->host, name_chars))
+    if (!valid_token (yuri->host, name_chars, false))
         return false;
-    if (yuri->username && !valid_token (yuri->username, name_chars))
+    if (yuri->username && !valid_token (yuri->username, name_chars, false))
         return false;
     /* N.B. yuri->path does not include leading '/' */
-    return valid_token (yuri->path, "/._-+,@%=");
+    return valid_token (yuri->path, "/._-+,@%=", true);
 }
 
 /* uri_path is interpreted as:
@@ -363,7 +376,8 @@ flux_t *connector_init (const char *path, int flags, flux_error_t *errp)
      * first. Only use it for a trusted instance, since rundir comes from
      * the URI. Require exactly "1" so it is not enabled by accident.
      */
-    use_rundir = (s = getenv ("FLUX_USE_SSH_RUNDIR_PATH")) && streq (s, "1");
+    use_rundir = (s = secure_getenv ("FLUX_USE_SSH_RUNDIR_PATH"))
+                  && streq (s, "1");
 
     /* Construct argv for ssh command from uri "path" (non-scheme part)
      * and flux and ssh command paths.
