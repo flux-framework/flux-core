@@ -35,11 +35,11 @@ static const struct option longopts[] = {
     { 0, 0, 0, 0 },
 };
 
-void usage (void)
+void usage (int code)
 {
     fprintf (stderr, "Usage: flux-logger [--severity LEVEL] [--appname NAME] message ...\n"
 );
-    exit (1);
+    exit (code);
 }
 
 int main (int argc, char *argv[])
@@ -57,7 +57,7 @@ int main (int argc, char *argv[])
     while ((ch = getopt_long (argc, argv, OPTIONS, longopts, NULL)) != -1) {
         switch (ch) {
             case 'h': /* --help */
-                usage ();
+                usage (0);
                 break;
             case 's': /* --severity LEVEL */
                 if ((severity = stdlog_string_to_severity (optarg)) < 0)
@@ -67,7 +67,7 @@ int main (int argc, char *argv[])
                 appname = optarg;
                 break;
             default:
-                usage ();
+                usage (1);
                 break;
         }
     }
