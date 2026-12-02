@@ -64,11 +64,12 @@ unsigned int resourcecount_first (const struct resourcecount *count);
  */
 unsigned int resourcecount_next (const struct resourcecount *count, unsigned int value);
 
-/* Return the largest valid value in 'count' less than or equal to 'bound'.
- * Returns RESOURCECOUNT_INVALID_VALUE if 'count' is NULL.
+/* Return the previous valid value in 'count' less than 'value'.
+ * Returns RESOURCECOUNT_INVALID_VALUE if 'count' is NULL or
+ * if there is no smaller valid value,
+ * N.B. 'value' does not itself need to be a valid value in 'count'.
  */
-unsigned int resourcecount_bounded_last (const struct resourcecount *count,
-                                         unsigned int bound);
+unsigned int resourcecount_prev (const struct resourcecount *count, unsigned int value);
 
 /* Return the largest valid value in 'count'.
  * Returns RESOURCECOUNT_INVALID_VALUE if 'count' is NULL.

@@ -449,32 +449,31 @@ unsigned int resourcecount_next (const struct resourcecount *count, unsigned int
     return next;
 }
 
-unsigned int resourcecount_bounded_last (const struct resourcecount *count,
-                                         unsigned int bound)
+unsigned int resourcecount_prev (const struct resourcecount *count, unsigned int value)
 {
     unsigned int last = RESOURCECOUNT_INVALID_VALUE;
 
     if (count) {
-        if (count->isinteger && count->min <= bound) {
+        if (count->isinteger && count->min < value) {
             last = count->min;
-        } else if (count->isrange && bound >= count->min) {
-            bound = bound < count->max ? bound : count->max;
+        } else if (count->isrange && value > count->min) {
+            value = count->max < value ? count->max : value - 1;
             if (count->operator == '+') {
-                last = bound - ((bound - count->min) % count->operand);
+                last = value - ((value - count->min) % count->operand);
             } else if (count->operator == '^') {
-                last = power (root (bound, count->operand), count->operand);
+                last = power (root (value, count->operand), count->operand);
                 if (last < count->min) {
                     last = RESOURCECOUNT_INVALID_VALUE;
                 }
             } else { // count->operator == '*'
                 last = count->min;
-                while (last <= bound / count->operand) {
+                while (last <= value / count->operand) {
                     last *= count->operand;
                 }
             }
         } else if (count->idset) {
-            last = bound < idset_universe_size (count->idset)
-                       ? idset_prev (count->idset, bound + 1)
+            last = value < idset_universe_size (count->idset)
+                       ? idset_prev (count->idset, value)
                        : idset_last (count->idset);
         }
     }
@@ -483,7 +482,7 @@ unsigned int resourcecount_bounded_last (const struct resourcecount *count,
 
 unsigned int resourcecount_last (const struct resourcecount *count)
 {
-    return resourcecount_bounded_last (count, RESOURCECOUNT_MAX);
+    return resourcecount_prev (count, RESOURCECOUNT_MAX + 1);
 }
 
 bool resourcecount_is_integer (const struct resourcecount *count)

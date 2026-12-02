@@ -409,48 +409,48 @@ void test_last_timeout (void)
     }
 }
 
-void test_bounded_last (void)
+void test_prev (void)
 {
     struct resourcecount *count;
 
     count = resourcecount_decode ("27");
-    ok (resourcecount_bounded_last (count, 100) == 27,
-        "resourcecount_bounded_last '27', 100 -> 27 works");
-    ok (resourcecount_bounded_last (count, 25) == RESOURCECOUNT_INVALID_VALUE,
-        "resourcecount_bounded_last '27', 25 -> RESOURCECOUNT_INVALID_VALUE works");
+    ok (resourcecount_prev (count, 100) == 27,
+        "resourcecount_prev '27', 100 -> 27 works");
+    ok (resourcecount_prev (count, 25) == RESOURCECOUNT_INVALID_VALUE,
+        "resourcecount_prev '27', 25 -> RESOURCECOUNT_INVALID_VALUE works");
     resourcecount_destroy (count);
 
     count = resourcecount_decode ("2-100:2:*");
-    ok (resourcecount_bounded_last (count, 5) == 4,
-        "resourcecount_bounded_last '2-100:2:*', 5 -> 4 works");
-    ok (resourcecount_bounded_last (count, 50) == 32,
-        "resourcecount_bounded_last '2-100:2:*', 50 -> 32 works");
-    ok (resourcecount_bounded_last (count, 1) == RESOURCECOUNT_INVALID_VALUE,
-        "resourcecount_bounded_last '2-100:2:*', 1 -> RESOURCECOUNT_INVALID_VALUE works");
+    ok (resourcecount_prev (count, 8) == 4,
+        "resourcecount_prev '2-100:2:*', 8 -> 4 works");
+    ok (resourcecount_prev (count, 50) == 32,
+        "resourcecount_prev '2-100:2:*', 50 -> 32 works");
+    ok (resourcecount_prev (count, 1) == RESOURCECOUNT_INVALID_VALUE,
+        "resourcecount_prev '2-100:2:*', 1 -> RESOURCECOUNT_INVALID_VALUE works");
     resourcecount_destroy (count);
 
     count = resourcecount_decode ("2-100:2:^");
-    ok (resourcecount_bounded_last (count, 9) == 9,
-        "resourcecount_bounded_last '2-100:2:^', 9 -> 9 works");
-    ok (resourcecount_bounded_last (count, 50) == 49,
-        "resourcecount_bounded_last '2-100:2:^', 50 -> 49 works");
-    ok (resourcecount_bounded_last (count, 200) == 100,
-        "resourcecount_bounded_last '2-100:2:^', 200 -> 100 works");
-    ok (resourcecount_bounded_last (count, 3) == RESOURCECOUNT_INVALID_VALUE,
-        "resourcecount_bounded_last '2-100:2:^', 3 -> RESOURCECOUNT_INVALID_VALUE works");
+    ok (resourcecount_prev (count, 16) == 9,
+        "resourcecount_prev '2-100:2:^', 16 -> 9 works");
+    ok (resourcecount_prev (count, 50) == 49,
+        "resourcecount_prev '2-100:2:^', 50 -> 49 works");
+    ok (resourcecount_prev (count, 200) == 100,
+        "resourcecount_prev '2-100:2:^', 200 -> 100 works");
+    ok (resourcecount_prev (count, 3) == RESOURCECOUNT_INVALID_VALUE,
+        "resourcecount_prev '2-100:2:^', 3 -> RESOURCECOUNT_INVALID_VALUE works");
     resourcecount_destroy (count);
 
     count = resourcecount_decode ("4,9,16");
-    ok (resourcecount_bounded_last (count, 8) == 4,
-        "resourcecount_bounded_last '4,9,16', 8 -> 4 works");
-    ok (resourcecount_bounded_last (count, 9) == 9,
-        "resourcecount_bounded_last '4,9,16', 9 -> 9 works");
-    ok (resourcecount_bounded_last (count, 3) == RESOURCECOUNT_INVALID_VALUE,
-        "resourcecount_bounded_last '4,9,16', 3 -> RESOURCECOUNT_INVALID_VALUE works");
+    ok (resourcecount_prev (count, 9) == 4,
+        "resourcecount_prev '4,9,16', 9 -> 4 works");
+    ok (resourcecount_prev (count, 15) == 9,
+        "resourcecount_prev '4,9,16', 15 -> 9 works");
+    ok (resourcecount_prev (count, 3) == RESOURCECOUNT_INVALID_VALUE,
+        "resourcecount_prev '4,9,16', 3 -> RESOURCECOUNT_INVALID_VALUE works");
     resourcecount_destroy (count);
 
-    ok (resourcecount_bounded_last (NULL, 2) == RESOURCECOUNT_INVALID_VALUE,
-        "resourcecount_bounded_last (NULL, ...) == RESOURCECOUNT_INVALID_VALUE works");
+    ok (resourcecount_prev (NULL, 2) == RESOURCECOUNT_INVALID_VALUE,
+        "resourcecount_prev (NULL, ...) == RESOURCECOUNT_INVALID_VALUE works");
 }
 
 void test_next (void)
@@ -580,7 +580,7 @@ int main (int argc, char *argv[])
     test_codec ();
     test_iteration ();
     test_last_timeout ();
-    test_bounded_last ();
+    test_prev ();
     test_next ();
     test_boolean_accessors ();
     test_overflow ();
