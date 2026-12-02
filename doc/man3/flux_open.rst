@@ -48,6 +48,19 @@ When :var:`uri` contains a native URI, the scheme (before "://") specifies
 the "connector" that will be used to establish the connection. The :var:`uri`
 path (after "://") is parsed by the connector.
 
+The scheme must begin with a letter, followed by any combination of letters,
+digits, "+", "-", or ".", as described in RFC 3986.  Unless the scheme names
+a built-in connector, it selects a connector plugin named ``SCHEME.so``,
+which must exist in one of the directories listed in
+:envvar:`FLUX_CONNECTOR_PATH` or the compiled-in connector path.
+
+The ``ssh`` connector accepts a path of the form
+``[user@]host[:port]/path``.  Because this information is used to construct
+an :program:`ssh` command line, *user* and *host* may contain only letters,
+digits, ".", "_", and "-" and may not begin with "-", and *path* may contain
+only letters, digits, and the characters ``/._+,@%=-``.  A password, query,
+or fragment is not permitted.
+
 *flags* is the logical "or" of zero or more of the following flags:
 
 FLUX_O_TRACE

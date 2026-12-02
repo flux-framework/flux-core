@@ -117,6 +117,30 @@ static void test_flux_open_ex (void)
     is ("invalid flags specified", error.text,
         "flux_open_ex returns expected error in error.text");
 
+    /* Connector lookup must be literal: glob characters and other
+     * invalid scheme characters must not select an installed connector.
+     */
+    const char *bad_schemes[] = {
+        "*://localhost/foo",
+        "s?h://localhost/foo",
+        "ss[h]://localhost/foo",
+        "lo*://foo",
+        "x/../ssh://localhost/foo",
+        "a/b://foo",
+        "1ssh://localhost/foo",
+        "-ssh://localhost/foo",
+        "://foo",
+        NULL,
+    };
+    for (int i = 0; bad_schemes[i] != NULL; i++) {
+        errno = 0;
+        ok (flux_open_ex (bad_schemes[i], 0, &error) == NULL
+            && errno == EINVAL,
+            "flux_open_ex %s fails with EINVAL", bad_schemes[i]);
+        like (error.text, "^Invalid connector scheme",
+              "flux_open_ex returns expected error in error.text");
+    }
+
     lives_ok ({flux_open_ex ("foo://foo", 0, NULL);},
         "flux_open_ex doesn't crash if error parameter is NULL");
 }

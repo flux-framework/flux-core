@@ -23,6 +23,16 @@
 
 #include "top.h"
 
+/* Job URIs are set by the job owner, so only follow URIs that can be
+ * opened directly with the ssh or local connector. Do not pass other
+ * URIs to uri_resolve(), which would run URI resolver plugins (e.g.
+ * pid:, slurm:, lsf:) with arguments chosen by the job owner.
+ */
+static bool job_uri_valid (const char *uri)
+{
+    return uri && (strstarts (uri, "ssh://") || strstarts (uri, "local://"));
+}
+
 static const struct dimension win_dim = { 0, 6, 80, 60 };
 
 struct joblist_pane {
@@ -165,7 +175,7 @@ void joblist_pane_draw (struct joblist_pane *joblist)
          */
         if (id == joblist->current)
             wattron (joblist->win, A_REVERSE);
-        if (uri != NULL)
+        if (job_uri_valid (uri))
             wattron (joblist->win, COLOR_PAIR(TOP_COLOR_BLUE) | A_BOLD);
         if (joblist->show_queue) {
             mvwprintw (joblist->win,
@@ -369,7 +379,7 @@ void joblist_pane_enter (struct joblist_pane *joblist)
                        "user",
                          "uri", &uri) < 0)
         return;
-    if (uri == NULL)
+    if (!job_uri_valid (uri))
         return;
     if (snprintf (title,
                   sizeof(title),

@@ -124,7 +124,9 @@ slurm:JOBID
   This scheme makes a best-effort to resolve the URI of a Flux instance
   launched under Slurm. It invokes :program:`srun` to run :program:`scontrol
   listpids` on the first node of the job, and then uses the ``pid``
-  resolver until it finds a valid :envvar:`FLUX_URI`.
+  resolver until it finds a valid :envvar:`FLUX_URI`. *JOBID* must be a
+  numeric Slurm job ID, optionally followed by an array task ID
+  (``JOBID_TASKID``) or heterogeneous job component (``JOBID+OFFSET``).
 
 
 EXAMPLES

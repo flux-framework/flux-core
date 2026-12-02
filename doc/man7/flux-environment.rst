@@ -584,7 +584,27 @@ MISCELLANEOUS
 
    Override the heuristically-determined remote path to the :man1:`flux`
    command front end executable used by the ssh connector to start
-   :program:`flux relay` on the remote system.
+   :program:`flux relay` on the remote system.  By default, the ssh
+   connector searches for :man1:`flux` on the remote system in the
+   directory in which it was found locally, followed by ``/bin`` and
+   ``/usr/bin``.
+
+.. envvar:: FLUX_USE_SSH_RUNDIR_PATH
+
+   If set to ``1``, the ssh connector also searches for :man1:`flux` on
+   the remote system in the ``bin`` subdirectory of the remote instance's
+   run directory (the directory containing the socket in the ``ssh://``
+   URI), ahead of the default search path.  The broker places a symbolic link
+   to the :man1:`flux` executable it was started with in this directory,
+   so this may be useful when :man1:`flux` is installed in different
+   locations on the local and remote systems.
+
+   .. warning::
+      The run directory is owned and controlled by the owner of the
+      remote instance, who could place any program there.  Only set
+      :envvar:`FLUX_USE_SSH_RUNDIR_PATH` when connecting to your own Flux
+      instance, and never set it globally or when connecting to another
+      user's instance, e.g. as root or as a system instance owner.
 
 .. envvar:: DBUS_SESSION_BUS_ADDRESS
 

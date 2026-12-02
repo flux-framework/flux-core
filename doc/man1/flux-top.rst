@@ -64,7 +64,9 @@ enter
    blue in the job listing) owned by the user running :program:`flux top` may
    be opened.  The display changes to show a new Flux instance, with its jobid
    added to the path in the summary pane.  Nothing happens if the selected
-   job cannot be opened.
+   job cannot be opened.  Since a job's URI is set by the job owner,
+   :program:`flux top` only follows URIs with an ``ssh://`` or ``local://``
+   scheme, and does not resolve other URI schemes with :man1:`flux-uri`.
 
 q
    Quit the current Flux instance, popping back to the previous Flux instance,
