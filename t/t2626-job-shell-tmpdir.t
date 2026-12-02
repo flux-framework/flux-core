@@ -32,26 +32,31 @@ fi
 
 #  Run a job that prints FLUX_JOB_TMPDIR and its mode:uid.
 #  Usage: run_job OUTPUT [OPTIONS]
-#  Sets $prefix to the job tmpdir name without its unique suffix.
+#  Sets $id to the job ID.
 run_job() {
 	out=$1 &&
 	shift &&
 	id=$(flux submit "$@" \
 		sh -c "echo \$FLUX_JOB_TMPDIR; stat -c %a:%u \$FLUX_JOB_TMPDIR") &&
-	prefix=jobtmp-0-$id- &&
 	flux job attach $id >$out 2>$out.err &&
 	test_debug "cat $out $out.err"
 }
 #  Check that the job tmpdir in OUTPUT is a private directory in DIR with
-#  the expected name.
+#  the expected name, jobtmp-0-JOBID-XXXXXX. The job shell may encode
+#  JOBID in F58 with either a UTF-8 or an ASCII prefix, depending on its
+#  locale, so compare decoded job IDs.
 #  Usage: check_jobtmp OUTPUT DIR
 check_jobtmp() {
 	jobtmp=$(head -1 $1) &&
-	test "$(dirname $jobtmp)" = "$2" &&
-	case $(basename $jobtmp) in
-	    $prefix??????) ;;
+	test "$(dirname $jobtmp)" = "$(cd $2 && pwd -P)" &&
+	name=$(basename $jobtmp) &&
+	case $name in
+	    jobtmp-0-*-??????) ;;
 	    *) return 1 ;;
 	esac &&
+	jobid=${name#jobtmp-0-} &&
+	jobid=${jobid%-??????} &&
+	test "$(flux job id $jobid)" = "$(flux job id $id)" &&
 	test "$(sed -n 2p $1)" = "700:$(id -u)"
 }
 #  Check that the shell reset an unsafe TMPDIR to /tmp.
@@ -160,19 +165,22 @@ test_expect_success USERNS \
 	'job tmpdir is created in rundir in a user namespace' '
 	unshare --user --map-current-user \
 		flux start -s1 \
-		sh -c "flux getattr rundir && flux run printenv FLUX_JOB_TMPDIR" \
+		sh -c "cd \$(flux getattr rundir) && pwd -P && \
+		       flux run printenv FLUX_JOB_TMPDIR" \
 		>userns.out 2>userns.err &&
 	test_debug "cat userns.out userns.err" &&
 	test "$(dirname $(sed -n 2p userns.out))" = "$(head -1 userns.out)"
 '
 test_expect_success USERNS 'TMPDIR is not trusted in a user namespace' '
-	unshare --user --map-current-user \
+	test_must_fail unshare --user --map-current-user \
 		flux start -s1 \
 		sh -c "rundir=\$(flux getattr rundir) && \
 		       chmod 500 \$rundir && \
 		       flux run printenv FLUX_JOB_TMPDIR; \
-		       chmod 700 \$rundir" \
-		>userns-tmpdir.out 2>userns-tmpdir.err;
+		       rc=\$?; \
+		       chmod 700 \$rundir; \
+		       exit \$rc" \
+		>userns-tmpdir.out 2>userns-tmpdir.err &&
 	test_debug "cat userns-tmpdir.out userns-tmpdir.err" &&
 	grep "error creating FLUX_JOB_TMPDIR" userns-tmpdir.err
 '
