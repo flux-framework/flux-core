@@ -209,14 +209,19 @@ def parse_args():
         parser.add_argument(
             "--wait", action="store_true", help="Wait for jobs to finish after cancel"
         )
+    #  flux-pgrep --format=help needs no EXPRESSION, so check for a
+    #  missing EXPRESSION after the options are parsed.
     parser.add_argument(
         "expression",
         metavar="EXPRESSION",
         type=str,
-        nargs="+",
+        nargs="*" if PROGRAM == "flux-pgrep" else "+",
         help="job name pattern or id range",
     )
-    return parser.parse_args()
+    args = parser.parse_args()
+    if not args.expression and getattr(args, "format", None) != "help":
+        parser.error("the following arguments are required: EXPRESSION")
+    return args
 
 
 def pkill(fh, args, jobs):

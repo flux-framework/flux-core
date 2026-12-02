@@ -27,4 +27,4 @@ sys.path.insert(0, "@X_FLUXPYLINKDIR@")
 
 import flux.perilog  # noqa: E402
 
-sys.exit(flux.perilog.main("epilog", "@X_RUNSTATEDIR@"))
+sys.exit(flux.perilog.main("epilog", "@X_RUNSTATEDIR@", sys.argv[1:]))

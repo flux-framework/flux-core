@@ -259,4 +259,16 @@ test_expect_success 'log-stderr-level cannot be set to 8 on the fly' '
 	test_must_fail flux setattr log-stderr-level 8
 '
 
+test_expect_success 'flux logger --help prints usage and exits 0' '
+	flux logger --help 2>logger-help.err &&
+	grep "Usage: flux-logger" logger-help.err
+'
+test_expect_success 'flux logger with an unknown option fails' '
+	test_expect_code 1 flux logger --nosuch
+'
+test_expect_success 'flux logger fails if stdin cannot be read' '
+	test_must_fail flux logger <&- 2>logger-stdin.err &&
+	grep "error reading stdin" logger-stdin.err
+'
+
 test_done

@@ -27,4 +27,4 @@ sys.path.insert(0, "@X_FLUXPYLINKDIR@")
 # honored, since nothing in the environment should influence what runs here.
 import flux.perilog  # noqa: E402
 
-sys.exit(flux.perilog.main("housekeeping", "@X_RUNSTATEDIR@"))
+sys.exit(flux.perilog.main("housekeeping", "@X_RUNSTATEDIR@", sys.argv[1:]))

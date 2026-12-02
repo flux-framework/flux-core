@@ -172,9 +172,17 @@ class PerilogProc:
         return 128 - rc if rc < 0 else rc
 
 
-def main(kind, runstatedir):
-    """Entry point for flux-run-{prolog,epilog,housekeeping}."""
+def main(kind, runstatedir, args=()):
+    """Entry point for flux-run-{prolog,epilog,housekeeping}.
+
+    These commands take no arguments. Any argument in ``args`` is an error,
+    so that nothing runs when the command is called by mistake, for example
+    when shell completion probes it with an option.
+    """
     prog = f"flux-run-{kind}"
+    if args:
+        print(f"{prog}: takes no arguments", file=sys.stderr)
+        return 1
     try:
         proc = PerilogProc(kind, runstatedir)
     except ValueError as exc:

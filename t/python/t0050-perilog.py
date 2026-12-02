@@ -51,7 +51,7 @@ RUN_HARNESS = textwrap.dedent("""
 MAIN_HARNESS = textwrap.dedent("""
     import sys
     from flux.perilog import main
-    sys.exit(main("prolog", sys.argv[1]))
+    sys.exit(main("prolog", sys.argv[1], sys.argv[2:]))
     """)
 
 
@@ -331,14 +331,23 @@ class TestPerilogProcRun(SystemctlTestCase):
 
 
 class TestMain(SystemctlTestCase):
-    def run_main(self, runstatedir, **env):
+    def run_main(self, runstatedir, args=(), **env):
         path = f"{self.bindir}:{os.environ.get('PATH', '/usr/bin:/bin')}"
         return subprocess.run(
-            [sys.executable, "-c", MAIN_HARNESS, runstatedir],
+            [sys.executable, "-c", MAIN_HARNESS, runstatedir, *args],
             env=child_environ(PATH=path, **env),
             stderr=subprocess.PIPE,
             universal_newlines=True,
         )
+
+    def test_arguments_fail_without_starting_unit(self):
+        self.mock_systemctl()
+        for args in (["--_list_options"], ["--help"], ["foo"]):
+            result = self.run_main(self.dir, args=args, FLUX_JOB_ID="1234")
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("flux-run-prolog: takes no arguments", result.stderr)
+        self.assertEqual(self.invocations(), [])
+        self.assertFalse([f for f in os.listdir(self.dir) if f.endswith(".env")])
 
     def test_invalid_jobid_fails_without_starting_unit(self):
         self.mock_systemctl()
