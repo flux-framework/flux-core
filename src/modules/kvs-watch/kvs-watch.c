@@ -1335,7 +1335,13 @@ done:
     watcher_respond_ns (nsm);
 }
 
-/* event.subscribe response for initial namespace creation */
+/* event.subscribe response for initial namespace creation
+ * Send the getroot request only once the subscription is active, so
+ * every root newer than the one returned by getroot arrives as a
+ * setroot event. If both were sent at once, a commit could be applied
+ * after the kvs answered getroot but before the subscription took
+ * effect, and this module would never learn of it. (see #6552)
+ */
 static void namespace_event_subscribe_continuation (flux_future_t *f, void *arg)
 {
     struct ns_monitor *nsm = arg;
@@ -1348,6 +1354,18 @@ static void namespace_event_subscribe_continuation (flux_future_t *f, void *arg)
     flux_future_destroy (f);
     nsm->eventsubf = NULL;
     nsm->subscribed = true;
+
+    if (!(nsm->getrootf = flux_kvs_getroot (nsm->ctx->h, nsm->ns_name, 0))
+        || flux_future_then (nsm->getrootf,
+                             -1.,
+                             namespace_getroot_continuation,
+                             nsm) < 0) {
+        flux_log_error (nsm->ctx->h, "%s: kvs getroot", __FUNCTION__);
+        nsm->errnum = errno;
+        flux_future_destroy (nsm->getrootf);
+        nsm->getrootf = NULL;
+        watcher_respond_ns (nsm);
+    }
     return;
 
 cleanup:
@@ -1356,9 +1374,11 @@ cleanup:
     watcher_respond_ns (nsm);
 }
 
-/* Create 'nsm' if not already monitoring this namespace, and
- * send a getroot RPC to the kvs so first response need not wait
- * for the next commit to occur in the arbitrarily distant future.
+/* Create 'nsm' if not already monitoring this namespace, subscribe
+ * to its events, then send a getroot RPC to the kvs in the subscribe
+ * continuation (namespace_event_subscribe_continuation()) so first response
+ * need not wait for the next commit to occur in the arbitrarily distant
+ * future.
  */
 struct ns_monitor *namespace_monitor (struct watch_ctx *ctx,
                                       const char *ns)
@@ -1370,15 +1390,9 @@ struct ns_monitor *namespace_monitor (struct watch_ctx *ctx,
             return NULL;
         (void)zhashx_insert (ctx->namespaces, ns, nsm);
         /* store futures in namespace, so namespace can be destroyed
-         * appropriately to avoid matchtag leak */
-        if (!(nsm->getrootf = flux_kvs_getroot (ctx->h, ns, 0)))
-            goto cleanup;
-        if (flux_future_then (nsm->getrootf,
-                              -1.,
-                              namespace_getroot_continuation,
-                              nsm) < 0)
-            goto cleanup;
-        /* We are subscribing to the kvs.namespace-<NS> substring.
+         * appropriately to avoid matchtag leak.
+         *
+         * We are subscribing to the kvs.namespace-<NS> substring.
          *
          * This substring encompasses four events at the moment.
          *
