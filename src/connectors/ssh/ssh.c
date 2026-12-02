@@ -203,12 +203,17 @@ static bool valid_token (const char *s, const char *allowed, bool allow_f58)
  * The path is part of the remote command, which the remote shell
  * interprets, so allow only characters with no special meaning to it.
  * The F58 job ID prefix "ƒ" is also allowed in the path.
+ *
+ * libyuarel does not check the port, so a negative or overflowed
+ * value is possible. Port 0 means no port was given.
  */
 static bool valid_ssh_uri (struct yuarel *yuri)
 {
     const char *name_chars = "._-";
 
     if (yuri->password || yuri->query || yuri->fragment)
+        return false;
+    if (yuri->port < 0 || yuri->port > 65535)
         return false;
     if (!valid_token (yuri->host, name_chars, false))
         return false;
