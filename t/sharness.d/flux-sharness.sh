@@ -356,6 +356,48 @@ test_sdmon_restrict_to_instance() {
         waitfor --count=$(flux getattr size) sdmon.online
 }
 
+#  Return success if the user's primary group is a user private group,
+#  i.e. it has the user's name and no other members.
+#
+#  Usage: test_have_private_group
+#
+test_have_private_group() {
+    test "$(id -gn)" = "$(id -un)" &&
+    ! getent group $(id -g) | cut -d: -f4 | tr , "\n" \
+        | grep -vx "$(id -un)" | grep -q .
+}
+
+#  Return success if other users cannot modify directory DIR (default: the
+#  current directory) or any directory above it, as the job shell requires
+#  for TMPDIR. Each directory must be owned by root or the current user. A
+#  directory writable by group or others must have the sticky bit, except
+#  that group write is allowed for a user private group. With a umask of
+#  002 and a shared primary group, the trash directory does not qualify.
+#
+#  Usage: test_dir_is_private [DIR]
+#
+test_dir_is_private() {
+    local dir
+    local private_gid=""
+    local uid=$(id -u)
+
+    dir=$(cd "${1:-.}" && pwd -P) || return 1
+    test_have_private_group && private_gid=$(id -g)
+    while true; do
+        set -- $(stat -c "%u %g %a" "$dir") || return 1
+        test "$1" = 0 || test "$1" = "$uid" || return 1
+        if test $((0$3 & 01000)) -eq 0; then
+            test $((0$3 & 02)) -eq 0 || return 1
+            if test $((0$3 & 020)) -ne 0; then
+                test "$2" = "$private_gid" || return 1
+            fi
+        fi
+        test "$dir" = / && break
+        dir=$(dirname "$dir")
+    done
+    return 0
+}
+
 #  flux-security version check. If flux is built with flux-security,
 #  check that version >= x.y.z:
 #

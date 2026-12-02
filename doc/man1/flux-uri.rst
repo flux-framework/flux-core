@@ -135,14 +135,14 @@ To get the URI of a job in the current instance in its ``local://`` form:
 ::
 
    $ flux uri --local ƒN8Pz2xVu
-   local:///tmp/flux-zbVtVg/jobtmp-0-ƒN8Pz2xVu/flux-59uf5w/local-0
+   local:///tmp/flux-zbVtVg/jobtmp-0-ƒN8Pz2xVu-Sh3QkA/flux-59uf5w/local-0
 
 or
 
 ::
 
    $ flux uri ƒN8Pz2xVu?local
-   local:///tmp/flux-zbVtVg/jobtmp-0-ƒN8Pz2xVu/flux-59uf5w/local-0
+   local:///tmp/flux-zbVtVg/jobtmp-0-ƒN8Pz2xVu-Sh3QkA/flux-59uf5w/local-0
 
 
 Get the URI of a nested job:
@@ -150,7 +150,7 @@ Get the URI of a nested job:
 ::
 
    $ flux uri ƒqxxTiZBM/ƒr2XFWP?local
-   local:///tmp/flux-zbVtVg/jobtmp-0-ƒqxxTiZBM/flux-EPgSwk/local-0
+   local:///tmp/flux-zbVtVg/jobtmp-0-ƒqxxTiZBM-pW9tZe/flux-EPgSwk/local-0
 
 .. note::
    With  the ``jobid`` resolver, ``?local`` only needs to be placed on
