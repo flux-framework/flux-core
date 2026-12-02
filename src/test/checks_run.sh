@@ -273,6 +273,13 @@ fi
 export FLUX_TESTS_LOGFILE=t
 export DISTCHECK_CONFIGURE_FLAGS="${ARGS}"
 
+# distcheck makes the source tree read-only, so Python cannot cache
+# bytecode for the in-tree bindings and every flux(1) Python command
+# recompiles them.  Cache bytecode outside the tree instead.
+if test "$DISTCHECK" = "t"; then
+    export PYTHONPYCACHEPREFIX=/tmp/flux-pycache
+fi
+
 # Force enable valgrind test
 export FLUX_ENABLE_VALGRIND_TEST=t
 
