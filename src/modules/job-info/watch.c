@@ -452,7 +452,7 @@ static int watch (struct info_ctx *ctx,
     if (zhashx_insert (ctx->watchers_matchtags, w->matchtag_key, w) < 0) {
         zlistx_delete (ctx->watchers, w->handle);
         w = NULL;
-        errno = EINVAL;
+        errno = EEXIST;
         goto error;
     }
     uuid_count_incr (ctx->watchers_uuid_count, w->msg);

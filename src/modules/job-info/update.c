@@ -101,7 +101,6 @@ static struct update_ctx *update_ctx_create (struct info_ctx *ctx,
     }
     uc->flags = flags;
 
-    /* for lookups, the msglist will never be > 1 in length */
     if (!(uc->msglist = flux_msglist_create ()))
         goto error;
     flux_msglist_append (uc->msglist, msg);
@@ -119,10 +118,22 @@ error:
     return NULL;
 }
 
+/* Remove uc from index_uw, but only if the index currently points at
+ * this uc.  A canceled uc is unindexed early and a new uc may have
+ * taken its index key.
+ */
+static void index_uw_remove (struct info_ctx *ctx, struct update_ctx *uc)
+{
+    if (zhashx_lookup (ctx->index_uw, uc->index_key) == uc)
+        zhashx_delete (ctx->index_uw, uc->index_key);
+}
+
+/* errno is preserved, so callers may respond with the prior errno */
 static void eventlog_watch_cancel (struct update_ctx *uc)
 {
     flux_future_t *f;
     int matchtag;
+    int saved_errno = errno;
 
     /* in some cases, possible eventlog watch hasn't started yet */
     if (!uc->eventlog_watch_f || uc->eventlog_watch_canceled)
@@ -137,10 +148,14 @@ static void eventlog_watch_cancel (struct update_ctx *uc)
                              "{s:i}",
                              "matchtag", matchtag))) {
         flux_log_error (uc->ctx->h, "%s: flux_rpc_pack", __FUNCTION__);
-        return;
+        goto out;
     }
     flux_future_destroy (f);
     uc->eventlog_watch_canceled = true;
+    /* new watchers must not join a uc that is shutting down */
+    index_uw_remove (uc->ctx, uc);
+out:
+    errno = saved_errno;
 }
 
 static void eventlog_continuation (flux_future_t *f, void *arg)
@@ -168,19 +183,19 @@ static void eventlog_continuation (flux_future_t *f, void *arg)
     if (flux_job_event_watch_get (f, &s) < 0) {
         flux_log_error (ctx->h, "%s: flux_job_event_watch_get", __FUNCTION__);
         eventlog_watch_cancel (uc);
-        goto cleanup;
+        goto error;
     }
 
     if (!(event = eventlog_entry_decode (s))) {
         flux_log_error (uc->ctx->h, "%s: eventlog_entry_decode", __FUNCTION__);
         eventlog_watch_cancel (uc);
-        goto cleanup;
+        goto error;
     }
 
     if (eventlog_entry_parse (event, NULL, &name, &context) < 0) {
         flux_log_error (uc->ctx->h, "%s: eventlog_entry_decode", __FUNCTION__);
         eventlog_watch_cancel (uc);
-        goto cleanup;
+        goto error;
     }
 
     if (context && streq (name, uc->update_name)) {
@@ -210,7 +225,7 @@ static void eventlog_continuation (flux_future_t *f, void *arg)
                                        uc->key, uc->update_object) < 0) {
                     flux_log_error (ctx->h, "%s: flux_respond", __FUNCTION__);
                     eventlog_watch_cancel (uc);
-                    goto cleanup;
+                    goto error;
                 }
                 msg = flux_msglist_next (uc->msglist);
             }
@@ -232,8 +247,9 @@ error:
 cleanup:
     /* flux future destroyed in update_ctx_destroy, which is
      * called via zlistx_delete() */
-    zhashx_delete (ctx->index_uw, uc->index_key);
+    index_uw_remove (ctx, uc);
     zlistx_delete (ctx->update_watchers, uc->handle);
+    json_decref (event);
 }
 
 static int eventlog_watch (struct update_ctx *uc)
@@ -369,7 +385,7 @@ static void lookup_continuation (flux_future_t *f, void *arg)
         if (flux_respond_pack (uc->ctx->h, msg, "{s:O}",
                                uc->key, uc->update_object) < 0) {
             flux_log_error (ctx->h, "%s: flux_respond", __FUNCTION__);
-            goto cleanup;
+            goto error;
         }
 
     next:
@@ -407,7 +423,7 @@ error:
 cleanup:
     /* flux future destroyed in update_ctx_destroy, which is called
      * via zlistx_delete() */
-    zhashx_delete (ctx->index_uw, uc->index_key);
+    index_uw_remove (ctx, uc);
     zlistx_delete (ctx->update_watchers, uc->handle);
     json_decref (eventlog);
 }
@@ -456,6 +472,7 @@ static int update_lookup (struct info_ctx *ctx,
     }
 
     if (zhashx_insert (ctx->index_uw, uc->index_key, uc) < 0) {
+        errno = EEXIST;
         flux_log_error (ctx->h, "%s: zhashx_insert", __FUNCTION__);
         goto error_list;
     }

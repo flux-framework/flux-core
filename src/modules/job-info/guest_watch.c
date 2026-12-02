@@ -928,7 +928,7 @@ int guest_watch (struct info_ctx *ctx,
                        gw) < 0) {
         zlistx_delete (ctx->guest_watchers, gw->handle);
         gw = NULL;
-        errno = EINVAL;
+        errno = EEXIST;
         goto error;
     }
     uuid_count_incr (ctx->guest_watchers_uuid_count, gw->msg);
