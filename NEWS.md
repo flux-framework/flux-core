@@ -1,3 +1,91 @@
+flux-core version 0.92.0 - 2026-12-01
+-------------------------------------
+
+This release fixes two security issues in multi-user Flux instances.
+Sites that run a multi-user instance should upgrade. See the advisories
+for details.
+
+Compatibility notes:
+
+ * The job temporary directory `FLUX_JOB_TMPDIR` now has a random suffix.
+   Use `FLUX_JOB_TMPDIR` or `{{tmpdir}}` instead of building the path, and
+   update any epilog scripts that remove `jobtmp-RANK-JOBID` by exact name to
+   match `jobtmp-RANK-JOBID-*`.
+ * The ssh connector no longer adds the remote rundir `bin` directory to
+   `PATH`. If you relied on it to find `flux` on remote systems, set
+   `FLUX_SSH_RCMD` to the remote path of `flux`, or set
+   `FLUX_USE_SSH_RUNDIR_PATH=1` when you connect only to your own instances.
+ * The ssh connector now rejects `ssh://` URIs with characters that a
+   remote shell may interpret. The path may contain only ASCII letters,
+   digits, `/._-+,@%=`, and the F58 job ID prefix `ƒ`. An instance whose
+   rundir path contains other characters, e.g. because `TMPDIR` is a
+   directory with a non-ASCII name, cannot be reached over `ssh://`. Use
+   a `TMPDIR` with an ASCII name for such instances.
+
+## Security
+ * shell: predictable job temporary directory allows code execution as
+   another user (GHSA-36pm-vq3f-62r5)
+ * command execution as another user via malicious job URI in Flux tools
+   (GHSA-2hvg-xqwp-7hmp)
+
+## New Features
+ * python: switch ingest validator to use libresourcecount (#7910)
+ * support drop-in bash completions for external commands (#7914)
+ * libidset: conform to RFC 22 changes for unordered input (#7904)
+ * job-manager: add non-pack variants of the jobtap event post and jobspec
+   update functions (#7903)
+ * libsubprocess: support `on_sigstatus` callback (#7730)
+ * add `flux debug alloc-audit` command to diagnose duplicate allocations
+   (#7926)
+
+## Fixes
+ * job-info: validate service name in `shell.init` events (#7951)
+ * shell: answer requests that arrive during shell exit (#7947)
+ * shell: only connect to broker with a `local://` URI (#7944)
+ * shell: ignore `conf.shell_*` attrs in guest jobs (#7942)
+ * shell: enforce allowed signing mechanisms for guest jobs (#7941)
+ * shell: mpir: validate proctable and fix error handling (#7932)
+ * shell: gpubind: set `ROCR_VISIBLE_DEVICES` for AMD GPUs (#7917)
+ * libfilemap: enforce RFC 37 path rules in archive create and extract (#7939)
+ * python: reject invalid `--add-file` names at submission (#7938)
+ * libhostlist: fix memory errors, hangs, and parsing bugs (#7936)
+ * sdexec.map: fix GPU render nodes in AMD CPX and TPX modes (#7927)
+ * libpmi: fix hang in threaded simple PMI barriers (#7937)
+ * overlay: non-leaf brokers post children-complete (#7934)
+ * libflux: use `secure_getenv()` so setuid programs ignore the environment
+   (#7924)
+ * avoid running commands through the shell where not needed (#7931)
+ * cmd: quote environment variable values in `flux env` and `flux -v` (#7930)
+ * libpmi: improve PMI 1.2 support (#7923)
+ * libresourcecount: allow integer zero (#7909)
+ * libresourcecount: reimplement '^' operator as "perfect kth power" (#7907)
+ * python: handle infinity in H conversion field (#7919)
+ * libpmi: decline a size=1 foreign PMI that is not in a job (#7918)
+ * flux-shell/pmi: handle large line length needed for group barrier (#7906)
+ * sdexec: drop environment variables with control characters (#7902)
+ * libidset: check range of integer inputs (#7896)
+ * sched-backfill: fix queue loss on aborted pass and slow set-aside jobs
+   (#7901)
+ * libsubprocess: fix consistency issues and bugs (#7744)
+ * job-info: respond to in-flight lookups on module unload (#7898)
+
+## Performance
+ * job-info: skip watcher scan for unknown senders (#7925)
+ * libtaskmap: speed up `taskmap_ntasks()` and `taskmap_nodeid()` (#7894)
+
+## Build/CI/Testsuite/Documentation
+ * build: require flux-security >= v0.16.0 (#7940)
+ * configure: allow Lua 5.5 (#7900)
+ * Make repository (mostly) REUSE compliant (#7929)
+ * testsuite: fix racy initial sentinel test in t2231 (#7950)
+ * testsuite: detect leaked files and processes in CI and fix offenders
+   (#7945)
+ * doc: fix assorted formatting problems (#7943)
+ * ci: fix missing tests report in checks-annotate.sh (#7928)
+ * ci: shard coverage build and run more inception tests in parallel (#7908)
+ * update clang-format (#6440, #7895)
+
+
 flux-core version 0.91.0 - 2026-11-03
 -------------------------------------
 
