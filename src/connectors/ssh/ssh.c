@@ -350,6 +350,11 @@ flux_t *connector_init (const char *path, int flags, flux_error_t *errp)
     char **argv = NULL;
     int popen_flags = 0;
 
+    if (!path) {
+        errprintf (errp, "ssh:// URI is missing a path");
+        errno = EINVAL;
+        return NULL;
+    }
     if (!(ctx = calloc (1, sizeof (*ctx))))
         return NULL;
 
@@ -359,9 +364,10 @@ flux_t *connector_init (const char *path, int flags, flux_error_t *errp)
     if (!(ssh_cmd = secure_getenv ("FLUX_SSH")))
         ssh_cmd = PATH_SSH;
     /* FLUX_SSH_RCMD may be used to force a specific path to the flux
-     * command front end.
+     * command front end. Treat an empty value as unset.
      */
-    flux_cmd = secure_getenv ("FLUX_SSH_RCMD");
+    if ((flux_cmd = secure_getenv ("FLUX_SSH_RCMD")) && *flux_cmd == '\0')
+        flux_cmd = NULL;
 
     /* ssh and rsh do not forward environment variables, thus LD_LIBRARY_PATH
      * is not guaranteed to be set on the remote node where the flux command is
