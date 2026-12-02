@@ -363,7 +363,8 @@ flux_t *connector_init (const char *path, int flags, flux_error_t *errp)
      * first. Only use it for a trusted instance, since rundir comes from
      * the URI. Require exactly "1" so it is not enabled by accident.
      */
-    use_rundir = (s = getenv ("FLUX_USE_SSH_RUNDIR_PATH")) && streq (s, "1");
+    use_rundir = (s = secure_getenv ("FLUX_USE_SSH_RUNDIR_PATH"))
+                  && streq (s, "1");
 
     /* Construct argv for ssh command from uri "path" (non-scheme part)
      * and flux and ssh command paths.
