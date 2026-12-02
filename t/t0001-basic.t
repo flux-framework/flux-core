@@ -352,7 +352,7 @@ test_expect_success 'flux-start --test-tmpdir without --test-size fails' "
 test_expect_success 'flux-start --test-tmpdir sets TMPDIR and removes it' '
 	parent=$(mktemp -d) &&
 	test_when_finished "rm -rf $parent" &&
-	TMPDIR=$parent \
+	SHELL=/bin/sh TMPDIR=$parent \
 	    flux start ${ARGS} -s2 --test-tmpdir \
 	    "printenv TMPDIR && flux getattr rundir && flux getattr statedir" \
 	    >test-tmpdir.out &&
@@ -363,7 +363,7 @@ test_expect_success 'flux-start --test-tmpdir sets TMPDIR and removes it' '
 test_expect_success 'flux-start --test-tmpdir is removed after broker SIGKILL' '
 	parent=$(mktemp -d) &&
 	test_when_finished "rm -rf $parent" &&
-	test_expect_code 137 env TMPDIR=$parent \
+	test_expect_code 137 env SHELL=/bin/sh TMPDIR=$parent \
 	    flux start ${ARGS} -s1 --test-tmpdir \
 	    "touch \$TMPDIR/leftover && kill -9 \$(flux getattr broker.pid)" &&
 	test -z "$(ls -A $parent)"
