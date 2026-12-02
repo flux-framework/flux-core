@@ -95,11 +95,15 @@ static int validate_lookup_flags (int flags, bool watch_ok)
          || (flags & FLUX_KVS_STREAM))
         && !watch_ok)
         return -1;
+    if ((flags & FLUX_KVS_WAITCREATE_KEY_ONLY)
+        && !(flags & FLUX_KVS_WAITCREATE))
+        return -1;
 
     flags &= ~FLUX_KVS_WATCH;
     flags &= ~(FLUX_KVS_WATCH_FLAGS);
 
     flags &= ~FLUX_KVS_WAITCREATE;
+    flags &= ~FLUX_KVS_WAITCREATE_KEY_ONLY;
     flags &= ~FLUX_KVS_STREAM;
 
     switch (flags) {
