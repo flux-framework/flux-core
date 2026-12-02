@@ -162,12 +162,27 @@ test_expect_success 'ssh:// with bad FLUX_SSH_RCMD value fails in flux_open()' '
 	grep -q "flux_open:" nocmd.out
 '
 
+test_expect_success 'ssh:// with empty FLUX_SSH_RCMD sets remote PATH' '
+	env FLUX_URI=ssh://localhost$TEST_SOCKDIR \
+	    FLUX_SSH=$TEST_SSH \
+	    FLUX_SSH_RCMD= \
+	    flux getattr size 2>empty_rcmd.err &&
+	extract_env_command <empty_rcmd.err >empty_rcmd.env &&
+	grep "^PATH=" empty_rcmd.env &&
+	grep cmd= empty_rcmd.err | grep "flux relay $TEST_SOCKDIR"
+'
 test_expect_success 'ssh:// with missing path component fails in flux_open()' '
 	test_must_fail env \
 	    FLUX_URI=ssh://localhost \
 	    FLUX_SSH=$TEST_SSH \
 	    flux getattr size 2>nopath.out &&
 	grep -q "flux_open:" nopath.out
+'
+test_expect_success 'ssh URI without :// fails in flux_open()' '
+	test_must_fail flux python -c "import flux; flux.Flux(\"ssh\")" \
+	    2>noslash.out &&
+	test_debug "cat noslash.out" &&
+	grep "ssh:// URI is missing a path" noslash.out
 '
 
 test_expect_success 'create test ssh that records if it was executed' '
@@ -231,6 +246,16 @@ test_expect_success 'ssh:// with username with invalid characters is rejected' '
 '
 test_expect_success 'ssh:// with password is rejected' '
 	test_ssh_uri_rejected "ssh://fred:secret@localhost/foo/bar"
+'
+test_expect_success 'ssh:// with out of range port is rejected' '
+	test_ssh_uri_rejected "ssh://localhost:-22/foo/bar" &&
+	test_ssh_uri_rejected "ssh://localhost:65536/foo/bar" &&
+	test_ssh_uri_rejected "ssh://fred@localhost:-1/foo/bar"
+'
+test_expect_success 'ssh:// with port 65535 is accepted' '
+	FLUX_URI=ssh://localhost:65535${TEST_SOCKDIR} FLUX_SSH=$TEST_SSH \
+	  flux getattr size 2>maxport.err &&
+	grep port=65535 maxport.err
 '
 test_expect_success 'ssh:// with shell metacharacters in path is rejected' '
 	test_ssh_uri_rejected "ssh://localhost/foo;touch pwned" &&
