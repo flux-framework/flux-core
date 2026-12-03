@@ -203,12 +203,17 @@ static bool valid_token (const char *s, const char *allowed, bool allow_f58)
  * The path is part of the remote command, which the remote shell
  * interprets, so allow only characters with no special meaning to it.
  * The F58 job ID prefix "ƒ" is also allowed in the path.
+ *
+ * libyuarel does not check the port, so a negative or overflowed
+ * value is possible. Port 0 means no port was given.
  */
 static bool valid_ssh_uri (struct yuarel *yuri)
 {
     const char *name_chars = "._-";
 
     if (yuri->password || yuri->query || yuri->fragment)
+        return false;
+    if (yuri->port < 0 || yuri->port > 65535)
         return false;
     if (!valid_token (yuri->host, name_chars, false))
         return false;
@@ -350,6 +355,11 @@ flux_t *connector_init (const char *path, int flags, flux_error_t *errp)
     char **argv = NULL;
     int popen_flags = 0;
 
+    if (!path) {
+        errprintf (errp, "ssh:// URI is missing a path");
+        errno = EINVAL;
+        return NULL;
+    }
     if (!(ctx = calloc (1, sizeof (*ctx))))
         return NULL;
 
@@ -359,9 +369,10 @@ flux_t *connector_init (const char *path, int flags, flux_error_t *errp)
     if (!(ssh_cmd = secure_getenv ("FLUX_SSH")))
         ssh_cmd = PATH_SSH;
     /* FLUX_SSH_RCMD may be used to force a specific path to the flux
-     * command front end.
+     * command front end. Treat an empty value as unset.
      */
-    flux_cmd = secure_getenv ("FLUX_SSH_RCMD");
+    if ((flux_cmd = secure_getenv ("FLUX_SSH_RCMD")) && *flux_cmd == '\0')
+        flux_cmd = NULL;
 
     /* ssh and rsh do not forward environment variables, thus LD_LIBRARY_PATH
      * is not guaranteed to be set on the remote node where the flux command is
