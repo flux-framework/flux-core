@@ -72,6 +72,13 @@ test_expect_success 'flux-proxy fails if flux-uri fails' '
 	grep "Unable to resolve bloop:1234 to a URI" baduri.err
 '
 
+test_expect_success 'flux-proxy does not pass target as option to flux-uri' '
+	test_must_fail flux proxy -- --help true 2>dashuri.err &&
+	test_debug "cat dashuri.err" &&
+	grep -- "--help is not a valid Flux jobid" dashuri.err &&
+	! grep "usage:" dashuri.err
+'
+
 test_expect_success 'flux-proxy fails with unknown URI path (ENOENT)' '
 	test_must_fail flux proxy local:///noexist  2>badpath.err &&
 	grep "broker socket /noexist was not found" badpath.err
