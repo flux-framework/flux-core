@@ -138,8 +138,16 @@ static int watch_key (struct watch_ctx *w)
     char *pathptr = NULL;
     int flags = (FLUX_KVS_WATCH | FLUX_KVS_WATCH_APPEND);
 
-    if (w->flags & FLUX_JOB_EVENT_WATCH_WAITCREATE)
+    /* A guest watch is only started after the guest namespace was
+     * created, so only wait for the key.  If the namespace has since
+     * been removed, the lookup fails with ENOTSUP and the guest
+     * watcher reads the eventlog from the main namespace instead.
+     */
+    if (w->flags & FLUX_JOB_EVENT_WATCH_WAITCREATE) {
         flags |= FLUX_KVS_WAITCREATE;
+        if (w->guest)
+            flags |= FLUX_KVS_WAITCREATE_KEY_ONLY;
+    }
 
     if (w->flags & FLUX_JOB_EVENT_WATCH_INITIAL_SENTINEL)
         flags |= FLUX_KVS_WATCH_INITIAL_SENTINEL;

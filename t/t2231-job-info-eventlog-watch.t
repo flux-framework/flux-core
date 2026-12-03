@@ -670,5 +670,15 @@ test_expect_success 'eventlog-watch request non-streaming fails with EPROTO(71)'
 	echo "{\"id\":42, \"path\":\"foobar\", \"flags\":0}" \
 		| ${RPC} job-info.eventlog-watch 71
 '
+# Simulate guest watcher racing guest namespace removal
+# N.B. FLUX_JOB_EVENT_WATCH_WAITCREATE = 1
+# N.B. This test uses internal-only `"guest": true` flag, which should not be
+# used by public users of this interface.
+test_expect_success 'guest eventlog-watch w/ WAITCREATE of removed namespace fails with ENOTSUP(95)' '
+	jobid=$(submit_job) &&
+	id=$(flux job id $jobid) &&
+	echo "{\"id\":$id, \"path\":\"output\", \"guest\":true, \"flags\":1}" \
+		| run_timeout 30 ${RPC_STREAM} job-info.eventlog-watch 95
+'
 
 test_done

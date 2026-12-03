@@ -239,6 +239,24 @@ test_expect_success NO_CHAIN_LINT 'flux kvs get, --watch & --waitcreate, doesnt 
 	grep "$(strerror_symbol ENOTSUP)" waitcreate5.out
 '
 
+# N.B. FLUX_KVS_WATCH|FLUX_KVS_WAITCREATE|FLUX_KVS_WAITCREATE_KEY_ONLY = 2060
+# N.B. ENOTSUP = 95
+test_expect_success 'kvs-watch.lookup w/ WAITCREATE_KEY_ONLY fails on missing namespace' '
+	echo "{\"namespace\":\"ns_keyonly\", \"key\":\"a\", \"flags\":2060}" \
+		| ${RPC_STREAM} kvs-watch.lookup 95
+'
+test_expect_success NO_CHAIN_LINT 'kvs-watch.lookup w/ WAITCREATE_KEY_ONLY waits for key' '
+	flux kvs namespace create ns_keyonly &&
+	echo "{\"namespace\":\"ns_keyonly\", \"key\":\"a\", \"flags\":2060}" \
+		| ${RPC_STREAM} -e val kvs-watch.lookup > keyonly.out &
+	pid=$! &&
+	wait_watcherscount_nonzero ns_keyonly &&
+	flux kvs put --namespace=ns_keyonly a=42 &&
+	wait $pid &&
+	grep "$(printf 42 | base64)" keyonly.out &&
+	flux kvs namespace remove ns_keyonly
+'
+
 #
 # append tests
 #
@@ -829,6 +847,11 @@ test_expect_success 'kvs-watch.lookup request extra WATCH flag w/o WATCH fails w
 test_expect_success 'kvs-watch.lookup request INITIAL_SENTINEL w/o APPEND fails with EPROTO(71)' '
 	echo "{\"namespace\":"foo", \"key\":\"bar\", \"flags\":1028}" \
 		| ${RPC_STREAM} kvs-watch.lookup 71
+'
+# N.B. FLUX_KVS_WAITCREATE_KEY_ONLY = 2048
+test_expect_success 'kvs-watch.lookup request WAITCREATE_KEY_ONLY w/o WAITCREATE fails with EINVAL(22)' '
+	echo "{\"namespace\":\"foo\", \"key\":\"bar\", \"flags\":2052}" \
+		| ${RPC_STREAM} kvs-watch.lookup 22
 '
 
 # Each iteration of watch_getroot_race starts a watch while a commit

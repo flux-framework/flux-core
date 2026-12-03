@@ -177,6 +177,13 @@ FLUX_KVS_WAITCREATE
    fulfilled with an ENODATA error to ensure the cancel request has been
    received and processed.
 
+FLUX_KVS_WAITCREATE_KEY_ONLY
+   Specified along with FLUX_KVS_WAITCREATE, this flag will alter
+   waitcreate behavior to wait only for :var:`key` to be created, not
+   the namespace.  If the namespace does not exist, the lookup fails
+   with ENOTSUP.  This is useful when the namespace is known to have
+   been created, but may already have been removed.
+
 FLUX_KVS_STREAM
    Return a potentially large value in multiple responses terminated
    by an ENODATA error response.

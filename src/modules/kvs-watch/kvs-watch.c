@@ -979,8 +979,9 @@ static void watcher_respond (struct ns_monitor *nsm, struct watcher *w)
     }
     if (nsm->errnum != 0) {
         /* if namespace not yet created, don't return error to user if
-         * they want to wait */
+         * they want to wait, unless they only want to wait for the key */
         if ((w->flags & FLUX_KVS_WAITCREATE)
+            && !(w->flags & FLUX_KVS_WAITCREATE_KEY_ONLY)
             && nsm->errnum == ENOTSUP
             && w->responded == false) {
             nsm->errnum = 0;
@@ -1475,6 +1476,12 @@ static void lookup_cb (flux_t *h,
     if (!(flags & FLUX_KVS_WATCH_APPEND)
         && (flags & FLUX_KVS_WATCH_INITIAL_SENTINEL)) {
         errmsg = "Must set KVS watch append flag with initial sentinel flag";
+        errno = EINVAL;
+        goto error;
+    }
+    if (!(flags & FLUX_KVS_WAITCREATE)
+        && (flags & FLUX_KVS_WAITCREATE_KEY_ONLY)) {
+        errmsg = "KVS waitcreate-key-only flag requires waitcreate flag";
         errno = EINVAL;
         goto error;
     }
