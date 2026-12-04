@@ -34,7 +34,9 @@ libshell_la_SOURCES = \
 	jobspec.c \
 	jobspec.h \
 	rcalc.c \
-	rcalc.h
+	rcalc.h \
+	slotmap.c \
+	slotmap.h
 
 libmpir_la_SOURCES = \
 	mpir/rangelist.c \
