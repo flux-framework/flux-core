@@ -14,6 +14,7 @@
 #if HAVE_CONFIG_H
 #include "config.h"
 #endif
+#include <limits.h>
 #include <unistd.h>
 #include <sys/types.h>
 #include <sys/stat.h>
@@ -92,32 +93,186 @@ static flux_future_t *lookup_jobspec (flux_t *h, flux_jobid_t jobid)
     return f;
 }
 
+/*  Create slots in `sm` from the jobspec if R has no slots or the
+ *  per-resource shell option is set, with the jobspec slot label, and
+ *  return the number of tasks to distribute over the slots in `ntasksp`.
+ */
+static int shell_info_create_slots (struct shell_info *info,
+                                    struct slotmap *sm,
+                                    int *ntasksp)
+{
+    struct jobspec *jobspec = info->jobspec;
+    const char *labels[] = {
+        jobspec->slot_label ? jobspec->slot_label : SLOTMAP_DEFAULT_LABEL,
+        NULL
+    };
+    int ntasks = jobspec->task_count;
+    flux_error_t error;
+
+    if (jobspec->per_resource != NULL) {
+        int n;
+
+        /*  One slot per resource, and per_resource_count tasks per slot.
+         */
+        if (slotmap_set_slots_per_resource (sm,
+                                            labels[0],
+                                            jobspec->per_resource,
+                                            &error) < 0) {
+            shell_log_error ("error distributing %d tasks per-%s over R: %s",
+                             jobspec->per_resource_count,
+                             jobspec->per_resource,
+                             error.text);
+            return -1;
+        }
+        n = slotmap_count_slots (sm, NULL);
+        if (n > 0 && jobspec->per_resource_count > INT_MAX / n) {
+            shell_log_error ("per-resource count %d is too large",
+                             jobspec->per_resource_count);
+            return -1;
+        }
+        ntasks = n * jobspec->per_resource_count;
+    }
+    else if (slotmap_has_slots (sm)) {
+        const char *label;
+
+        /*  Use RFC 20 slots from R. RFC 20 requires the label of each slot
+         *  group to be that of a task slot in the jobspec, so another label
+         *  is an error.
+         */
+        if ((label = slotmap_unknown_label (sm, labels))) {
+            shell_log_error ("R slot label %s is not the slot label of a"
+                             " jobspec task",
+                             label);
+            return -1;
+        }
+    }
+    else {
+        /*  Create one slot per task, each with the cores and gpus of a
+         *  jobspec slot, so tasks are placed as by the original shell
+         *  task distribution.
+         */
+        if (slotmap_set_slots_even (sm,
+                                    labels[0],
+                                    ntasks,
+                                    jobspec->cores_per_slot,
+                                    &error) < 0) {
+            shell_log_error ("error creating %d slots in R: %s",
+                             ntasks,
+                             error.text);
+            return -1;
+        }
+    }
+    *ntasksp = ntasks;
+    return 0;
+}
+
+/*  Check that every node in `sm` has at least one task, which the job
+ *  shell requires. Log an error and return -1 if not.
+ */
+static int check_every_node_has_tasks (struct slotmap *sm, int ntasks)
+{
+    for (int i = 0; i < slotmap_total_nodes (sm); i++) {
+        struct slotmap_rankinfo ri;
+
+        if (slotmap_get_nth (sm, i, &ri) < 0) {
+            shell_log_errno ("failed to get node %d of R", i);
+            return -1;
+        }
+        if (ri.ntasks > 0)
+            continue;
+        /*  RFC 20 allows a rank with no task slots, but a shell without
+         *  tasks would not know when the job is complete, so it is not
+         *  supported yet (flux-framework/flux-core#7523).
+         */
+        if (slotmap_has_slots (sm) && slotmap_count_rank_slots (sm, i) == 0)
+            shell_log_error ("rank %d has no task slots in R, but the job"
+                             " shell requires a task on every rank",
+                             ri.rank);
+        else
+            shell_log_error ("%d tasks cannot be distributed over %d nodes"
+                             " with at least one task per node",
+                             ntasks,
+                             slotmap_total_nodes (sm));
+        return -1;
+    }
+    return 0;
+}
+
+/*  Assign the tasks in jobspec to slots in `sm`.
+ */
+static int shell_info_distribute (struct shell_info *info, struct slotmap *sm)
+{
+    int ntasks;
+    flux_error_t error;
+
+    if (shell_info_create_slots (info, sm, &ntasks) < 0)
+        return -1;
+    if (slotmap_distribute (sm, ntasks, &error) < 0) {
+        shell_log_error ("error distributing %d tasks over R: %s",
+                         ntasks,
+                         error.text);
+        return -1;
+    }
+    if (check_every_node_has_tasks (sm, ntasks) < 0)
+        return -1;
+    return 0;
+}
+
+/*  Return true if the jobspec v1 quirk with uneven distribution of
+ *  tasks to nodes applies (#7174). With jobspec v1, if nodes are requested
+ *  and tasks do not divide evenly among them (e.g. `flux run -N2 -n3`),
+ *  extra slots are requested since jobspec v1 allows only one `node`
+ *  resource. In this case, the resources of unused slots are removed
+ *  with slotmap_normalize(), so each task has an equal count of cores
+ *  and gpus, at the expense of wasting a slot.
+ *
+ *  Apply this fix as narrowly as possible by ensuring the following:
+ *  - jobspec version is 1
+ *  - the jobspec did not specify node exclusive allocation
+ *  - the jobspec did not specify a per-resource object
+ *  - number of nodes allocated > 1
+ *  - there are more total slots than tasks
+ */
+bool shell_info_need_normalize (struct shell_info *info)
+{
+    struct jobspec *jobspec = info->jobspec;
+
+    return (jobspec->version == 1
+            && !jobspec->node_exclusive
+            && !jobspec->per_resource
+            && jobspec->node_count > 1
+            && jobspec->slot_count > info->total_ntasks);
+}
+
 /*  Unpack R from a job-info.update-watch response and update the
- *  shell's internal info->R and info->rcalc. If a response can't be
- *  unpacked or rcalc_create_json() fails, just ignore this response
- *  and let caller decide if the error is fatal.
+ *  shell's internal info->R and, on the first response, info->slotmap.
+ *  If a response can't be unpacked or slotmap_create() fails, just
+ *  ignore this response and let caller decide if the error is fatal.
+ *
+ *  An update of R only changes its expiration (RFC 21 resource-update
+ *  event), so later responses just replace info->R, and the slotmap
+ *  created from the first response is kept.
  */
 static int resource_watch_update (struct shell_info *info)
 {
     int rc = -1;
     flux_future_t *f = info->R_watch_future;
     json_t *R = NULL;
-    rcalc_t *rcalc = NULL;
+    flux_error_t error;
 
     if (flux_rpc_get_unpack (f, "{s:o}", "R", &R) < 0) {
         shell_log_errno ("error getting R from job-info watch response");
         goto out;
     }
-    if (!(rcalc = rcalc_create_json (R))) {
-        shell_log_error ("error decoding R");
+    if (!info->slotmap
+        && !(info->slotmap = slotmap_create (R, &error))) {
+        shell_log_error ("error decoding R: %s", error.text);
         goto out;
     }
-    /*  Swap previous and updated R, rcalc:
+    /*  Swap previous and updated R:
      */
     json_decref (info->R);
     info->R = json_incref (R);
-    rcalc_destroy (info->rcalc);
-    info->rcalc = rcalc;
     rc = 0;
 out:
     flux_future_reset (f);
@@ -204,7 +359,7 @@ static int shell_init_jobinfo (flux_shell_t *shell, struct shell_info *info)
 
     /*  Parse jobspec after R so resource information can be read from R:
      */
-    if (!(info->jobspec = jobspec_parse (jobspec, info->rcalc, &error))) {
+    if (!(info->jobspec = jobspec_parse (jobspec, info->slotmap, &error))) {
         shell_log_error ("error parsing jobspec: %s", error.text);
         goto out;
     }
@@ -236,8 +391,8 @@ struct taskmap *create_taskmap (struct shell_info *info)
     if (!map)
         return NULL;
     for (int i = 0; i < info->shell_size; i++) {
-        struct rcalc_rankinfo ri;
-        if (rcalc_get_nth (info->rcalc, i, &ri) < 0
+        struct slotmap_rankinfo ri;
+        if (slotmap_get_nth (info->slotmap, i, &ri) < 0
             || taskmap_append (map, i, 1, ri.ntasks) < 0) {
             shell_log_errno ("taskmap: failed to process rank=%d", i);
             goto error;
@@ -281,13 +436,13 @@ int shell_info_set_taskmap (struct shell_info *info,
         || !(copy = idset_copy (taskids)))
         return -1;
 
-    /* Update rcalc using the new taskmap.
+    /* Update slotmap using the new taskmap.
      * Be sure to update the local rankinfo structure, which may have changed.
      */
-    if (rcalc_update_map (info->rcalc, map) < 0
-        || rcalc_get_nth (info->rcalc,
-                          info->shell_rank,
-                          &info->rankinfo) < 0) {
+    if (slotmap_update_map (info->slotmap, map) < 0
+        || slotmap_get_nth (info->slotmap,
+                            info->shell_rank,
+                            &info->rankinfo) < 0) {
         shell_log_error ("unable to update task counts from new taskmap");
         return -1;
     }
@@ -304,7 +459,6 @@ struct shell_info *shell_info_create (flux_shell_t *shell)
     struct shell_info *info;
     int broker_rank = shell->broker_rank;
     struct taskmap *map = NULL;
-    struct jobspec *jobspec;
 
     if (!(info = calloc (1, sizeof (*info)))) {
         shell_log_errno ("shell_info_create");
@@ -319,32 +473,17 @@ struct shell_info *shell_info_create (flux_shell_t *shell)
     if (shell_init_jobinfo (shell, info) < 0)
         goto error;
 
-    jobspec = info->jobspec;
-
-    if (jobspec->per_resource != NULL) {
-        if (rcalc_distribute_per_resource (info->rcalc,
-                                           jobspec->per_resource,
-                                           jobspec->per_resource_count) < 0) {
-            shell_log_error ("error distributing %d tasks per-%s over R",
-                             jobspec->per_resource_count,
-                             jobspec->per_resource);
-            goto error;
-        }
-    }
-    else if (rcalc_distribute (info->rcalc,
-                               jobspec->task_count,
-                               jobspec->cores_per_slot) < 0) {
-        shell_log_error ("error distributing %d tasks over R",
-                         jobspec->task_count);
+    if (shell_info_distribute (info, info->slotmap) < 0)
         goto error;
-    }
-    if (rcalc_get_rankinfo (info->rcalc, broker_rank, &info->rankinfo) < 0) {
+    if ((info->shell_rank = slotmap_nodeid (info->slotmap, broker_rank)) < 0
+        || slotmap_get_nth (info->slotmap,
+                            info->shell_rank,
+                            &info->rankinfo) < 0) {
         shell_log_error ("error fetching rankinfo for rank %d", broker_rank);
         goto error;
     }
-    info->shell_size = rcalc_total_nodes (info->rcalc);
-    info->shell_rank = info->rankinfo.nodeid;
-    info->total_ntasks = rcalc_total_ntasks (info->rcalc);
+    info->shell_size = slotmap_total_nodes (info->slotmap);
+    info->total_ntasks = slotmap_total_ntasks (info->slotmap);
 
     if (!(map = create_taskmap (info))
         || shell_info_set_taskmap (info, map) < 0) {
@@ -379,7 +518,7 @@ void shell_info_destroy (struct shell_info *info)
         }
         json_decref (info->R);
         jobspec_destroy (info->jobspec);
-        rcalc_destroy (info->rcalc);
+        slotmap_destroy (info->slotmap);
         taskmap_destroy (info->taskmap);
         idset_destroy (info->taskids);
         hostlist_destroy (info->hostlist);
