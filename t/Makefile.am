@@ -569,6 +569,7 @@ check_PROGRAMS = \
 	sched-simple/jj-reader \
 	sched-simple/jjc-reader \
 	shell/rcalc \
+	shell/slotmap \
 	shell/mpir \
 	debug/stall \
 	util/jobspec1-validate \
@@ -871,6 +872,12 @@ shell_rcalc_CPPFLAGS = $(test_cppflags)
 shell_rcalc_LDADD = $(top_builddir)/src/shell/libshell.la \
 	$(test_ldadd)
 shell_rcalc_LDFLAGS = $(test_ldflags)
+
+shell_slotmap_SOURCES = shell/slotmap.c
+shell_slotmap_CPPFLAGS = $(test_cppflags)
+shell_slotmap_LDADD = $(top_builddir)/src/shell/libshell.la \
+	$(test_ldadd)
+shell_slotmap_LDFLAGS = $(test_ldflags)
 
 shell_mpir_SOURCES = shell/mpir.c
 shell_mpir_CPPFLAGS = $(test_cppflags)
