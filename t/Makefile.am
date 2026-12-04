@@ -255,7 +255,7 @@ TESTSCRIPTS = \
 	t2421-sdexec-bg.t \
 	t2500-job-attach.t \
 	t2501-job-status.t \
-	t2600-job-shell-rcalc.t \
+	t2600-job-shell-slotmap.t \
 	t2602-job-shell.t \
 	t2603-job-shell-initrc.t \
 	t2604-job-shell-affinity.t \
