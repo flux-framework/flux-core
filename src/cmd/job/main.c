@@ -200,7 +200,7 @@ static struct optparse_subcommand subcommands[] = {
       info_opts
     },
     { "stats",
-      NULL,
+      "[OPTIONS]",
       "Get current job stats",
       cmd_stats,
       0,

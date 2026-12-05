@@ -829,6 +829,10 @@ int main (int argc, char *argv[])
     log_init ("flux-exec");
 
     opts = optparse_create ("flux-exec");
+    if (optparse_set (opts,
+                      OPTPARSE_USAGE,
+                      "[OPTIONS] COMMAND...") != OPTPARSE_SUCCESS)
+        log_msg_exit ("optparse_set (USAGE)");
     if (optparse_add_option_table (opts, cmdopts) != OPTPARSE_SUCCESS)
         log_msg_exit ("optparse_add_option_table");
     if ((optindex = optparse_parse_args (opts, argc, argv)) < 0)

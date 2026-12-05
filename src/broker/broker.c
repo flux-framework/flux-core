@@ -172,6 +172,9 @@ int parse_command_line_arguments (broker_ctx_t *ctx,
     const char *arg;
 
     if (!(ctx->opts = optparse_create ("flux-broker"))
+        || optparse_set (ctx->opts,
+                         OPTPARSE_USAGE,
+                         "[OPTIONS] [COMMAND [ARGS...]]") != OPTPARSE_SUCCESS
         || optparse_add_option_table (ctx->opts, opts) != OPTPARSE_SUCCESS)
         return errprintf (errp, "error setting up option parsing");
     if ((optindex = optparse_parse_args (ctx->opts, argc, argv)) < 0)

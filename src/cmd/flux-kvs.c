@@ -375,7 +375,7 @@ static struct optparse_subcommand subcommands[] = {
       getroot_opts
     },
     { "sync",
-      NULL,
+      "[OPTIONS]",
       "sync content and checkpoint to disk",
       cmd_sync,
       0,

@@ -331,7 +331,7 @@ int subcommand_uptime_register (optparse_t *p)
     e = optparse_reg_subcommand (p,
         "uptime",
         cmd_uptime,
-        NULL,
+        "[OPTIONS]",
         "Show how long this Flux instance has been running",
         0,
         NULL);
