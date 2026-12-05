@@ -33,6 +33,11 @@ compopt() { :; }
 # This is overridden in the dynamic section below via 'unset -f flux'.
 #
 flux() {
+    # Automatic completion reads the description of a command
+    if [[ ${@: -1} == --_list_options ]]; then
+        command flux "$@"
+        return
+    fi
     local subcmd="$1"; shift
     case "$subcmd" in
     jobs)
@@ -43,14 +48,6 @@ flux() {
         # 'flux queue status' output format: "NAME: ..."
         echo "default: enabled"
         echo "batch: enabled"
-        ;;
-    env)
-        # __get_flux_subcommands calls 'flux env printenv FLUX_EXEC_PATH'
-        echo ""
-        ;;
-    --_list_options)
-        # Automatic completion reads the description of the front end
-        command flux --_list_options
         ;;
     *)
         return 1
