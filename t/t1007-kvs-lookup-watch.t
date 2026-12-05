@@ -878,6 +878,24 @@ test_expect_success 'kvs watch sees commit racing namespace monitor setup' '
 	done
 '
 
+# follower_getroot_race sends commits to rank 0 for many new namespaces
+# while the kvs on a follower rank fetches their roots, then checks that
+# the follower reaches the committed root.
+test_expect_success 'kvs on follower sees commit racing getroot' '
+	run_timeout 300 flux exec -r 1 \
+		${FLUX_BUILD_DIR}/t/kvs/follower_getroot_race race 200 5 30
+'
+
+# Repeat on rank 3 of an instance with a binary tree topology, so the
+# getroot request is answered by rank 1 and not by rank 0.
+test_expect_success 'kvs on follower sees commit racing getroot (2 hops)' '
+	run_timeout 300 flux start -s 4 -Stbon.topo=kary:2 \
+		-Sbroker.rc1_path="flux modprobe run $SHARNESS_TEST_SRCDIR/rc/rc1-kvs.py" \
+		-Sbroker.rc3_path="flux modprobe run $SHARNESS_TEST_SRCDIR/rc/rc3.py" \
+		flux exec -r 3 \
+		${FLUX_BUILD_DIR}/t/kvs/follower_getroot_race race 200 5 30
+'
+
 #
 # ensure no lingering pending requests
 #

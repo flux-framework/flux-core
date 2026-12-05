@@ -542,6 +542,7 @@ check_PROGRAMS = \
 	kvs/dtree \
 	kvs/blobref \
 	kvs/watch_disconnect \
+	kvs/follower_getroot_race \
 	kvs/watch_getroot_race \
 	kvs/watch_initial_sentinel \
 	kvs/watch_stream \
@@ -793,6 +794,11 @@ kvs_watch_disconnect_SOURCES = kvs/watch_disconnect.c
 kvs_watch_disconnect_CPPFLAGS = $(test_cppflags)
 kvs_watch_disconnect_LDADD = $(test_ldadd)
 kvs_watch_disconnect_LDFLAGS = $(test_ldflags)
+
+kvs_follower_getroot_race_SOURCES = kvs/follower_getroot_race.c
+kvs_follower_getroot_race_CPPFLAGS = $(test_cppflags)
+kvs_follower_getroot_race_LDADD = $(test_ldadd)
+kvs_follower_getroot_race_LDFLAGS = $(test_ldflags)
 
 kvs_watch_getroot_race_SOURCES = kvs/watch_getroot_race.c
 kvs_watch_getroot_race_CPPFLAGS = $(test_cppflags)
