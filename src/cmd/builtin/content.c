@@ -325,18 +325,8 @@ static struct optparse_subcommand checkpoint_subcommands[] = {
 
 static int internal_checkpoint (optparse_t *p, int ac, char *av[])
 {
-    int optindex;
-
-    if (optparse_reg_subcommands (p, checkpoint_subcommands) != OPTPARSE_SUCCESS)
-        log_msg_exit ("checkpoint: optparse_reg_subcommands failed");
-
-    optindex = optparse_parse_args (p, ac, av);
-    if (optindex < 0)
-        log_msg_exit ("checkpoint: optparse_parse_args failed");
-
     if (optparse_run_subcommand (p, ac, av) != OPTPARSE_SUCCESS)
-        log_msg_exit ("checkpoint: optparse_run_subcommand failed");
-
+        exit (1);
     return 0;
 }
 
@@ -396,7 +386,7 @@ static struct optparse_subcommand content_subcmds[] = {
       NULL,
       "Perform checkpoint operations",
       internal_checkpoint,
-      OPTPARSE_SUBCMD_SKIP_OPTS,
+      0,
       NULL,
     },
     OPTPARSE_SUBCMD_END
@@ -405,14 +395,21 @@ static struct optparse_subcommand content_subcmds[] = {
 int subcommand_content_register (optparse_t *p)
 {
     optparse_err_t e;
+    optparse_t *content;
+    optparse_t *checkpoint;
 
     e = optparse_reg_subcommand (p,
             "content", cmd_content, NULL, "Access content store", 0, NULL);
     if (e != OPTPARSE_SUCCESS)
         return (-1);
 
-    e = optparse_reg_subcommands (optparse_get_subcommand (p, "content"),
-                                  content_subcmds);
+    content = optparse_get_subcommand (p, "content");
+    e = optparse_reg_subcommands (content, content_subcmds);
+    if (e != OPTPARSE_SUCCESS)
+        return (-1);
+
+    checkpoint = optparse_get_subcommand (content, "checkpoint");
+    e = optparse_reg_subcommands (checkpoint, checkpoint_subcommands);
     return (e == OPTPARSE_SUCCESS ? 0 : -1);
 }
 
