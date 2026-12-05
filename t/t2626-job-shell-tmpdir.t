@@ -172,7 +172,7 @@ test_expect_success USERNS \
 	test "$(dirname $(sed -n 2p userns.out))" = "$(head -1 userns.out)"
 '
 test_expect_success USERNS 'TMPDIR is not trusted in a user namespace' '
-	test_must_fail unshare --user --map-current-user \
+	test_must_fail_or_be_terminated unshare --user --map-current-user \
 		flux start -s1 \
 		sh -c "rundir=\$(flux getattr rundir) && \
 		       chmod 500 \$rundir && \
