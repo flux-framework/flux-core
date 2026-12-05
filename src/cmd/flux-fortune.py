@@ -30,6 +30,7 @@ def main():
     # Prepare the fortune parser
     fortune = base.FortuneCmd(
         "flux fortune",
+        usage="flux fortune [OPTIONS]",
         description="Eeenie meenie chilie beanie, the Flux fortune is about to speak!",
     )
     parser = fortune.get_parser()
