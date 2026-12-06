@@ -16,53 +16,6 @@ run_program() {
 	run_timeout $timeout flux run $OPTS -n${ntasks} -N${nnodes} $*
 }
 
-test_expect_success NO_ASAN "spectrum mpi only enabled with option" '
-	LD_PRELOAD_saved=${LD_PRELOAD} &&
-	unset LD_PRELOAD &&
-	test_when_finished "export LD_PRELOAD=${LD_PRELOAD_saved}" &&
-	flux run -n${SIZE} -N${SIZE} \
-	  -o mpi=spectrum --dry-run printenv LD_PRELOAD > j.spectrum &&
-	test_expect_code 1 run_program 15 ${SIZE} ${SIZE} printenv LD_PRELOAD &&
-	jobid=$(flux job submit j.spectrum) &&
-	flux job attach ${jobid} > spectrum.out &&
-	grep /opt/ibm/spectrum spectrum.out
-'
-
-test_expect_success NO_ASAN "spectrum mpi also enabled with spectrum@version" '
-	LD_PRELOAD_saved=${LD_PRELOAD} &&
-	unset LD_PRELOAD &&
-	test_when_finished "export LD_PRELOAD=${LD_PRELOAD_saved}" &&
-	flux run -n${SIZE} -N${SIZE} \
-	  -o mpi=spectrum@10.4 --dry-run printenv LD_PRELOAD > j.spectrum &&
-	test_expect_code 1 run_program 15 ${SIZE} ${SIZE} printenv LD_PRELOAD &&
-	jobid=$(flux job submit j.spectrum) &&
-	flux job attach ${jobid} > spectrum.out &&
-	grep /opt/ibm/spectrum spectrum.out
-'
-
-test_expect_success 'spectrum mpi sets OMPI_COMM_WORLD_RANK' '
-	flux run -n${SIZE} -N${SIZE} \
-	  -o mpi=spectrum --dry-run \
-	  printenv OMPI_COMM_WORLD_RANK > j.spectrum &&
-	jobid=$(flux job submit j.spectrum) &&
-	flux job attach ${jobid} | sort -n > spectrum.rank.out &&
-	test_debug "cat spectrum.rank.out" &&
-	printf "0\n1\n2\n3\n" > spectrum.rank.expected &&
-	test_cmp spectrum.rank.expected spectrum.rank.out
-'
-
-hardlimit=$(ulimit -Hs)
-if test "$hardlimit" = unlimited || test "$hardlimit" -ge 10240; then
-	test_set_prereq STACK_HARDLIMIT
-fi
-test_expect_success STACK_HARDLIMIT 'spectrum mpi sets soft stack limit' '
-	flux run -o mpi=spectrum --dry-run sh -c "ulimit -Ss" > j.spectrum &&
-	jobid=$(flux job submit j.spectrum) &&
-	flux job attach ${jobid} > spectrum.stack.out &&
-	echo 10240 > spectrum.stack.expected &&
-	test_cmp spectrum.stack.expected spectrum.stack.out
-'
-
 export FLUX_SHELL_RC_PATH=$(pwd)/shellrc
 test_expect_success 'create test mpi plugins in $FLUX_SHELL_RC_PATH' '
 	mkdir -p shellrc/mpi &&
