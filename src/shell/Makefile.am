@@ -22,8 +22,7 @@ shellrcdir = \
 
 nobase_dist_shellrc_DATA = \
 	initrc.lua \
-	lua.d/openmpi.lua \
-	lua.d/mpi/spectrum.lua
+	lua.d/openmpi.lua
 
 noinst_LTLIBRARIES = \
 	libshell.la \
