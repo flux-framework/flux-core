@@ -13,7 +13,6 @@
 --  Run as "exec.lua servicename <job duration seconds>"
 --
 local flux = require 'flux'
-local posix = require 'posix'
 local f = assert (flux.new())
 
 local service = assert(arg[1], "Required service name argument")
