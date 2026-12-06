@@ -93,6 +93,62 @@ inappropriate limits from ``flux-broker``.
 
     flux-shell[0]:  WARN: rlimit: nproc exceeds current max, raising value to hard limit
 
+Using pam_loginuid
+^^^^^^^^^^^^^^^^^^
+
+Sites that want audit records attributed to the job user may add
+:linux:man8:`pam_loginuid` to the ``flux`` PAM stack:
+
+.. code-block:: console
+
+  session required pam_loginuid.so
+
+The IMP inherits its login uid from the ``flux`` systemd user instance,
+which must therefore have an unset login uid (``4294967295``).  If the
+login uid is already set and the kernel audit setting
+``loginuid_immutable`` is enabled, ``pam_loginuid`` cannot change it, and
+jobs fail to start with an error similar to
+
+.. code-block:: console
+
+  flux-imp: Warning: pam_open_session: Cannot make/remove an entry for the specified session
+
+To prevent this:
+
+- Do not run ``pam_loginuid`` for the ``flux`` user in
+  ``/etc/pam.d/systemd-user``.  If that stack includes ``pam_loginuid``,
+  skip it for the ``flux`` user, e.g.
+
+  .. code-block:: console
+
+    session [success=1 default=ignore] pam_succeed_if.so quiet user = flux
+    session required pam_loginuid.so
+
+  Note that :linux:man8:`pam_succeed_if` conditions are three
+  space-separated words.  ``user=flux`` is an incomplete condition and
+  results in an error, not a match.
+
+- Avoid logging in as the ``flux`` user on compute nodes, e.g. with
+  ``ssh``, ``su -``, or ``sudo -i``.  If such a login starts the ``flux``
+  systemd user instance before ``flux.service`` does, the instance
+  inherits the login uid of that session until it is restarted.
+  Use ``sudo -u flux`` without ``-i`` or ``-l`` instead.
+
+The login uid of the ``flux`` systemd user instance may be checked with
+
+.. code-block:: console
+
+  $ cat /proc/$(pgrep -u flux -x systemd)/loginuid
+  4294967295
+
+To recover a node where it is set, drain the node, then restart the
+``flux`` systemd user instance and the Flux broker:
+
+.. code-block:: console
+
+  $ sudo systemctl stop user@$(id -u flux).service
+  $ sudo systemctl restart flux
+
 .. _config_cert:
 
 Configuring the Network Certificate
