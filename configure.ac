@@ -437,8 +437,7 @@ else
   AC_MSG_FAILURE([Could not find required Lua posix module])
 fi
 AC_MSG_CHECKING([for luaposix submodules])
-if $LUA -l posix.sys.resource -l posix.sys.stat \
-        -l posix.time -l posix.unistd -e ''; then
+if $LUA -l posix.sys.stat -l posix.time -l posix.unistd -e ''; then
   AC_MSG_RESULT([yes])
 else
   AC_MSG_RESULT([no])
