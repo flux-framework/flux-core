@@ -420,6 +420,8 @@ EXTRA_DIST= \
 	scripts/startctl.py \
 	scripts/groups.py \
 	scripts/squeue \
+	job-info/watchers.py \
+	job-info/watch_cancel.py \
 	jobspec \
 	resource \
 	marshall \

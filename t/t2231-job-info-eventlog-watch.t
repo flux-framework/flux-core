@@ -12,6 +12,8 @@ RPC=${FLUX_BUILD_DIR}/t/request/rpc
 RPC_STREAM=${FLUX_BUILD_DIR}/t/request/rpc_stream
 WATCHSENTINEL=${FLUX_BUILD_DIR}/t/job-info/eventlog_watch_initial_sentinel
 waitfile="${SHARNESS_TEST_SRCDIR}/scripts/waitfile.lua"
+WATCHERS="flux python ${SHARNESS_TEST_SRCDIR}/job-info/watchers.py"
+WATCH_CANCEL="flux python ${SHARNESS_TEST_SRCDIR}/job-info/watch_cancel.py"
 
 fj_wait_event() {
 	flux job wait-event --timeout=20 "$@"
@@ -592,6 +594,601 @@ test_expect_success NO_CHAIN_LINT 'disconnect cleans up guest watcher after coun
 	wait_watchers_eq "guest_watchers" 0 &&
 	wait_watchers_eq "watchers" 0 &&
 	flux cancel $jobid2
+'
+
+#
+# watcher & guest watcher disconnect & cancel handling
+#
+# ${WATCHERS} creates all watches from a single client (i.e. same
+# sender uuid).  See t/job-info/watchers.py for details.
+#
+# N.B. held jobs and test exec jobs (no job shell) are used so that no
+# other watchers are created or destroyed during the tests.  A guest
+# watch is also counted in "watchers", since it internally watches the
+# main or guest eventlog.
+#
+
+# Usage: wait_line FILE PATTERN [COUNT]
+wait_line() {
+	$waitfile --count=${3:-1} --timeout=30 --pattern="$2" $1 >/dev/null
+}
+get_stat() {
+	flux module stats --parse $1 job-info
+}
+submit_held() {
+	flux submit --urgency=hold true
+}
+submit_running() {
+	flux submit --wait-event=start \
+		--setattr=system.exec.test.run_duration=600s true
+}
+# Usage: main_event JOBID
+# Generate an "urgency" event in the main eventlog of a held job
+main_event() {
+	flux job urgency $1 hold
+}
+# Usage: guest_event JOBID NAME
+# Generate an event in the guest exec eventlog of a running job
+guest_event() {
+	flux kvs eventlog append --namespace=$(flux job namespace $1) \
+		exec.eventlog $2
+}
+
+test_expect_success NO_CHAIN_LINT 'eventlog-watch: disconnect cleans up watcher' '
+	jobid=$(submit_held) &&
+	w=$(get_stat watchers)
+	${WATCHERS} eventlog:$jobid > ewdisc1.out &
+	pid=$! &&
+	test_when_finished "kill -9 $pid 2>/dev/null || :" &&
+	wait_watchers_eq watchers $((w+1)) &&
+	wait_line ewdisc1.out "^0: priority" &&
+	kill -9 $pid &&
+	! wait $pid &&
+	wait_watchers_eq watchers $w &&
+	flux cancel $jobid
+'
+
+test_expect_success NO_CHAIN_LINT 'eventlog-watch: disconnect from non-watcher does not affect watchers' '
+	jobid=$(submit_held) &&
+	w=$(get_stat watchers)
+	${WATCHERS} eventlog:$jobid eventlog:$jobid > ewdisc2A.out &
+	pidA=$! &&
+	test_when_finished "kill -9 $pidA 2>/dev/null || :"
+	${WATCHERS} eventlog:$jobid > ewdisc2B.out &
+	pidB=$! &&
+	test_when_finished "kill -9 $pidB 2>/dev/null || :" &&
+	wait_watchers_eq watchers $((w+3)) &&
+	wait_line ewdisc2A.out "^[01]: priority" 2 &&
+	wait_line ewdisc2B.out "^0: priority" &&
+	flux job info $jobid eventlog >/dev/null &&
+	flux job eventlog $jobid >/dev/null &&
+	flux module stats job-info >/dev/null &&
+	test $(get_stat watchers) -eq $((w+3)) &&
+	main_event $jobid &&
+	wait_line ewdisc2A.out "^[01]: urgency" 2 &&
+	wait_line ewdisc2B.out "^0: urgency" &&
+	kill -9 $pidA &&
+	! wait $pidA &&
+	wait_watchers_eq watchers $((w+1)) &&
+	main_event $jobid &&
+	wait_line ewdisc2B.out "^0: urgency" 2 &&
+	kill -9 $pidB &&
+	! wait $pidB &&
+	wait_watchers_eq watchers $w &&
+	flux cancel $jobid
+'
+
+test_expect_success NO_CHAIN_LINT 'eventlog-watch: cancel from non-watcher does not affect watchers' '
+	jobid=$(submit_held) &&
+	w=$(get_stat watchers)
+	${WATCHERS} eventlog:$jobid > ewcancel1.out &
+	pid=$! &&
+	test_when_finished "kill -9 $pid 2>/dev/null || :" &&
+	wait_watchers_eq watchers $((w+1)) &&
+	wait_line ewcancel1.out "^0: priority" &&
+	${WATCH_CANCEL} job-info.eventlog-watch-cancel 1 2 3 4 5 &&
+	test $(get_stat watchers) -eq $((w+1)) &&
+	main_event $jobid &&
+	wait_line ewcancel1.out "^0: urgency" &&
+	kill -9 $pid &&
+	! wait $pid &&
+	wait_watchers_eq watchers $w &&
+	flux cancel $jobid
+'
+
+test_expect_success NO_CHAIN_LINT 'eventlog-watch: cancel with unknown matchtag does not affect watchers' '
+	jobid=$(submit_held) &&
+	w=$(get_stat watchers)
+	${WATCHERS} eventlog:$jobid > ewcancel2.out &
+	pid=$! &&
+	test_when_finished "kill -9 $pid 2>/dev/null || :" &&
+	wait_watchers_eq watchers $((w+1)) &&
+	wait_line ewcancel2.out "^0: priority" &&
+	kill -s USR2 $pid &&
+	main_event $jobid &&
+	wait_line ewcancel2.out "^0: urgency" &&
+	test $(get_stat watchers) -eq $((w+1)) &&
+	kill -9 $pid &&
+	! wait $pid &&
+	wait_watchers_eq watchers $w &&
+	flux cancel $jobid
+'
+
+test_expect_success NO_CHAIN_LINT 'eventlog-watch: update-watch-cancel does not cancel eventlog watch' '
+	jobid=$(submit_held) &&
+	w=$(get_stat watchers)
+	${WATCHERS} eventlog:$jobid > ewcancel3.out &
+	pid=$! &&
+	test_when_finished "kill -9 $pid 2>/dev/null || :" &&
+	wait_watchers_eq watchers $((w+1)) &&
+	wait_line ewcancel3.out "^0: priority" &&
+	echo "0 job-info.update-watch-cancel" > cancel &&
+	kill -s USR1 $pid &&
+	main_event $jobid &&
+	wait_line ewcancel3.out "^0: urgency" &&
+	test_must_fail grep "^0: done" ewcancel3.out &&
+	kill -9 $pid &&
+	! wait $pid &&
+	wait_watchers_eq watchers $w &&
+	flux cancel $jobid
+'
+
+test_expect_success NO_CHAIN_LINT 'eventlog-watch: cancel one of two watches from same client' '
+	jobid=$(submit_held) &&
+	w=$(get_stat watchers)
+	${WATCHERS} eventlog:$jobid eventlog:$jobid > ewcancel4.out &
+	pid=$! &&
+	test_when_finished "kill -9 $pid 2>/dev/null || :" &&
+	wait_watchers_eq watchers $((w+2)) &&
+	wait_line ewcancel4.out "^[01]: priority" 2 &&
+	echo 0 > cancel &&
+	kill -s USR1 $pid &&
+	wait_line ewcancel4.out "^0: done" &&
+	wait_watchers_eq watchers $((w+1)) &&
+	main_event $jobid &&
+	wait_line ewcancel4.out "^1: urgency" &&
+	test_must_fail grep "^0: urgency" ewcancel4.out &&
+	kill -9 $pid &&
+	! wait $pid &&
+	wait_watchers_eq watchers $w &&
+	flux cancel $jobid
+'
+
+test_expect_success NO_CHAIN_LINT 'eventlog-watch: cancel all watches from same client' '
+	jobid1=$(submit_held) &&
+	jobid2=$(submit_held) &&
+	w=$(get_stat watchers)
+	${WATCHERS} eventlog:$jobid1 eventlog:$jobid1 eventlog:$jobid2 \
+		> ewcancel5.out &
+	pid=$! &&
+	test_when_finished "kill -9 $pid 2>/dev/null || :" &&
+	wait_watchers_eq watchers $((w+3)) &&
+	wait_line ewcancel5.out "^[012]: priority" 3 &&
+	printf "0\n1\n2\n" > cancel &&
+	kill -s USR1 $pid &&
+	wait_line ewcancel5.out "^[012]: done" 3 &&
+	wait_watchers_eq watchers $w &&
+	kill -9 $pid &&
+	! wait $pid &&
+	flux cancel $jobid1 $jobid2
+'
+
+test_expect_success NO_CHAIN_LINT 'eventlog-watch: cancel immediately after watch' '
+	jobid=$(submit_held) &&
+	w=$(get_stat watchers) &&
+	echo 0 > cancel
+	${WATCHERS} eventlog:$jobid > ewcancel6.out &
+	pid=$! &&
+	test_when_finished "kill -9 $pid 2>/dev/null || :" &&
+	wait_line ewcancel6.out "^0: started" &&
+	kill -s USR1 $pid &&
+	wait_line ewcancel6.out "^0: done" &&
+	wait_watchers_eq watchers $w &&
+	kill -9 $pid &&
+	! wait $pid &&
+	flux cancel $jobid
+'
+
+test_expect_success NO_CHAIN_LINT 'eventlog-watch: disconnect cleans up remaining watcher' '
+	jobid1=$(submit_held) &&
+	jobid2=$(submit_held) &&
+	w=$(get_stat watchers)
+	${WATCHERS} eventlog:$jobid1 eventlog:$jobid2 > ewdisc3.out &
+	pid=$! &&
+	test_when_finished "kill -9 $pid 2>/dev/null || :" &&
+	wait_watchers_eq watchers $((w+2)) &&
+	wait_line ewdisc3.out "^[01]: priority" 2 &&
+	flux cancel $jobid1 &&
+	wait_line ewdisc3.out "^0: done" &&
+	wait_watchers_eq watchers $((w+1)) &&
+	flux job info $jobid2 eventlog >/dev/null &&
+	test $(get_stat watchers) -eq $((w+1)) &&
+	kill -9 $pid &&
+	! wait $pid &&
+	wait_watchers_eq watchers $w &&
+	flux cancel $jobid2
+'
+
+test_expect_success NO_CHAIN_LINT 'eventlog-watch: disconnect cleans up watcher after count reached zero' '
+	jobid1=$(submit_held) &&
+	jobid2=$(submit_held) &&
+	w=$(get_stat watchers)
+	${WATCHERS} --serial eventlog:$jobid1 eventlog:$jobid2 > ewdisc4.out &
+	pid=$! &&
+	test_when_finished "kill -9 $pid 2>/dev/null || :" &&
+	wait_line ewdisc4.out "^0: priority" &&
+	flux cancel $jobid1 &&
+	wait_line ewdisc4.out "^0: done" &&
+	wait_line ewdisc4.out "^1: priority" &&
+	wait_watchers_eq watchers $((w+1)) &&
+	kill -9 $pid &&
+	! wait $pid &&
+	wait_watchers_eq watchers $w &&
+	flux cancel $jobid2
+'
+
+test_expect_success NO_CHAIN_LINT 'eventlog-watch: disconnect cleans up watcher after failed watch' '
+	jobid=$(submit_held) &&
+	w=$(get_stat watchers)
+	${WATCHERS} eventlog:42 eventlog:$jobid > ewdisc5.out &
+	pid=$! &&
+	test_when_finished "kill -9 $pid 2>/dev/null || :" &&
+	wait_line ewdisc5.out "^0: error" &&
+	wait_line ewdisc5.out "^1: priority" &&
+	wait_watchers_eq watchers $((w+1)) &&
+	kill -9 $pid &&
+	! wait $pid &&
+	wait_watchers_eq watchers $w &&
+	flux cancel $jobid
+'
+
+test_expect_success NO_CHAIN_LINT 'eventlog-watch: disconnect immediately after watch' '
+	jobid=$(submit_held) &&
+	w=$(get_stat watchers)
+	${WATCHERS} eventlog:$jobid eventlog:$jobid > ewdisc6.out &
+	pid=$! &&
+	test_when_finished "kill -9 $pid 2>/dev/null || :" &&
+	wait_line ewdisc6.out "^1: started" &&
+	kill -9 $pid &&
+	! wait $pid &&
+	wait_watchers_eq watchers $w &&
+	flux cancel $jobid
+'
+
+# guest watchers are tested both while waiting for the guest namespace
+# to be created (held job) and while watching the guest namespace
+# (running job).
+
+test_expect_success NO_CHAIN_LINT 'guest-watch: disconnect cleans up guest watcher (running job)' '
+	jobid=$(submit_running) &&
+	w=$(get_stat watchers) &&
+	g=$(get_stat guest_watchers)
+	${WATCHERS} eventlog:$jobid:guest.exec.eventlog > gwdisc1.out &
+	pid=$! &&
+	test_when_finished "kill -9 $pid 2>/dev/null || :" &&
+	wait_line gwdisc1.out "^0: init" &&
+	wait_watchers_eq guest_watchers $((g+1)) &&
+	kill -9 $pid &&
+	! wait $pid &&
+	wait_watchers_eq guest_watchers $g &&
+	wait_watchers_eq watchers $w &&
+	flux cancel $jobid
+'
+
+test_expect_success NO_CHAIN_LINT 'guest-watch: disconnect cleans up guest watcher (held job)' '
+	jobid=$(submit_held) &&
+	w=$(get_stat watchers) &&
+	g=$(get_stat guest_watchers)
+	${WATCHERS} eventlog:$jobid:guest.exec.eventlog > gwdisc2.out &
+	pid=$! &&
+	test_when_finished "kill -9 $pid 2>/dev/null || :" &&
+	wait_watchers_eq guest_watchers $((g+1)) &&
+	wait_watchers_eq watchers $((w+1)) &&
+	kill -9 $pid &&
+	! wait $pid &&
+	wait_watchers_eq guest_watchers $g &&
+	wait_watchers_eq watchers $w &&
+	flux cancel $jobid
+'
+
+test_expect_success NO_CHAIN_LINT 'guest-watch: cancel guest watcher (running job)' '
+	jobid=$(submit_running) &&
+	w=$(get_stat watchers) &&
+	g=$(get_stat guest_watchers)
+	${WATCHERS} eventlog:$jobid:guest.exec.eventlog > gwcancel1.out &
+	pid=$! &&
+	test_when_finished "kill -9 $pid 2>/dev/null || :" &&
+	wait_line gwcancel1.out "^0: init" &&
+	echo 0 > cancel &&
+	kill -s USR1 $pid &&
+	wait_line gwcancel1.out "^0: done" &&
+	wait_watchers_eq guest_watchers $g &&
+	wait_watchers_eq watchers $w &&
+	kill -9 $pid &&
+	! wait $pid &&
+	flux cancel $jobid
+'
+
+test_expect_success NO_CHAIN_LINT 'guest-watch: cancel guest watcher (held job)' '
+	jobid=$(submit_held) &&
+	w=$(get_stat watchers) &&
+	g=$(get_stat guest_watchers)
+	${WATCHERS} eventlog:$jobid:guest.exec.eventlog > gwcancel2.out &
+	pid=$! &&
+	test_when_finished "kill -9 $pid 2>/dev/null || :" &&
+	wait_watchers_eq guest_watchers $((g+1)) &&
+	echo 0 > cancel &&
+	kill -s USR1 $pid &&
+	wait_line gwcancel2.out "^0: done" &&
+	wait_watchers_eq guest_watchers $g &&
+	wait_watchers_eq watchers $w &&
+	kill -9 $pid &&
+	! wait $pid &&
+	flux cancel $jobid
+'
+
+# The guest watch starts while the job is held, then follows the job
+# into the guest namespace once it runs.
+test_expect_success NO_CHAIN_LINT 'guest-watch: cancel guest watcher after job starts' '
+	jobid=$(flux submit --urgency=hold \
+		--setattr=system.exec.test.run_duration=600s true) &&
+	w=$(get_stat watchers) &&
+	g=$(get_stat guest_watchers)
+	${WATCHERS} eventlog:$jobid:guest.exec.eventlog > gwcancel3.out &
+	pid=$! &&
+	test_when_finished "kill -9 $pid 2>/dev/null || :" &&
+	wait_watchers_eq guest_watchers $((g+1)) &&
+	flux job urgency $jobid default &&
+	wait_line gwcancel3.out "^0: init" &&
+	guest_event $jobid testev1 &&
+	wait_line gwcancel3.out "^0: testev1" &&
+	echo 0 > cancel &&
+	kill -s USR1 $pid &&
+	wait_line gwcancel3.out "^0: done" &&
+	wait_watchers_eq guest_watchers $g &&
+	wait_watchers_eq watchers $w &&
+	kill -9 $pid &&
+	! wait $pid &&
+	flux cancel $jobid
+'
+
+test_expect_success NO_CHAIN_LINT 'guest-watch: cancel immediately after watch' '
+	jobid=$(submit_running) &&
+	w=$(get_stat watchers) &&
+	g=$(get_stat guest_watchers) &&
+	echo 0 > cancel
+	${WATCHERS} eventlog:$jobid:guest.exec.eventlog > gwcancel4.out &
+	pid=$! &&
+	test_when_finished "kill -9 $pid 2>/dev/null || :" &&
+	wait_line gwcancel4.out "^0: started" &&
+	kill -s USR1 $pid &&
+	wait_line gwcancel4.out "^0: done" &&
+	wait_watchers_eq guest_watchers $g &&
+	wait_watchers_eq watchers $w &&
+	kill -9 $pid &&
+	! wait $pid &&
+	flux cancel $jobid
+'
+
+test_expect_success NO_CHAIN_LINT 'guest-watch: disconnect immediately after watch' '
+	jobid=$(submit_running) &&
+	w=$(get_stat watchers) &&
+	g=$(get_stat guest_watchers)
+	${WATCHERS} eventlog:$jobid:guest.exec.eventlog \
+		eventlog:$jobid:guest.exec.eventlog > gwdisc3.out &
+	pid=$! &&
+	test_when_finished "kill -9 $pid 2>/dev/null || :" &&
+	wait_line gwdisc3.out "^1: started" &&
+	kill -9 $pid &&
+	! wait $pid &&
+	wait_watchers_eq guest_watchers $g &&
+	wait_watchers_eq watchers $w &&
+	flux cancel $jobid
+'
+
+test_expect_success NO_CHAIN_LINT 'guest-watch: disconnect from non-watcher does not affect guest watchers' '
+	jobid=$(submit_running) &&
+	w=$(get_stat watchers) &&
+	g=$(get_stat guest_watchers)
+	${WATCHERS} eventlog:$jobid:guest.exec.eventlog > gwdisc4A.out &
+	pidA=$! &&
+	test_when_finished "kill -9 $pidA 2>/dev/null || :"
+	${WATCHERS} eventlog:$jobid:guest.exec.eventlog > gwdisc4B.out &
+	pidB=$! &&
+	test_when_finished "kill -9 $pidB 2>/dev/null || :" &&
+	wait_line gwdisc4A.out "^0: init" &&
+	wait_line gwdisc4B.out "^0: init" &&
+	wait_watchers_eq guest_watchers $((g+2)) &&
+	flux job eventlog -p guest.exec.eventlog $jobid >/dev/null &&
+	flux job info $jobid eventlog >/dev/null &&
+	flux module stats job-info >/dev/null &&
+	test $(get_stat guest_watchers) -eq $((g+2)) &&
+	guest_event $jobid testev1 &&
+	wait_line gwdisc4A.out "^0: testev1" &&
+	wait_line gwdisc4B.out "^0: testev1" &&
+	kill -9 $pidA &&
+	! wait $pidA &&
+	wait_watchers_eq guest_watchers $((g+1)) &&
+	guest_event $jobid testev2 &&
+	wait_line gwdisc4B.out "^0: testev2" &&
+	kill -9 $pidB &&
+	! wait $pidB &&
+	wait_watchers_eq guest_watchers $g &&
+	wait_watchers_eq watchers $w &&
+	flux cancel $jobid
+'
+
+test_expect_success NO_CHAIN_LINT 'guest-watch: cancel from non-watcher does not affect guest watchers' '
+	jobid=$(submit_running) &&
+	g=$(get_stat guest_watchers)
+	${WATCHERS} eventlog:$jobid:guest.exec.eventlog > gwcancel5.out &
+	pid=$! &&
+	test_when_finished "kill -9 $pid 2>/dev/null || :" &&
+	wait_line gwcancel5.out "^0: init" &&
+	${WATCH_CANCEL} job-info.eventlog-watch-cancel 1 2 3 4 5 &&
+	kill -s USR2 $pid &&
+	echo "0 job-info.update-watch-cancel" > cancel &&
+	kill -s USR1 $pid &&
+	guest_event $jobid testev1 &&
+	wait_line gwcancel5.out "^0: testev1" &&
+	test_must_fail grep "^0: done" gwcancel5.out &&
+	test $(get_stat guest_watchers) -eq $((g+1)) &&
+	kill -9 $pid &&
+	! wait $pid &&
+	wait_watchers_eq guest_watchers $g &&
+	flux cancel $jobid
+'
+
+# One client has two guest watches on the same job.  Canceling one must
+# leave the other running, and the remaining watch must still be
+# cleaned up on disconnect, i.e. the per-sender count was decremented
+# exactly once.
+test_expect_success NO_CHAIN_LINT 'guest-watch: cancel one of two guest watches from same client' '
+	jobid=$(submit_running) &&
+	w=$(get_stat watchers) &&
+	g=$(get_stat guest_watchers)
+	${WATCHERS} eventlog:$jobid:guest.exec.eventlog \
+		eventlog:$jobid:guest.exec.eventlog > gwcancel8.out &
+	pid=$! &&
+	test_when_finished "kill -9 $pid 2>/dev/null || :" &&
+	wait_line gwcancel8.out "^[01]: init" 2 &&
+	wait_watchers_eq guest_watchers $((g+2)) &&
+	echo 0 > cancel &&
+	kill -s USR1 $pid &&
+	wait_line gwcancel8.out "^0: done" &&
+	wait_watchers_eq guest_watchers $((g+1)) &&
+	guest_event $jobid testev1 &&
+	wait_line gwcancel8.out "^1: testev1" &&
+	test_must_fail grep "^0: testev1" gwcancel8.out &&
+	kill -9 $pid &&
+	! wait $pid &&
+	wait_watchers_eq guest_watchers $g &&
+	wait_watchers_eq watchers $w &&
+	flux cancel $jobid
+'
+
+# One client has two guest watches on different jobs.  After one is
+# canceled, the remaining one must still be cleaned up on disconnect.
+test_expect_success NO_CHAIN_LINT 'guest-watch: disconnect cleans up remaining guest watcher after cancel' '
+	jobid1=$(submit_running) &&
+	jobid2=$(submit_running) &&
+	w=$(get_stat watchers) &&
+	g=$(get_stat guest_watchers)
+	${WATCHERS} eventlog:$jobid1:guest.exec.eventlog \
+		eventlog:$jobid2:guest.exec.eventlog > gwdisc5.out &
+	pid=$! &&
+	test_when_finished "kill -9 $pid 2>/dev/null || :" &&
+	wait_line gwdisc5.out "^[01]: init" 2 &&
+	echo 0 > cancel &&
+	kill -s USR1 $pid &&
+	wait_line gwdisc5.out "^0: done" &&
+	wait_watchers_eq guest_watchers $((g+1)) &&
+	flux job info $jobid2 eventlog >/dev/null &&
+	test $(get_stat guest_watchers) -eq $((g+1)) &&
+	kill -9 $pid &&
+	! wait $pid &&
+	wait_watchers_eq guest_watchers $g &&
+	wait_watchers_eq watchers $w &&
+	flux cancel $jobid1 $jobid2
+'
+
+# A cancel is checked against both watchers and guest watchers.  With
+# both watch types from one client, canceling one must not affect the
+# other.
+test_expect_success NO_CHAIN_LINT 'guest-watch: cancel watcher and guest watcher from same client' '
+	heldid=$(submit_held) &&
+	runid=$(submit_running) &&
+	w=$(get_stat watchers) &&
+	g=$(get_stat guest_watchers)
+	${WATCHERS} eventlog:$heldid eventlog:$runid:guest.exec.eventlog \
+		> gwcancel6.out &
+	pid=$! &&
+	test_when_finished "kill -9 $pid 2>/dev/null || :" &&
+	wait_line gwcancel6.out "^0: priority" &&
+	wait_line gwcancel6.out "^1: init" &&
+	wait_watchers_eq guest_watchers $((g+1)) &&
+	wait_watchers_eq watchers $((w+2)) &&
+	echo 0 > cancel &&
+	kill -s USR1 $pid &&
+	wait_line gwcancel6.out "^0: done" &&
+	wait_watchers_eq watchers $((w+1)) &&
+	test $(get_stat guest_watchers) -eq $((g+1)) &&
+	guest_event $runid testev1 &&
+	wait_line gwcancel6.out "^1: testev1" &&
+	echo 1 > cancel &&
+	kill -s USR1 $pid &&
+	wait_line gwcancel6.out "^1: done" &&
+	wait_watchers_eq guest_watchers $g &&
+	wait_watchers_eq watchers $w &&
+	kill -9 $pid &&
+	! wait $pid &&
+	flux cancel $heldid $runid
+'
+
+test_expect_success NO_CHAIN_LINT 'guest-watch: cancel guest watcher, watcher from same client remains' '
+	heldid=$(submit_held) &&
+	runid=$(submit_running) &&
+	w=$(get_stat watchers) &&
+	g=$(get_stat guest_watchers)
+	${WATCHERS} eventlog:$heldid eventlog:$runid:guest.exec.eventlog \
+		> gwcancel7.out &
+	pid=$! &&
+	test_when_finished "kill -9 $pid 2>/dev/null || :" &&
+	wait_line gwcancel7.out "^0: priority" &&
+	wait_line gwcancel7.out "^1: init" &&
+	echo 1 > cancel &&
+	kill -s USR1 $pid &&
+	wait_line gwcancel7.out "^1: done" &&
+	wait_watchers_eq guest_watchers $g &&
+	wait_watchers_eq watchers $((w+1)) &&
+	main_event $heldid &&
+	wait_line gwcancel7.out "^0: urgency" &&
+	kill -9 $pid &&
+	! wait $pid &&
+	wait_watchers_eq watchers $w &&
+	flux cancel $heldid $runid
+'
+
+# One client has watchers of all types.  On disconnect all must be
+# cleaned up, while another client watches of all types are
+# unaffected.
+test_expect_success NO_CHAIN_LINT 'job-info: disconnect cleans up all watcher types' '
+	heldid=$(submit_held) &&
+	runid=$(submit_running) &&
+	w=$(get_stat watchers) &&
+	g=$(get_stat guest_watchers) &&
+	u=$(get_stat update_watchers)
+	${WATCHERS} eventlog:$heldid eventlog:$runid:guest.exec.eventlog \
+		update:$heldid:jobspec > alldisc1A.out &
+	pidA=$! &&
+	test_when_finished "kill -9 $pidA 2>/dev/null || :"
+	${WATCHERS} eventlog:$heldid eventlog:$runid:guest.exec.eventlog \
+		update:$heldid:jobspec > alldisc1B.out &
+	pidB=$! &&
+	test_when_finished "kill -9 $pidB 2>/dev/null || :" &&
+	for f in alldisc1A.out alldisc1B.out; do
+		wait_line $f "^0: priority" &&
+		wait_line $f "^1: init" &&
+		wait_line $f "^2: .*duration" || return 1
+	done &&
+	wait_watchers_eq guest_watchers $((g+2)) &&
+	wait_watchers_eq update_watchers $((u+2)) &&
+	kill -9 $pidA &&
+	! wait $pidA &&
+	wait_watchers_eq guest_watchers $((g+1)) &&
+	wait_watchers_eq update_watchers $((u+1)) &&
+	main_event $heldid &&
+	guest_event $runid testev1 &&
+	flux update $heldid duration=100s &&
+	wait_line alldisc1B.out "^0: urgency" &&
+	wait_line alldisc1B.out "^1: testev1" &&
+	wait_line alldisc1B.out "^2: .*100.0" &&
+	kill -9 $pidB &&
+	! wait $pidB &&
+	wait_watchers_eq guest_watchers $g &&
+	wait_watchers_eq update_watchers $u &&
+	wait_watchers_eq watchers $w &&
+	flux cancel $heldid $runid
 '
 
 #
