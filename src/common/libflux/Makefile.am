@@ -49,8 +49,7 @@ fluxcoreinclude_HEADERS = \
 	service.h \
 	plugin.h \
 	sync.h \
-	disconnect.h \
-	stats.h
+	disconnect.h
 
 nodist_fluxcoreinclude_HEADERS = \
 	version.h
@@ -102,10 +101,7 @@ libflux_la_SOURCES = \
 	plugin.c \
 	plugin_private.h \
 	sync.c \
-	disconnect.c \
-	stats.c \
-	fripp.h \
-	fripp.c
+	disconnect.c
 
 libflux_la_LDFLAGS = \
 	$(AM_LDFLAGS)
