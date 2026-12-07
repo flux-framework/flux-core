@@ -487,7 +487,10 @@ AS_IF([test "x$with_flux_security" = "xyes"], [
       [flux_sec_incdir=`$PKG_CONFIG --variable=includedir flux-security`])
     AS_IF([test "x$flux_sec_incdir" = x],
           [AC_MSG_ERROR([couldn't find flux-security include directory])])
+    saved_CPPFLAGS="$CPPFLAGS"
+    CPPFLAGS="$CPPFLAGS $FLUX_SECURITY_CFLAGS"
     AC_CHECK_HEADERS([flux/security/version.h])
+    CPPFLAGS="$saved_CPPFLAGS"
     AC_DEFINE([HAVE_FLUX_SECURITY], [1], [Define flux-security is available])
     AC_SUBST(FLUX_SECURITY_INCDIR, $flux_sec_incdir)
 ])
