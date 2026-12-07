@@ -1,4 +1,4 @@
-.. _admin-guide:
+.. _admin-slurm:
 
 ********************
 Migrating from Slurm
@@ -10,7 +10,7 @@ Not today.  Enjoy your Slurm (it's highly addictive!).
 As a reminder, Flux can coexist with Slurm as an enhanced step
 manager and portability layer.  See :ref:`start_slurm`.
 
-Check back with us at the end of 2026.
+Check back with us at the end of 2027.
 
 Flux Maturity
 =============
@@ -24,17 +24,17 @@ as a system workload manager until 2024 with the early deliveries of
 `El Capitan <https://hpc.llnl.gov/hardware/compute-platforms/el-capitan>`_.
 
 Flux is now in daily production use as the sole system workload manager on
-El Capitan (currently, in late 2025, in slot 1 of the `TOP500 <https://www.top500.org/>`_)
-and its unclassified sister systems at LLNL.  These machines are capability
-workhorses, continuously in demand for LLNL's most cutting edge,
-mission-critical activities.  The process of standing them up brought the
-Flux team together to address problems of scale and stability with
-unprecedented urgency.  As a result, system deployments of Flux on
-virtually any size system are viable at this point.
+El Capitan (slot 1 of the `TOP500 <https://www.top500.org/>`_ from November
+2024 through November 2025) and its unclassified sister systems at LLNL.
+These machines are capability workhorses, continuously in demand for
+LLNL's most cutting edge, mission-critical activities.  The process of
+standing them up brought the Flux team together to address problems of
+scale and stability with unprecedented urgency.  As a result, system
+deployments of Flux on virtually any size system are viable at this point.
 
 This experience brought missing features into focus that have now been
 prioritized for near term development.  We expect substantial progress to
-be made on all of these items in 2026:
+be made on all of these items over 2026-27:
 
 Rolling software upgrade
   Flux nodes won't interact with other Flux nodes unless they are running
@@ -42,8 +42,9 @@ Rolling software upgrade
   relaxed rules will be enacted to support rolling upgrades.
 
 Flux restart with running jobs
-  Restarting Flux kills running jobs.  The design to allow running
-  jobs to continue is not yet fully implemented.
+  Restarting Flux kills running jobs.  Some groundwork for allowing
+  running jobs to continue across a restart has landed, but the feature
+  is not yet usable.
 
 Reservations
   Flux does not yet have a way to request immovable future allocations.
@@ -74,10 +75,10 @@ Multi-system fair share accounting
 Package availability
   Flux system administrators are encouraged to install Flux as system packages,
   but pre-built packages are not widely available.  Source RPM packages for
-  RHEL 8 and 9 are manually attached to GitHub releases.  Very soon this will
-  be automated for all sub-projects that the team currently packages for RHEL.
-  Also, discussions are underway with Red Hat regarding inclusion in Fedora
-  and EPEL.
+  RHEL 8 and 9 have been attached to some GitHub releases, but this is not
+  yet automated.  The `flux-rpm <https://github.com/kush-gupt/flux-rpm>`_
+  project, a collaboration with Red Hat, provides COPR repositories for
+  Fedora and EPEL and is working toward inclusion in those distributions.
 
 Commercial support and training
   This is an important and current area of discussion.
@@ -95,10 +96,10 @@ Flux has a solid security design
 
 Flux doesn't need a step manager
   In Slurm, a *job* is a resource allocation scheduled by the Slurm scheduler.
-  Within the allocation, a *job step* is a unit of work scheduled by the the
+  Within the allocation, a *job step* is a unit of work scheduled by the
   Slurm step manager. Since a new Flux instance can be launched as a
   :term:`job` in another Flux instance (subdividing its resources), there is
-  no need have a step abstraction or a step manager.  All units of work are
+  no need to have a step abstraction or a step manager.  All units of work are
   jobs scheduled and launched by the same robust system.  Limitations of
   Slurm's step manager have been a source of long standing problems.
 
@@ -167,9 +168,9 @@ LLNL's `Batch System Cross-Reference Guides
 Slurm Wrappers
 ==============
 
-Asking very important people who do very important things to change their
-workflows can cause friction.  Wrappers scripts that implement Slurm
-functionality in terms of Flux are available if you need them.
+Asking users to switch to a new system can cause friction.  Wrapper
+scripts that implement Slurm functionality in terms of Flux are available
+if you need them.
 
 Installing Slurm wrappers on a Flux system cuts two ways.  On one hand,
 it can ease users through the transition to Flux and reduce the support
