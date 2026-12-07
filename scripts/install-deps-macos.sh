@@ -45,8 +45,8 @@ source macos-venv/bin/activate
 pip3 install setuptools
 pip3 install -r scripts/requirements-dev.txt
 
-# Pin luaposix: release 38 requires the luarocks-build-luke backend and
-# drops the legacy top-level posix.exec/stat/setrlimit API that flux uses.
+# Pin luaposix: release 38 requires the luarocks-build-luke backend, which
+# does not install cleanly with Homebrew's luarocks driving a lua@5.4 tree.
 luarocks --lua-version 5.4 install luaposix 37.0-1 --tree /opt/homebrew
 
 echo "Now run scripts/configure-macos.sh"

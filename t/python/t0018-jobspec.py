@@ -307,10 +307,10 @@ class TestApplyOptions(unittest.TestCase):
 
     def test_13_setopt(self):
         js = self._js()
-        js.apply_options(SimpleNamespace(setopt=["verbose=1", "mpi=spectrum"]))
+        js.apply_options(SimpleNamespace(setopt=["verbose=1", "mpi=none"]))
         opts = js.jobspec["attributes"]["system"]["shell"]["options"]
         self.assertEqual(opts["verbose"], 1)
-        self.assertEqual(opts["mpi"], "spectrum")
+        self.assertEqual(opts["mpi"], "none")
 
     def test_14_setopt_no_value_defaults_to_1(self):
         js = self._js()
