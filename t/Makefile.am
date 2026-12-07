@@ -143,7 +143,6 @@ TESTSCRIPTS = \
 	t1105-proxy.t \
 	t1106-ssh-connector.t \
 	t1107-heartbeat.t \
-	t1200-stats-basic.t \
 	t2004-hydra.t \
 	t2008-althash.t \
 	t2010-kvs-snapshot-restore.t \
@@ -497,7 +496,6 @@ dist_check_SCRIPTS = \
 	scripts/sleep-until-orphaned.sh \
 	scripts/runpty.py \
 	scripts/dmesg-grep.py \
-	scripts/stats-listen.py \
 	scripts/sqlite-query.py \
 	scripts/sqlite-write.py \
 	scripts/pipe.py \
@@ -642,9 +640,7 @@ check_LTLIBRARIES = \
 	job-manager/plugins/offline.la \
 	job-manager/plugins/call.la \
 	job-manager/plugins/callee.la \
-	job-manager/plugins/load-order.la \
-	stats/stats-basic.la \
-	stats/stats-immediate.la
+	job-manager/plugins/load-order.la
 
 dist_check_DATA = \
 	hwloc-data/sierra.xml \
@@ -1361,19 +1357,3 @@ module_testloader_SOURCES = module/testloader.c
 module_testloader_CPPFLAGS = $(test_cppflags)
 module_testloader_LDADD = $(test_ldadd)
 module_testloader_LDFLAGS = $(test_ldflags)
-
-stats_stats_basic_la_SOURCES = stats/stats-basic.c
-stats_stats_basic_la_CPPFLAGS = $(test_cppflags)
-stats_stats_basic_la_LDFLAGS = \
-	$(fluxplugin_ldflags) -module -rpath /nowhere
-stats_stats_basic_la_LIBADD = \
-	$(top_builddir)/src/common/libflux-internal.la \
-	$(top_builddir)/src/common/libflux-core.la
-
-stats_stats_immediate_la_SOURCES = stats/stats-immediate.c
-stats_stats_immediate_la_CPPFLAGS = $(test_cppflags)
-stats_stats_immediate_la_LDFLAGS = \
-	$(fluxplugin_ldflags) -module -rpath /nowhere
-stats_stats_immediate_la_LIBADD = \
-	$(top_builddir)/src/common/libflux-internal.la \
-	$(top_builddir)/src/common/libflux-core.la
