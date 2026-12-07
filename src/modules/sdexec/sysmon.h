@@ -16,10 +16,6 @@
 
 struct sysmon;
 
-/* Called when sysmon_is_clean() may have changed value.
- */
-typedef void (*sysmon_f) (struct sysmon *sm, void *arg);
-
 /* Track running flux units (housekeeping, prolog, epilog) on the systemd
  * instance reached through 'service' (normally "sdbus-sys"), restricted
  * to units matching 'glob'.  Monitoring starts immediately.
@@ -28,8 +24,6 @@ struct sysmon *sysmon_create (flux_t *h,
                               uint32_t rank,
                               const char *service,
                               const char *glob,
-                              sysmon_f cb,
-                              void *arg,
                               flux_error_t *error);
 void sysmon_destroy (struct sysmon *sm);
 

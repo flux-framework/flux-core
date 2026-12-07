@@ -50,8 +50,6 @@ struct sysmon {
     bool listed;        // initial list has been processed
     bool failed;        // fatal monitoring error
     zhashx_t *units;    // unit name => (struct unit *), running units only
-    sysmon_f cb;
-    void *arg;
 };
 
 static const char *unit_allow[] = {
@@ -89,12 +87,6 @@ static bool unit_is_running (struct unit *unit)
 bool sysmon_is_clean (struct sysmon *sm)
 {
     return sm && sm->listed && !sm->failed && zhashx_size (sm->units) == 0;
-}
-
-static void notify (struct sysmon *sm)
-{
-    if (sm->cb)
-        sm->cb (sm, sm->arg);
 }
 
 json_t *sysmon_stats (struct sysmon *sm)
@@ -144,7 +136,6 @@ static void sysmon_fail (struct sysmon *sm)
     flux_future_destroy (sm->fp);
     flux_future_destroy (sm->fl);
     sm->fp = sm->fl = NULL;
-    notify (sm);
 }
 
 /* sdbus answers EAGAIN when its D-Bus connection drops, and holds requests
@@ -220,7 +211,6 @@ static void property_continuation (flux_future_t *f, void *arg)
         else
             zhashx_delete (sm->units, name);
     }
-    notify (sm);
 done:
     free (name);
     flux_future_reset (f);
@@ -267,7 +257,6 @@ static void list_continuation (flux_future_t *f, void *arg)
         }
     }
     sm->listed = true;
-    notify (sm);
 }
 
 /* Subscribe before listing so no property update that immediately follows
@@ -324,8 +313,6 @@ struct sysmon *sysmon_create (flux_t *h,
                               uint32_t rank,
                               const char *service,
                               const char *glob,
-                              sysmon_f cb,
-                              void *arg,
                               flux_error_t *error)
 {
     struct sysmon *sm;
@@ -340,8 +327,6 @@ struct sysmon *sysmon_create (flux_t *h,
     zhashx_set_destructor (sm->units, unit_destructor);
     sm->h = h;
     sm->rank = rank;
-    sm->cb = cb;
-    sm->arg = arg;
     if (sysmon_start (sm, error) < 0)
         goto error;
     return sm;
