@@ -32,6 +32,10 @@ fi
 
 test_under_flux 2 minimal -Slog-stderr-level=1
 
+# Keep sdexec off the systemd system instance, and keep it from seeing
+# units of other tests.
+sysmon_opts="sys_service=sdbus sys_glob=flux-t2419-nomatch-*"
+
 sdexec="flux exec --service sdexec"
 wait="flux sproc wait --service sdexec"
 kill="flux sproc kill --service sdexec"
@@ -102,7 +106,7 @@ test_expect_success 'seed a stray orphan unit before loading sdexec' '
 '
 test_expect_success 'load sdbus,sdexec modules' '
 	flux module load sdbus &&
-	flux module load sdexec
+	flux module load sdexec $sysmon_opts
 '
 # A recordless orphan is adopted as bg,waitable with its label derived
 # from the unit name; with no record there is no cmdline so the unit name
@@ -128,7 +132,7 @@ test_expect_success 'a unit started through sdexec has a record' '
 # re-adopts it under its label with its command line from the record.
 test_expect_success 'reload sdexec to force a recovery sweep' '
 	flux module remove sdexec &&
-	flux module load sdexec
+	flux module load sdexec $sysmon_opts
 '
 test_expect_success 'reloaded sdexec recovers the unit from its record' '
 	wait_for_ps_state "$recov" R &&
@@ -157,7 +161,7 @@ test_expect_success 'unit that exits while sdexec is unloaded is waitable' '
 	flux module remove sdexec &&
 	test_wait_until "test \"\$(unit_prop t2419-exited:0-${iname}.service \
 	    SubState)\" = exited" &&
-	flux module load sdexec &&
+	flux module load sdexec $sysmon_opts &&
 	wait_for_ps_state t2419-exited Z &&
 	$wait -r 0 t2419-exited &&
 	test_wait_until "test \"\$(unit_prop t2419-exited:0-${iname}.service \
@@ -171,7 +175,7 @@ test_expect_success 'unit that fails while sdexec is unloaded is waitable' '
 	flux module remove sdexec &&
 	test_wait_until "test \"\$(unit_prop t2419-failed:0-${iname}.service \
 	    ActiveState)\" = failed" &&
-	flux module load sdexec &&
+	flux module load sdexec $sysmon_opts &&
 	wait_for_ps_state t2419-failed Z &&
 	test_expect_code 7 $wait -r 0 t2419-failed &&
 	test_wait_until "test \"\$(unit_prop t2419-failed:0-${iname}.service \
@@ -199,7 +203,7 @@ test_expect_success 'notify unit exiting 0 after STOPPING=1 is collected' '
 	    and .[1].timestamp >= .[0].timestamp" $(record t2419-notify0) &&
 	tail -n1 $(record t2419-notify0) \
 	    | jq -e ".context == {\"result\":\"success\",\"code\":\"exited\",\"status\":\"0\"}" &&
-	flux module load sdexec &&
+	flux module load sdexec $sysmon_opts &&
 	wait_for_ps_state t2419-notify0 Z &&
 	$wait -r 0 t2419-notify0 &&
 	test ! -f $(record t2419-notify0)
@@ -213,7 +217,7 @@ test_expect_success 'notify unit exiting 3 after STOPPING=1 is collected' '
 	wait_for_ps_state t2419-notify3 R &&
 	flux module remove sdexec &&
 	test_wait_until "has_exit t2419-notify3" &&
-	flux module load sdexec &&
+	flux module load sdexec $sysmon_opts &&
 	wait_for_ps_state t2419-notify3 Z &&
 	test_expect_code 3 $wait -r 0 t2419-notify3 &&
 	test ! -f $(record t2419-notify3)
@@ -239,7 +243,7 @@ test_expect_success 'unlabeled unit that exits while unloaded is waitable' '
 	test_wait_until "test \"\$(unit_prop $label:0-${iname}.service \
 	    LoadState)\" = not-found" &&
 	flux dmesg -C &&
-	flux module load sdexec &&
+	flux module load sdexec $sysmon_opts &&
 	$ps -r 0 -no "{state} {label}" >nolabel-ps2.out &&
 	test_debug "cat nolabel-ps2.out" &&
 	grep "^Z $label$" nolabel-ps2.out &&
@@ -257,9 +261,9 @@ test_expect_success 'unlabeled unit that exits while unloaded is waitable' '
 test_expect_success 'finished unit is retained across reloads until waited' '
 	$sdexec -r 0 --bg --waitable --label=t2419-hold /bin/sh -c "exit 5" &&
 	wait_for_ps_state t2419-hold Z &&
-	flux module reload sdexec &&
+	flux module reload sdexec $sysmon_opts &&
 	wait_for_ps_state t2419-hold Z &&
-	flux module reload sdexec &&
+	flux module reload sdexec $sysmon_opts &&
 	wait_for_ps_state t2419-hold Z &&
 	$ps -r 0 -no "{label} {flags} {attached}" >hold-fields.out &&
 	grep "^t2419-hold bg,waitable False" hold-fields.out &&
@@ -276,7 +280,7 @@ test_expect_success 'lost unit (record, no exit, no unit) fails wait' '
 	flux module remove sdexec &&
 	sed -i "/\"name\":\"exit\"/d" $(record t2419-lost) &&
 	! has_exit t2419-lost &&
-	flux module load sdexec &&
+	flux module load sdexec $sysmon_opts &&
 	wait_for_ps_state t2419-lost Z &&
 	test_must_fail $wait -r 0 t2419-lost 2>lost.err &&
 	grep -i "no such process\|vanished" lost.err &&
@@ -292,7 +296,7 @@ test_expect_success 'unit with a truncated exit event fails wait' '
 	sed -i "s/\"name\":\"exit\".*/\"name\":\"ex/" \
 	    $(record t2419-trunc) &&
 	printf %s "$(cat $(record t2419-trunc))" >$(record t2419-trunc) &&
-	flux module load sdexec &&
+	flux module load sdexec $sysmon_opts &&
 	wait_for_ps_state t2419-trunc Z &&
 	test_must_fail $wait -r 0 t2419-trunc 2>trunc.err &&
 	test_debug "cat trunc.err" &&
@@ -310,7 +314,7 @@ test_expect_success 'non-waitable exited record is reaped by the sweep' '
 	{"timestamp":1.0,"name":"start","context":{"label":"t2419-nw","bg":true,"waitable":false}}
 	{"timestamp":2.0,"name":"exit","context":{"result":"exit-code","code":"exited","status":"1"}}
 	EOT
-	flux module load sdexec &&
+	flux module load sdexec $sysmon_opts &&
 	$ps -r 0 -no "{label}" >nw.labels &&
 	test_must_fail grep -x t2419-nw nw.labels &&
 	test ! -f $(record t2419-nw)
@@ -322,7 +326,7 @@ test_expect_success 'sweep removes leftover temporary record files' '
 	flux module remove sdexec &&
 	touch $(record t2419-tmp).tmp &&
 	touch $recdir/t2419-tmp:0-other.service.tmp &&
-	flux module load sdexec &&
+	flux module load sdexec $sysmon_opts &&
 	$ps -r 0 >/dev/null &&
 	test ! -f $(record t2419-tmp).tmp &&
 	test -f $recdir/t2419-tmp:0-other.service.tmp &&
@@ -346,7 +350,7 @@ test_expect_success 'recovered unit keeps its stop timer settings' '
 	flux module remove sdexec &&
 	test_wait_until "test \"\$(unit_prop t2419-timer:0-${iname}.service \
 	    ActiveState)\" = deactivating" &&
-	flux module load sdexec &&
+	flux module load sdexec $sysmon_opts &&
 	test_expect_code 143 $wait -r 0 t2419-timer
 '
 # Requests are held until the startup sweep completes, so a wait issued
@@ -354,7 +358,7 @@ test_expect_success 'recovered unit keeps its stop timer settings' '
 test_expect_success 'wait issued immediately after load finds leftover' '
 	$sdexec -r 0 --bg --waitable --label=t2419-sync /bin/true &&
 	wait_for_ps_state t2419-sync Z &&
-	flux module reload sdexec &&
+	flux module reload sdexec $sysmon_opts &&
 	$wait -r 0 t2419-sync
 '
 # The sweep waits as long as sdbus takes to answer, holding requests in the
@@ -368,7 +372,7 @@ test_expect_success 'requests are held while the sweep waits for sdbus' '
 	flux module remove sdexec &&
 	flux dmesg -C &&
 	flux python -c "import flux; flux.Flux().rpc(\"sdbus.reconnect\").get()" &&
-	flux module load sdexec &&
+	flux module load sdexec $sysmon_opts &&
 	$ps -r 0 -no "{state} {label}" >held-ps.out &&
 	$wait -r 0 t2419-held &&
 	test_debug "cat held-ps.out" &&
@@ -385,14 +389,14 @@ test_expect_success 'requests are held while the sweep waits for sdbus' '
 # recovered only its own: a rank-blind sweep would cross-adopt.
 test_expect_success 'load sdbus,sdexec on rank 1' '
 	flux exec -r 1 flux module load sdbus &&
-	flux exec -r 1 flux module load sdexec
+	flux exec -r 1 flux module load sdexec $sysmon_opts
 '
 test_expect_success 'start one unit per rank and reload both sdexecs' '
 	$sdexec -r 0 --bg --waitable --label=t2419-r0 $sleep 300 &&
 	$sdexec -r 1 --bg --waitable --label=t2419-r1 $sleep 300 &&
 	wait_for_ps_state t2419-r0 R &&
-	flux module reload sdexec &&
-	flux exec -r 1 flux module reload sdexec
+	flux module reload sdexec $sysmon_opts &&
+	flux exec -r 1 flux module reload sdexec $sysmon_opts
 '
 test_expect_success 'each rank recovered its own unit and no others' '
 	wait_for_ps_state t2419-r0 R &&

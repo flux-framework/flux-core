@@ -24,6 +24,10 @@ fi
 
 test_under_flux 2 minimal -Slog-stderr-level=1
 
+# Keep sdexec off the systemd system instance, and keep it from seeing
+# units of other tests.
+sysmon_opts="sys_service=sdbus sys_glob=flux-t2421-nomatch-*"
+
 sdexec="flux exec --service sdexec"
 wait="flux sproc wait --service sdexec"
 kill="flux sproc kill --service sdexec"
@@ -58,7 +62,7 @@ test_expect_success 'enable debug logging and a private record directory' '
 '
 test_expect_success 'load sdbus,sdexec modules' '
 	flux exec flux module load sdbus &&
-	flux exec flux module load sdexec
+	flux exec flux module load sdexec $sysmon_opts
 '
 test_expect_success 'background exec of true succeeds' '
 	$sdexec -r 0 --bg $true
@@ -254,7 +258,7 @@ test_expect_success 'module unload kills a foreground unit' '
 	    unload-fg:0-${iname}.service | grep -q running" &&
 	flux exec -r 0 flux module remove sdexec &&
 	test "$(unit_loadstate unload-fg:0-${iname}.service)" = "not-found" &&
-	flux exec -r 0 flux module load sdexec
+	flux exec -r 0 flux module load sdexec $sysmon_opts
 '
 test_expect_success 'module unload kills a non-waitable background unit' '
 	$sdexec -r 0 --bg --label=unload-bg $sleep 300 &&
@@ -262,7 +266,7 @@ test_expect_success 'module unload kills a non-waitable background unit' '
 	    unload-bg:0-${iname}.service | grep -q running" &&
 	flux exec -r 0 flux module remove sdexec &&
 	test "$(unit_loadstate unload-bg:0-${iname}.service)" = "not-found" &&
-	flux exec -r 0 flux module load sdexec
+	flux exec -r 0 flux module load sdexec $sysmon_opts
 '
 test_expect_success 'module unload leaves a waitable unit' '
 	$sdexec -r 0 --bg --waitable --label=unload-w $sleep 300 &&
@@ -271,7 +275,7 @@ test_expect_success 'module unload leaves a waitable unit' '
 	flux exec -r 0 flux module remove sdexec &&
 	test "$(unit_loadstate unload-w:0-${iname}.service)" = "loaded" &&
 	systemctl --user stop unload-w:0-${iname}.service &&
-	flux exec -r 0 flux module load sdexec &&
+	flux exec -r 0 flux module load sdexec $sysmon_opts &&
 	test_expect_code 143 $wait -r 0 unload-w
 '
 test_expect_success 'remove sdexec,sdbus modules' '

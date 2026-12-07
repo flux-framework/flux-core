@@ -60,6 +60,8 @@
 #include "src/common/libsdexec/record.h"
 #include "src/common/libsdexec/list.h"
 
+#include "sysmon.h"
+
 #define MODULE_NAME "sdexec"
 
 /* Maximum number of bytes of a waitable background process's most recent
@@ -89,6 +91,7 @@ struct sdexec_ctx {
     flux_future_t *f_version; // user manager Version (see version_request())
     bool exec_wrap;     // work around systemd < 249 (see version_continuation())
     struct flux_msglist *deferred; // requests held until the sweep completes
+    struct sysmon *sysmon; // flux units on the systemd system instance
 };
 
 enum stop_timer_state {
@@ -2103,6 +2106,7 @@ static void stats_cb (flux_t *h,
 {
     struct sdexec_ctx *ctx = arg;
     json_t *procs;
+    json_t *sysunits = NULL;
     struct sdproc *proc;
 
     if (!(procs = json_object ()))
@@ -2121,15 +2125,23 @@ static void stats_cb (flux_t *h,
         }
         proc = zlistx_next (ctx->procs);
     }
-    if (flux_respond_pack (h, msg, "{s:O}", "procs", procs) < 0)
+    if (!(sysunits = sysmon_stats (ctx->sysmon)))
+        goto nomem;
+    if (flux_respond_pack (h,
+                           msg,
+                           "{s:O s:O}",
+                           "procs", procs,
+                           "sysunits", sysunits) < 0)
         flux_log_error (h, "error responding to stats-get request");
     json_decref (procs);
+    json_decref (sysunits);
     return;
 nomem:
     errno = ENOMEM;
     if (flux_respond_error (h, msg, errno, NULL) < 0)
         flux_log_error (h, "error responding to stats-get request");
     json_decref (procs);
+    json_decref (sysunits);
 }
 
 /* When a client (like flux-exec or job-exec) disconnects, send any running
@@ -3068,6 +3080,7 @@ static void sdexec_ctx_destroy (struct sdexec_ctx *ctx)
         flux_future_destroy (ctx->f_sweep);
         flux_future_destroy (ctx->f_version);
         flux_watcher_destroy (ctx->sweep_timer);
+        sysmon_destroy (ctx->sysmon);
         free (ctx->sweep_suffix);
         free (ctx->record_dir);
         free (ctx);
@@ -3206,16 +3219,21 @@ error:
  * stats-get method.  N.B. sdbus handles its D-bus connect asynchronously
  * so stats-get should be responsive even if D-Bus is not.
  */
-static int sdbus_is_loaded (flux_t *h, uint32_t rank, flux_error_t *error)
+static int sdbus_is_loaded (flux_t *h,
+                            const char *service,
+                            uint32_t rank,
+                            flux_error_t *error)
 {
     flux_future_t *f;
+    char topic[256];
 
-    if (!(f = flux_rpc (h, "sdbus.stats-get", NULL, rank, 0))
+    snprintf (topic, sizeof (topic), "%s.stats-get", service);
+    if (!(f = flux_rpc (h, topic, NULL, rank, 0))
         || flux_rpc_get (f, NULL) < 0) {
         if (errno == ENOSYS)
-            errprintf (error, "sdbus module is not loaded");
+            errprintf (error, "%s module is not loaded", service);
         else
-            errprintf (error, "sdbus: %s", future_strerror (f, errno));
+            errprintf (error, "%s: %s", service, future_strerror (f, errno));
         flux_future_destroy (f);
         return -1;
     }
@@ -3237,10 +3255,39 @@ static int check_security_version (void)
     return 0;
 }
 
+/* Module options:
+ *   sys_glob=GLOB     restrict system instance monitoring to units matching
+ *                     GLOB (default "flux-*"), e.g. to isolate a test.
+ *   sys_service=NAME  monitor "system" units through sdbus instance NAME
+ *                     (default "sdbus-sys"), e.g. so a test can use the
+ *                     user instance.
+ */
+static int parse_args (int argc,
+                       char **argv,
+                       const char **sys_glob,
+                       const char **sys_service,
+                       flux_error_t *error)
+{
+    for (int i = 0; i < argc; i++) {
+        if (strstarts (argv[i], "sys_glob="))
+            *sys_glob = argv[i] + 9;
+        else if (strstarts (argv[i], "sys_service="))
+            *sys_service = argv[i] + 12;
+        else {
+            errprintf (error, "%s: unknown option", argv[i]);
+            errno = EINVAL;
+            return -1;
+        }
+    }
+    return 0;
+}
+
 int mod_main (flux_t *h, int argc, char **argv)
 {
     struct sdexec_ctx *ctx;
     flux_error_t error;
+    const char *sys_glob = "flux-*";
+    const char *sys_service = "sdbus-sys";
     int rc = -1;
 
     /* sdexec launches work in transient Type=notify containers, but
@@ -3266,7 +3313,22 @@ int mod_main (flux_t *h, int argc, char **argv)
                                     ctx,
                                     &ctx->handlers) < 0)
         goto error;
-    if (sdbus_is_loaded (h, ctx->rank, &error) < 0) {
+    if (parse_args (argc, argv, &sys_glob, &sys_service, &error) < 0) {
+        flux_log (h, LOG_ERR, "%s", error.text);
+        goto error;
+    }
+    if (sdbus_is_loaded (h, "sdbus", ctx->rank, &error) < 0
+        || sdbus_is_loaded (h, sys_service, ctx->rank, &error) < 0) {
+        flux_log (h, LOG_ERR, "%s", error.text);
+        goto error;
+    }
+    if (!(ctx->sysmon = sysmon_create (h,
+                                       ctx->rank,
+                                       sys_service,
+                                       sys_glob,
+                                       NULL,
+                                       NULL,
+                                       &error))) {
         flux_log (h, LOG_ERR, "%s", error.text);
         goto error;
     }

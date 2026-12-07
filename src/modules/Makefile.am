@@ -254,7 +254,9 @@ sdmon_la_LIBADD = \
 sdmon_la_LDFLAGS = $(fluxmod_ldflags) -module
 
 sdexec_la_SOURCES = \
-	sdexec/sdexec.c
+	sdexec/sdexec.c \
+	sdexec/sysmon.c \
+	sdexec/sysmon.h
 sdexec_la_CPPFLAGS = \
 	$(AM_CPPFLAGS) \
 	$(LIBUUID_CFLAGS)
