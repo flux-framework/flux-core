@@ -62,6 +62,16 @@ test_expect_success 'job-manager: loading duplicate plugins fails' '
 	grep "already loaded" dup.log &&
 	flux jobtap remove args.so
 '
+test_expect_success 'job-manager: duplicate load does not call flux_plugin_init' '
+	flux jobtap load ${PLUGINPATH}/init-count.so &&
+	flux jobtap query init-count.so | jq -e ".init_count == 1" &&
+	test_must_fail flux jobtap load ${PLUGINPATH}/init-count.so \
+		>dup-init.log 2>&1 &&
+	test_debug "cat dup-init.log" &&
+	grep "already loaded" dup-init.log &&
+	flux jobtap query init-count.so | jq -e ".init_count == 1" &&
+	flux jobtap remove init-count.so
+'
 test_expect_success 'job-manager: query of plugin works' '
 	flux jobtap load ${PLUGINPATH}/test.so &&
 	flux jobtap query test.so >query.json &&

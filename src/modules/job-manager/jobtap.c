@@ -1563,6 +1563,18 @@ static int plugin_try_load (struct jobtap *jobtap,
 {
     char *name = NULL;
 
+    /*  Check for a duplicate plugin before loading the DSO, since
+     *  flux_plugin_load_dso() calls the plugin's flux_plugin_init().
+     *  For a duplicate, dlopen(3) returns the handle of the already
+     *  loaded plugin, so its init would run against the live instance's
+     *  global state (flux-framework/flux-core#7979).
+     */
+    if (zlistx_find (jobtap->plugins, (void *) basename_simple (fullpath))) {
+        errno = EEXIST;
+        return errprintf (errp,
+                          "%s already loaded",
+                          basename_simple (fullpath));
+    }
     if (flux_plugin_load_dso (p, fullpath) < 0)
         return errprintf (errp,
                           "%s",
@@ -1578,12 +1590,6 @@ static int plugin_try_load (struct jobtap *jobtap,
         return errprintf (errp,
                           "%s: unable to set a plugin name",
                            fullpath);
-    if (zlistx_find (jobtap->plugins, (void *) jobtap_plugin_name (p))) {
-        errno = EEXIST;
-        return errprintf (errp,
-                          "%s already loaded",
-                          jobtap_plugin_name (p));
-    }
     return 0;
 }
 
