@@ -48,6 +48,13 @@ Please note that:
      configuration parameters, the changes are propagated to all follower brokers,
      although see the note about runtime updates in CAVEATS below.
 
+  4. Only the configuration object is propagated, not the files that it
+     refers to.  Each broker reads such files from its local file system.
+     This applies to any key that names a file or path.  The most likely
+     example is job ingest validator and frobnicator plugins named in the
+     ``[ingest]`` table.  Install or update these files on all nodes
+     before updating the configuration that refers to them.
+
 .. _flux_config_caveats:
 
 CAVEATS

@@ -88,9 +88,18 @@ files under ``/etc/flux``, the configuration may be reloaded with
 
  $ sudo systemctl reload flux
 
-on each rank where the configuration needs to be updated. The broker will
-reread all configuration files and notify modules that configuration has
-been updated.
+on the leader (rank 0) node.  The leader broker rereads its configuration
+files and notifies modules that configuration has been updated.  The new
+configuration is then propagated to all follower brokers.  Follower brokers
+ignore their on-disk configuration until they restart, so the reload has
+no effect on follower nodes.
+
+The configuration files should still be kept identical on all nodes,
+since each broker reads its local copy at startup.
+
+.. warning::
+  Files that the configuration refers to, such as job ingest plugins, are
+  not propagated. Install or update them on all nodes before the reload.
 
 Configuration which applies to the ``flux-imp`` or job shell will be reread
 at the time of the next job execution, since these components are executed
@@ -98,8 +107,9 @@ at job launch.
 
 .. warning::
     Many configuration changes have no effect until the Flux broker restarts.
-    This should be assumed unless otherwise noted.  See :man5:`flux-config`
-    for more information.
+    This should be assumed unless otherwise noted.  See the
+    :ref:`flux_config_caveats` section of :man5:`flux-config` and the
+    ``reload`` subcommand in :man1:`flux-config` for details.
 
 Viewing resource status
 =======================
