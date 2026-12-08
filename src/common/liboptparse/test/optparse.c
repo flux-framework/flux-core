@@ -15,6 +15,10 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdarg.h>
+#include <stdbool.h>
+#include <unistd.h>
+#include <sys/types.h>
+#include <sys/wait.h>
 
 #include "src/common/libtap/tap.h"
 #include "src/common/liboptparse/optparse.h"
@@ -1542,9 +1546,336 @@ static void test_issue5732 ()
 }
 
 
+/* Run optparse_run_subcommand() (or optparse_parse_args() if the parser
+ * has no subcommands) on [argv] in a child process and return its
+ * stdout, which the caller must free. Set [status] to the wait status.
+ */
+static char *list_options_run (optparse_t *p,
+                               bool subcmds,
+                               char *argv[],
+                               int *status)
+{
+    int argc = 0;
+    int pfd[2];
+    pid_t pid;
+    char *buf = NULL;
+    size_t len = 0;
+    char tmp[4096];
+    ssize_t n;
+
+    while (argv[argc])
+        argc++;
+    fflush (stdout);
+    if (pipe (pfd) < 0)
+        BAIL_OUT ("pipe failed");
+    if ((pid = fork ()) < 0)
+        BAIL_OUT ("fork failed");
+    if (pid == 0) {
+        close (pfd[0]);
+        if (dup2 (pfd[1], STDOUT_FILENO) < 0)
+            _exit (98);
+        if (subcmds)
+            optparse_run_subcommand (p, argc, argv);
+        else
+            optparse_parse_args (p, argc, argv);
+        _exit (99); /* --_list_options did not exit */
+    }
+    close (pfd[1]);
+    while ((n = read (pfd[0], tmp, sizeof (tmp))) > 0) {
+        if (!(buf = realloc (buf, len + n + 1)))
+            BAIL_OUT ("realloc failed");
+        memcpy (buf + len, tmp, n);
+        len += n;
+        buf[len] = '\0';
+    }
+    close (pfd[0]);
+    if (waitpid (pid, status, 0) < 0)
+        BAIL_OUT ("waitpid failed");
+    return buf ? buf : strdup ("");
+}
+
+static void list_options_is (optparse_t *p,
+                             bool subcmds,
+                             char *argv[],
+                             const char *expected,
+                             const char *msg)
+{
+    int status;
+    char *out = list_options_run (p, subcmds, argv, &status);
+    ok (WIFEXITED (status) && WEXITSTATUS (status) == 0,
+        "%s: exit code is 0", msg);
+    is (out, expected, "%s: output is correct", msg);
+    free (out);
+}
+
+static void list_options_args_is (const char *usage,
+                                  const char *expected,
+                                  const char *msg)
+{
+    char *av[] = { "args-test", "--_list_options", NULL };
+    char *out;
+    int status;
+    optparse_t *p = optparse_create ("args-test");
+
+    if (!p)
+        BAIL_OUT ("optparse_create");
+    if (optparse_set (p, OPTPARSE_USAGE, usage) != OPTPARSE_SUCCESS)
+        BAIL_OUT ("optparse_set (USAGE)");
+    out = list_options_run (p, false, av, &status);
+    /* Skip the fixed "version", "usage" and "opt" records */
+    char *s = strstr (out, "\narg\t");
+    is (s ? s + 1 : "", expected, "usage '%s': %s", usage, msg);
+    free (out);
+    optparse_destroy (p);
+}
+
+void test_list_options (void)
+{
+    optparse_t *p;
+    struct optparse_option opts [] = {
+        { .name = "flag", .key = 'f', .usage = "A flag" },
+        { .name = "queue", .key = 'q', .has_arg = 1, .arginfo = "QUEUE,...",
+          .usage = "Set queue" },
+        { .name = "color", .has_arg = 2, .arginfo = "WHEN",
+          .usage = "Colorize\toutput\nwhen asked" },
+        { .name = "verbose", .key = 'v', .has_arg = 2, .arginfo = "LEVEL",
+          .usage = "Be verbose" },
+        { .name = "level", .key = 'l', .has_arg = 2, .arginfo = "N",
+          .flags = OPTPARSE_OPT_SHORTOPT_OPTIONAL_ARG, .usage = "Set level" },
+        { .name = "no-info", .key = 1000, .has_arg = 1, .usage = "" },
+        { .name = "empty-info", .key = 1001, .has_arg = 1, .arginfo = "",
+          .usage = "Empty" },
+        { .name = "secret", .key = 1002, .has_arg = 1, .arginfo = "N",
+          .flags = OPTPARSE_OPT_HIDDEN, .usage = "Hidden" },
+        { .usage = "A doc entry is not an option" },
+        OPTPARSE_TABLE_END,
+    };
+    struct optparse_option subopts [] = {
+        { .name = "all", .key = 'a', .usage = "All" },
+        OPTPARSE_TABLE_END,
+    };
+    struct optparse_subcommand subcmds[] = {
+        { "list", "[OPTIONS] [JOBID...]", "List things", subcmd, 0, subopts },
+        { "exec", "COMMAND...", "Run\ta command", subcmd,
+          OPTPARSE_SUBCMD_SKIP_OPTS, NULL },
+        { "selftest", NULL, NULL, subcmd, OPTPARSE_SUBCMD_HIDDEN, NULL },
+        { "debug", NULL, "Debug", subcmd,
+          OPTPARSE_SUBCMD_SKIP_OPTS | OPTPARSE_SUBCMD_HIDDEN, NULL },
+        { "noopts", NULL, NULL, subcmd, 0, NULL },
+        OPTPARSE_SUBCMD_END
+    };
+    char *av_top[] = { "demo", "--_list_options", NULL };
+    char *av_sub[] = { "demo", "list", "--_list_options", NULL };
+    char *av_late[] = { "demo", "list", "-a", "--_list_options", "x", NULL };
+
+    p = optparse_create ("demo");
+    if (!p)
+        BAIL_OUT ("optparse_create");
+    if (optparse_set (p, OPTPARSE_LOG_FN, output_f) != OPTPARSE_SUCCESS
+        || optparse_set (p,
+                         OPTPARSE_USAGE,
+                         "[OPTIONS] COMMAND ARGS") != OPTPARSE_SUCCESS
+        || optparse_add_option_table (p, opts) != OPTPARSE_SUCCESS
+        || optparse_reg_subcommands (p, subcmds) != OPTPARSE_SUCCESS
+        || optparse_set (optparse_get_subcommand (p, "noopts"),
+                         OPTPARSE_SUBCMD_NOOPTS,
+                         1) != OPTPARSE_SUCCESS)
+        BAIL_OUT ("failed to set up demo parser");
+
+    list_options_is (p,
+                     true,
+                     av_top,
+"version\t1\n"
+"usage\t[OPTIONS] COMMAND ARGS\n"
+"opt\t-h --help\tnoarg\t-\t-\tDisplay this message.\n"
+"opt\t-f --flag\tnoarg\t-\t-\tA flag\n"
+"opt\t-q --queue\targ\tQUEUE,...\t-\tSet queue\n"
+"opt\t--color\toptarg\tWHEN\t-\tColorize output when asked\n"
+"opt\t-v\tnoarg\t-\t-\tBe verbose\n"
+"opt\t--verbose\toptarg\tLEVEL\t-\tBe verbose\n"
+"opt\t-l --level\toptarg\tN\t-\tSet level\n"
+"opt\t--no-info\targ\t-\t-\t-\n"
+"opt\t--empty-info\targ\t-\t-\tEmpty\n"
+"opt\t--secret\targ\tN\thidden\tHidden\n"
+"subcmd\tlist\t-\tList things\n"
+"subcmd\texec\tnoopts\tRun a command\n"
+"subcmd\tselftest\thidden\t-\n"
+"subcmd\tdebug\tnoopts,hidden\tDebug\n"
+"subcmd\tnoopts\tnoopts\t-\n",
+                     "--_list_options lists options and subcommands");
+
+    list_options_is (p,
+                     true,
+                     av_sub,
+"version\t1\n"
+"usage\t[OPTIONS] [JOBID...]\n"
+"opt\t-h --help\tnoarg\t-\t-\tDisplay this message.\n"
+"opt\t-a --all\tnoarg\t-\t-\tAll\n"
+"arg\tJOBID\tmany\tstopopts\t-\n",
+                     "--_list_options describes a subcommand");
+
+    list_options_is (p,
+                     true,
+                     av_late,
+"version\t1\n"
+"usage\t[OPTIONS] [JOBID...]\n"
+"opt\t-h --help\tnoarg\t-\t-\tDisplay this message.\n"
+"opt\t-a --all\tnoarg\t-\t-\tAll\n"
+"arg\tJOBID\tmany\tstopopts\t-\n",
+                     "--_list_options works after other options");
+
+    optparse_print_usage (p);
+    ok (usage_out != NULL && strstr (usage_out, "--color") != NULL
+        && strstr (usage_out, "_list_options") == NULL,
+        "--help does not show --_list_options");
+    free (usage_out);
+    usage_out = NULL;
+    usage_len = 0;
+    optparse_destroy (p);
+
+    /* No usage string: no usage record, and one untyped arg record
+     * that can repeat, because the positional arguments are not known.
+     */
+    p = optparse_create ("nousage");
+    if (!p)
+        BAIL_OUT ("optparse_create");
+    list_options_is (p,
+                     false,
+                     av_top,
+"version\t1\n"
+"opt\t-h --help\tnoarg\t-\t-\tDisplay this message.\n"
+"arg\t-\tmany\tstopopts\t-\n",
+                     "--_list_options with no usage and no options");
+    optparse_destroy (p);
+
+    list_options_args_is ("JOBID", "arg\tJOBID\tone\tstopopts\t-\n", "one");
+    list_options_args_is ("[OPTIONS] [JOBID]",
+                          "arg\tJOBID\toptional\tstopopts\t-\n",
+                          "optional");
+    list_options_args_is ("JOBID...",
+                          "arg\tJOBID\tmany\tstopopts\t-\n",
+                          "many");
+    list_options_args_is ("[JOBID...]",
+                          "arg\tJOBID\tmany\tstopopts\t-\n",
+                          "bracketed many");
+    list_options_args_is ("[JOBID]...",
+                          "arg\tJOBID\tmany\tstopopts\t-\n",
+                          "ellipsis after brackets");
+    list_options_args_is ("BLOBREF ...",
+                          "arg\tBLOBREF\tmany\tstopopts\t-\n",
+                          "separate ellipsis");
+    list_options_args_is ("key [key...]",
+                          "arg\tkey\tone\tstopopts\t-\narg\tkey\tmany\t-\t-\n",
+                          "one then many");
+    list_options_args_is ("[module module...]",
+                          "arg\tmodule\tmany\tstopopts\t-\n",
+                          "words inside brackets");
+    list_options_args_is ("[-N ns] [-r|-t] [ -o | -k ] SRC DST",
+                          "arg\tSRC\tone\tstopopts\t-\narg\tDST\tone\t-\t-\n",
+                          "option placeholders are skipped");
+    list_options_args_is ("[OPTIONS...] --flag CMD",
+                          "arg\tCMD\tone\tstopopts\t-\n",
+                          "words starting with - are skipped");
+    list_options_args_is ("JOBID -- COMMAND...",
+                          "arg\tJOBID\tone\tstopopts\t-\n",
+                          "processing stops at --");
+    /* A parser that is not posixly correct reads options after
+     * positional arguments, so no arg record is flagged "stopopts".
+     */
+    p = optparse_create ("noposix");
+    if (!p)
+        BAIL_OUT ("optparse_create");
+    if (optparse_set (p, OPTPARSE_USAGE, "SRC DST") != OPTPARSE_SUCCESS
+        || optparse_set (p, OPTPARSE_POSIXLY_CORRECT, 0) != OPTPARSE_SUCCESS)
+        BAIL_OUT ("optparse_set");
+    list_options_is (p,
+                     false,
+                     av_top,
+"version\t1\n"
+"usage\tSRC DST\n"
+"opt\t-h --help\tnoarg\t-\t-\tDisplay this message.\n"
+"arg\tSRC\tone\t-\t-\n"
+"arg\tDST\tone\t-\t-\n",
+                     "--_list_options without posixly correct parsing");
+    optparse_destroy (p);
+
+    list_options_args_is ("JOBID|URI [COMMAND [ARGS...]]",
+                          "arg\tJOBID|URI\tone\tstopopts\t-\n"
+                          "arg\tCOMMAND\tmany\t-\t-\n",
+                          "nested brackets are one argument");
+}
+
+/* Reproduce the example descriptions in RFC 54 exactly, except the
+ * record of the subcommand alias "ls": liboptparse has no subcommand
+ * aliases.
+ */
+void test_list_options_rfc_example (void)
+{
+    optparse_t *p;
+    struct optparse_option opts [] = {
+        { .name = "queue", .key = 'q', .has_arg = 1, .arginfo = "QUEUE,...",
+          .usage = "Limit to queues" },
+        { .name = "color", .has_arg = 2, .arginfo = "always|never|auto",
+          .usage = "Colorize output" },
+        { .name = "colour", .key = 1001, .has_arg = 2,
+          .arginfo = "always|never|auto", .flags = OPTPARSE_OPT_HIDDEN,
+          .usage = "" },
+        { .name = "test-mode", .key = 1000, .has_arg = 1, .arginfo = "N",
+          .flags = OPTPARSE_OPT_HIDDEN, .usage = "" },
+        OPTPARSE_TABLE_END,
+    };
+    struct optparse_option list_opts [] = {
+        { .name = "all", .key = 'a', .usage = "List all" },
+        OPTPARSE_TABLE_END,
+    };
+    struct optparse_subcommand subcmds[] = {
+        { "list", "[OPTIONS] [JOBID...]", "List things", subcmd, 0,
+          list_opts },
+        { "exec", NULL, "Run a command", subcmd,
+          OPTPARSE_SUBCMD_SKIP_OPTS, NULL },
+        { "selftest", NULL, NULL, subcmd, OPTPARSE_SUBCMD_HIDDEN, NULL },
+        OPTPARSE_SUBCMD_END
+    };
+    char *av_top[] = { "flux-demo", "--_list_options", NULL };
+    char *av_list[] = { "flux-demo", "list", "--_list_options", NULL };
+
+    if (!(p = optparse_create ("flux-demo"))
+        || optparse_set (p,
+                         OPTPARSE_USAGE,
+                         "[OPTIONS] SUBCMD") != OPTPARSE_SUCCESS
+        || optparse_add_option_table (p, opts) != OPTPARSE_SUCCESS
+        || optparse_reg_subcommands (p, subcmds) != OPTPARSE_SUCCESS)
+        BAIL_OUT ("failed to set up flux-demo parser");
+
+    list_options_is (p,
+                     true,
+                     av_top,
+"version\t1\n"
+"usage\t[OPTIONS] SUBCMD\n"
+"opt\t-h --help\tnoarg\t-\t-\tDisplay this message.\n"
+"opt\t-q --queue\targ\tQUEUE,...\t-\tLimit to queues\n"
+"opt\t--color\toptarg\talways|never|auto\t-\tColorize output\n"
+"opt\t--colour\toptarg\talways|never|auto\thidden\t-\n"
+"opt\t--test-mode\targ\tN\thidden\t-\n"
+"subcmd\tlist\t-\tList things\n"
+"subcmd\texec\tnoopts\tRun a command\n"
+"subcmd\tselftest\thidden\t-\n",
+                     "RFC 54 example: flux demo");
+    list_options_is (p,
+                     true,
+                     av_list,
+"version\t1\n"
+"usage\t[OPTIONS] [JOBID...]\n"
+"opt\t-h --help\tnoarg\t-\t-\tDisplay this message.\n"
+"opt\t-a --all\tnoarg\t-\t-\tList all\n"
+"arg\tJOBID\tmany\tstopopts\t-\n",
+                     "RFC 54 example: flux demo list");
+    optparse_destroy (p);
+}
+
 int main (int argc, char *argv[])
 {
-    plan (335);
+    plan (362);
 
     test_convenience_accessors (); /* 60 tests */
     test_usage_output (); /* 46 tests */
@@ -1563,6 +1894,8 @@ int main (int argc, char *argv[])
     test_optparse_get (); /* 13 tests */
     test_optional_args (); /* 9 tests */
     test_issue5732 (); /* 1 test */
+    test_list_options (); /* 21 tests */
+    test_list_options_rfc_example (); /* 4 tests */
 
     done_testing ();
     return (0);
