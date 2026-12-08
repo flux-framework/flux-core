@@ -11,6 +11,8 @@
 ###############################################################
 
 import argparse
+import contextlib
+import io
 import math
 import os
 import sys
@@ -825,8 +827,21 @@ class TestColorAction(unittest.TestCase):
             self.assertFalse(args.color.enabled)
 
     def test_invalid_argument(self):
-        with self.assertRaises(SystemExit):
-            self.parse(["--color=bogus"])
+        with self.assertRaises(SystemExit) as cm:
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.parse(["--color=bogus"])
+        self.assertNotEqual(cm.exception.code, 0)
+
+    def test_choices(self):
+        action = self.make_parser()._option_string_actions["--color"]
+        self.assertEqual(action.choices, ("always", "never", "auto"))
+        for value in action.choices:
+            args = self.parse(["--color=" + value])
+            self.assertEqual(args.color, value)
+            self.assertIsInstance(args.color, ColorAction.ColorWhen)
+        args = self.parse(["--color"])
+        self.assertEqual(args.color, "always")
+        self.assertIsInstance(args.color, ColorAction.ColorWhen)
 
 
 if __name__ == "__main__":
