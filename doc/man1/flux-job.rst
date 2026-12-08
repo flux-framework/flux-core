@@ -537,7 +537,7 @@ Options:
 
   Follow events until the job is inactive.
 
-.. option:: -p, --path=PATH
+.. option:: -p, --path=NAME
 
   Specify alternate eventlog name or path suffix, e.g. ``exec``, ``output``,
   ``guest.exec.eventlog``.  Default: ``eventlog``.

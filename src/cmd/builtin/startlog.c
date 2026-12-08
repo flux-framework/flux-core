@@ -251,7 +251,7 @@ static struct optparse_option startlog_opts[] = {
       .usage = "Post finish event to eventlog (for rc use only)",
       .flags = OPTPARSE_OPT_HIDDEN,
     },
-    { .name = "test-startlog-key", .has_arg = 1, .arginfo = "PATH",
+    { .name = "test-startlog-key", .has_arg = 1, .arginfo = "KEY",
       .usage = "override startlog key (test only)",
       .flags = OPTPARSE_OPT_HIDDEN,
     },

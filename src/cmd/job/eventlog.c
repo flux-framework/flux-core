@@ -45,7 +45,7 @@ struct optparse_option eventlog_opts[] =  {
     { .name = "follow", .key = 'F', .has_arg = 0,
       .usage = "Follow events until job is inactive.",
     },
-    { .name = "path", .key = 'p', .has_arg = 1, .arginfo = "PATH",
+    { .name = "path", .key = 'p', .has_arg = 1, .arginfo = "NAME",
       .usage = "Specify alternate eventlog name or path suffix "
                "(e.g. \"exec\", \"output\", or \"guest.exec.eventlog\")",
     },
@@ -83,7 +83,7 @@ struct optparse_option wait_event_opts[] =  {
       .usage = "Colorize output when supported; WHEN can be 'always' "
                "(default if omitted), 'never', or 'auto' (default)."
     },
-    { .name = "path", .key = 'p', .has_arg = 1, .arginfo = "PATH",
+    { .name = "path", .key = 'p', .has_arg = 1, .arginfo = "NAME",
       .usage = "Specify alternate eventlog name or path suffix "
                "(e.g. \"exec\", \"output\", or \"guest.exec.eventlog\")",
     },
