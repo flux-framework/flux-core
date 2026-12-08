@@ -10,6 +10,7 @@
 ###############################################################
 
 import argparse
+import contextlib
 import io
 import unittest
 
@@ -392,6 +393,409 @@ class TestPosixMode(unittest.TestCase):
         p.print_help(buf)
         # Should use RawDescriptionHelpFormatter, preserving whitespace
         self.assertIn("test\n  description", buf.getvalue())
+
+
+class TestListOptions(unittest.TestCase):
+    """Tests for the hidden --_list_options option (RFC 54)"""
+
+    def _list_options_bytes(self, parser, args=None):
+        """Run --_list_options and return the raw bytes written to stdout"""
+        # Use an ASCII text wrapper to show that the output is UTF-8
+        # regardless of the encoding of sys.stdout.
+        out = io.TextIOWrapper(io.BytesIO(), encoding="ascii")
+        with contextlib.redirect_stdout(out):
+            with self.assertRaises(SystemExit) as cm:
+                parser.parse_args((args or []) + ["--_list_options"])
+        self.assertEqual(cm.exception.code, 0)
+        return out.buffer.getvalue()
+
+    def _list_options(self, parser, args=None):
+        """Run --_list_options and return the output lines"""
+        data = self._list_options_bytes(parser, args).decode("utf-8")
+        self.assertTrue(data.endswith("\n"))
+        return data.splitlines()
+
+    def _records(self, parser, kind, args=None):
+        lines = self._list_options(parser, args)
+        return [ln for ln in lines if ln.split("\t")[0] == kind]
+
+    def _make_parser(self):
+        p = FluxArgumentParser(prog="flux-demo", usage="[OPTIONS] JOBID")
+        p.add_argument("-c", "--count", type=int, metavar="N", help="count")
+        p.add_argument("-f", "--filter", metavar="STATE|RESULT", default=set())
+        p.add_argument("--force", action="store_true")
+        p.add_argument("--requires", hidden_aliases=("--require",), metavar="CONS")
+        p.add_argument("--debug", action="store_true", help=argparse.SUPPRESS)
+        p.add_argument("--color", nargs="?", choices=("always", "never", "auto"))
+        p.add_argument("jobids", metavar="JOBID", nargs="*")
+        return p
+
+    def test_version_first(self):
+        """First record is exactly version<TAB>1"""
+        lines = self._list_options(self._make_parser())
+        self.assertEqual(lines[0], "version\t1")
+
+    def test_field_counts(self):
+        """Every record has the fixed number of fields and no empty field"""
+        nfields = {"version": 2, "usage": 2, "opt": 6, "arg": 5, "subcmd": 4}
+        p = self._make_parser()
+        subs = p.add_subparsers()
+        subs.add_parser("list", help="List things")
+        for line in self._list_options(p):
+            fields = line.split("\t")
+            self.assertEqual(len(fields), nfields[fields[0]], line)
+            self.assertNotIn("", fields, line)
+
+    def test_option_with_arg_and_type(self):
+        """Option that takes a value is arg, with its metavar and help"""
+        lines = self._list_options(self._make_parser())
+        self.assertIn("opt\t-c --count\targ\tN\t-\tcount", lines)
+
+    def test_noarg_actions(self):
+        """store_true, store_const and count options are noarg"""
+        p = FluxArgumentParser(prog="test", add_help=False)
+        p.add_argument("--yes", action="store_true")
+        p.add_argument("--const", action="store_const", const=1)
+        p.add_argument("-v", "--verbose", action="count")
+        lines = self._list_options(p)
+        self.assertIn("opt\t--yes\tnoarg\t-\t-\t-", lines)
+        self.assertIn("opt\t--const\tnoarg\t-\t-\t-", lines)
+        self.assertIn("opt\t-v --verbose\tnoarg\t-\t-\t-", lines)
+
+    def test_optional_arg_kind(self):
+        """nargs='?' option is optnext, choices are joined with |"""
+        lines = self._list_options(self._make_parser())
+        self.assertIn("opt\t--color\toptnext\talways|never|auto\t-\t-", lines)
+
+    def test_multiword_option_kind(self):
+        """An option that takes more than one word has kind other"""
+        p = FluxArgumentParser(prog="test", add_help=False)
+        p.add_argument("--one", nargs=1, metavar="A")
+        p.add_argument("--two", nargs=2, metavar="A")
+        p.add_argument("--some", nargs="*", metavar="A")
+        p.add_argument("--more", nargs="+", metavar="A")
+        lines = self._list_options(p)
+        self.assertIn("opt\t--one\targ\tA\t-\t-", lines)
+        self.assertIn("opt\t--two\tother\tA\t-\t-", lines)
+        self.assertIn("opt\t--some\tother\tA\t-\t-", lines)
+        self.assertIn("opt\t--more\tother\tA\t-\t-", lines)
+
+    def test_metavar_passed_through(self):
+        """Metavar is passed through unmodified"""
+        lines = self._list_options(self._make_parser())
+        self.assertIn("opt\t-f --filter\targ\tSTATE|RESULT\t-\t-", lines)
+
+    def test_choices_win_over_metavar(self):
+        """When both choices and metavar are set, choices are used"""
+        p = FluxArgumentParser(prog="test")
+        p.add_argument("--mode", choices=["a", "b"], metavar="MODE")
+        p.add_argument("mode2", choices=["x", "y"], metavar="MODE2")
+        lines = self._list_options(p)
+        self.assertIn("opt\t--mode\targ\ta|b\t-\t-", lines)
+        self.assertIn("arg\tx|y\tone\t-\t-", lines)
+
+    def test_type_fallbacks(self):
+        """Without metavar or choices, TYPE is DEST, as in --help output"""
+        p = FluxArgumentParser(prog="test")
+        p.add_argument("--foo")
+        p.add_argument("-o", "--out-file", nargs="?")
+        p.add_argument("bar_baz")
+        p.add_argument("pair", nargs=2, metavar=("A", "B"))
+        lines = self._list_options(p)
+        self.assertIn("opt\t--foo\targ\tFOO\t-\t-", lines)
+        self.assertIn("opt\t-o --out-file\toptnext\tOUT_FILE\t-\t-", lines)
+        self.assertIn("arg\tBAR_BAZ\tone\t-\t-", lines)
+        self.assertIn("arg\tA\tmany\t-\t-", lines)
+        p = FluxArgumentParser(prog="test")
+        p.add_argument("--foo")
+        buf = io.StringIO()
+        p.print_help(buf)
+        self.assertIn("--foo=FOO", buf.getvalue())
+
+    def test_noarg_type_is_empty(self):
+        """TYPE of an option that takes no value is always -"""
+        p = FluxArgumentParser(prog="test", add_help=False)
+        p.add_argument("-v", "--verbose", action="count")
+        p.add_argument("--mode", action="store_const", const="x", metavar="M")
+        lines = self._list_options(p)
+        self.assertEqual(
+            lines[1:],
+            ["opt\t-v --verbose\tnoarg\t-\t-\t-", "opt\t--mode\tnoarg\t-\t-\t-"],
+        )
+
+    def test_help_expanded(self):
+        """argparse % formatting in help is expanded"""
+        p = FluxArgumentParser(prog="test")
+        p.add_argument("--n", default=4, help="Use N (default %(default)s)")
+        p.add_argument("--pct", help="100% bogus")
+        lines = self._list_options(p)
+        self.assertIn("opt\t--n\targ\tN\t-\tUse N (default 4)", lines)
+        self.assertIn("opt\t--pct\targ\tPCT\t-\t100% bogus", lines)
+
+    def test_field_encoding(self):
+        """Tab, CR and newline in a field become a space, empty is -"""
+        p = FluxArgumentParser(prog="test", usage="a\tb\nc")
+        p.add_argument("--x", metavar="", help="one\ttwo\r\nthree")
+        lines = self._list_options(p)
+        self.assertIn("usage\ta b c", lines)
+        self.assertIn("opt\t--x\targ\t-\t-\tone two  three", lines)
+
+    def test_utf8_output(self):
+        """Output is UTF-8 even when stdout encoding is ASCII"""
+        p = FluxArgumentParser(prog="test", add_help=False)
+        p.add_argument("--café", action="store_true", help="✓ ok")
+        data = self._list_options_bytes(p)
+        self.assertEqual(data, "version\t1\nopt\t--café\tnoarg\t-\t-\t✓ ok\n".encode())
+
+    def test_short_options_first(self):
+        """Short option strings are written before long ones"""
+        p = FluxArgumentParser(prog="test")
+        p.add_argument("--all", "-a", action="store_true")
+        lines = self._list_options(p)
+        self.assertIn("opt\t-a --all\tnoarg\t-\t-\t-", lines)
+
+    def test_suppressed_option_hidden(self):
+        """Option with suppressed help is written with the hidden flag"""
+        lines = self._list_options(self._make_parser())
+        self.assertIn("opt\t--debug\tnoarg\t-\thidden\t-", lines)
+
+    def test_hidden_alias(self):
+        """Hidden alias is written in a separate record with hidden flag"""
+        lines = self._list_options(self._make_parser())
+        self.assertIn("opt\t--requires\targ\tCONS\t-\t-", lines)
+        self.assertIn("opt\t--require\targ\tCONS\thidden\t-", lines)
+
+    def test_list_options_itself_omitted(self):
+        """--_list_options is not written"""
+        lines = self._list_options(self._make_parser())
+        self.assertFalse(any("_list_options" in line for line in lines))
+
+    def test_list_options_absent_from_help(self):
+        """--_list_options does not appear in --help output"""
+        buf = io.StringIO()
+        self._make_parser().print_help(buf)
+        self.assertNotIn("_list_options", buf.getvalue())
+        buf = io.StringIO()
+        self._make_parser().print_usage(buf)
+        self.assertNotIn("_list_options", buf.getvalue())
+
+    def test_positional_count(self):
+        """nargs of a positional maps to COUNT"""
+        p = FluxArgumentParser(prog="test")
+        p.add_argument("one")
+        p.add_argument("opt", nargs="?")
+        p.add_argument("star", nargs="*")
+        p.add_argument("plus", nargs="+")
+        p.add_argument("two", nargs=2)
+        p.add_argument("single", nargs=1)
+        p.add_argument("rest", nargs=argparse.REMAINDER, help="the rest")
+        self.assertEqual(
+            self._records(p, "arg"),
+            [
+                "arg\tONE\tone\t-\t-",
+                "arg\tOPT\toptional\t-\t-",
+                "arg\tSTAR\tmany\t-\t-",
+                "arg\tPLUS\tmany\t-\t-",
+                "arg\tTWO\tmany\t-\t-",
+                "arg\tSINGLE\tone\t-\t-",
+                "arg\tREST\tmany\tstopopts\tthe rest",
+            ],
+        )
+
+    def test_usage_record(self):
+        """usage is written only when parser.usage is set"""
+        lines = self._list_options(self._make_parser())
+        self.assertEqual(lines[1], "usage\t[OPTIONS] JOBID")
+        p = FluxArgumentParser(prog="test")
+        self.assertEqual(self._records(p, "usage"), [])
+
+    def test_subcommands(self):
+        """Subcommands are listed, aliases as hidden, with no arg record"""
+        p = FluxArgumentParser(prog="flux-demo")
+        subs = p.add_subparsers(dest="cmd", metavar="COMMAND")
+        subs.add_parser("list", aliases=("ls",), help="List %(prog)s things")
+        subs.add_parser("status")
+        subs.add_parser("selftest", help=argparse.SUPPRESS)
+        lines = self._list_options(p)
+        self.assertEqual(
+            [ln for ln in lines if ln.startswith("subcmd\t")],
+            [
+                "subcmd\tlist\t-\tList flux-demo things",
+                "subcmd\tls\thidden\t-",
+                "subcmd\tstatus\t-\t-",
+                "subcmd\tselftest\thidden\t-",
+            ],
+        )
+        self.assertEqual([ln for ln in lines if ln.startswith("arg\t")], [])
+
+    def test_subcommand_description_fallback(self):
+        """Subcommand without help uses the first line of its description"""
+        p = FluxArgumentParser(prog="flux-demo")
+        subs = p.add_subparsers(dest="cmd")
+        subs.add_parser("a", description="\n  First line.  \nSecond line.\n")
+        subs.add_parser("b", help="Help wins", description="Description")
+        subs.add_parser("c", help=None, description="Desc of c")
+        subs.add_parser("d")
+        subs.add_parser("e", description="   \n")
+        subs.add_parser("f", help=argparse.SUPPRESS, description="Secret")
+        self.assertEqual(
+            self._records(p, "subcmd"),
+            [
+                "subcmd\ta\t-\tFirst line.",
+                "subcmd\tb\t-\tHelp wins",
+                "subcmd\tc\t-\tDesc of c",
+                "subcmd\td\t-\t-",
+                "subcmd\te\t-\t-",
+                "subcmd\tf\thidden\t-",
+            ],
+        )
+
+    def test_subparser_describes_itself(self):
+        """CMD SUB --_list_options describes SUB"""
+        p = FluxArgumentParser(prog="flux-demo")
+        p.add_argument("--top", action="store_true")
+        subs = p.add_subparsers(dest="cmd")
+        sub = subs.add_parser("list")
+        sub.add_argument("-a", "--all", action="store_true")
+        lines = self._list_options(p, args=["list"])
+        self.assertIn("opt\t-a --all\tnoarg\t-\t-\t-", lines)
+        self.assertFalse(any("--top" in line for line in lines))
+        lines = self._list_options(p, args=["--top", "list"])
+        self.assertIn("opt\t-a --all\tnoarg\t-\t-\t-", lines)
+
+    def test_fires_before_required_checks(self):
+        """Output is written even if required arguments are missing"""
+        p = FluxArgumentParser(prog="flux-demo")
+        p.add_argument("--req", required=True)
+        subs = p.add_subparsers(dest="cmd")
+        subs.required = True
+        sub = subs.add_parser("list")
+        sub.add_argument("jobid")
+        self.assertEqual(self._list_options(p)[0], "version\t1")
+        self.assertEqual(self._list_options(p, args=["list"])[0], "version\t1")
+
+    def test_stopopts(self):
+        """The first positional of a posix parser and REMAINDER stop options"""
+        p = FluxArgumentParser(prog="test", posix=True)
+        p.add_argument("command", nargs=argparse.REMAINDER, metavar="COMMAND")
+        self.assertEqual(self._records(p, "arg"), ["arg\tCOMMAND\tmany\tstopopts\t-"])
+        p = FluxArgumentParser(prog="test")
+        p.add_argument("key", metavar="KEY")
+        p.add_argument("cmd", nargs=argparse.REMAINDER, metavar="COMMAND")
+        self.assertEqual(
+            self._records(p, "arg"),
+            ["arg\tKEY\tone\t-\t-", "arg\tCOMMAND\tmany\tstopopts\t-"],
+        )
+        p = FluxArgumentParser(prog="test")
+        p.add_argument("src", metavar="SRC")
+        p.add_argument("dst", metavar="DST")
+        self.assertEqual(
+            self._records(p, "arg"),
+            ["arg\tSRC\tone\t-\t-", "arg\tDST\tone\t-\t-"],
+        )
+
+    def test_posix_mode(self):
+        """A posix=True parser writes its description"""
+        p = FluxArgumentParser(prog="flux-run", posix=True)
+        p.add_argument("-n", "--ntasks", type=int, metavar="N")
+        p.add_argument("command", nargs=argparse.REMAINDER, metavar="COMMAND")
+        lines = self._list_options(p, args=["-n4"])
+        self.assertIn("opt\t-n --ntasks\targ\tN\t-\t-", lines)
+        self.assertIn("arg\tCOMMAND\tmany\tstopopts\t-", lines)
+
+    def test_posix_mode_after_command(self):
+        """In posix mode, --_list_options after the command is an argument"""
+        p = FluxArgumentParser(prog="flux-run", posix=True)
+        p.add_argument("command", nargs=argparse.REMAINDER)
+        args = p.parse_args(["hostname", "--_list_options"])
+        self.assertEqual(args.command, ["hostname", "--_list_options"])
+
+    def test_parents(self):
+        """A FluxArgumentParser can be used in parents="""
+        common = FluxArgumentParser(add_help=False)
+        common.add_argument("--common", action="store_true")
+        p = FluxArgumentParser(prog="test", parents=[common])
+        p.add_argument("--own", action="store_true")
+        lines = self._list_options(p)
+        self.assertIn("opt\t--common\tnoarg\t-\t-\t-", lines)
+        self.assertIn("opt\t--own\tnoarg\t-\t-\t-", lines)
+        self.assertFalse(any("_list_options" in line for line in lines))
+        # parents= also works with subparsers
+        p = FluxArgumentParser(prog="test")
+        subs = p.add_subparsers()
+        subs.add_parser("sub", parents=[common])
+        lines = self._list_options(p, args=["sub"])
+        self.assertIn("opt\t--common\tnoarg\t-\t-\t-", lines)
+
+    def _make_rfc_parser(self):
+        """Build the imaginary "flux demo" command of RFC 54"""
+        p = FluxArgumentParser(
+            prog="flux-demo", usage="[OPTIONS] SUBCMD", add_help=False
+        )
+        p.add_argument("-h", "--help", action="help", help="Display this message.")
+        p.add_argument("-q", "--queue", metavar="QUEUE,...", help="Limit to queues")
+        p.add_argument(
+            "--color",
+            nargs="?",
+            choices=("always", "never", "auto"),
+            hidden_aliases=("--colour",),
+            help="Colorize output",
+        )
+        p.add_argument("--test-mode", metavar="N", help=argparse.SUPPRESS)
+        subs = p.add_subparsers(dest="cmd")
+        sub = subs.add_parser(
+            "list",
+            aliases=["ls"],
+            usage="[OPTIONS] [JOBID...]",
+            help="List things",
+            add_help=False,
+        )
+        sub.add_argument("-h", "--help", action="help", help="Display this message.")
+        sub.add_argument("-a", "--all", action="store_true", help="List all")
+        sub.add_argument("jobid", metavar="JOBID", nargs="*")
+        subs.add_parser("exec", help="Run a command")
+        subs.add_parser("selftest", help=argparse.SUPPRESS)
+        return p
+
+    # The RFC 54 examples come from liboptparse. Expected differences:
+    # "exec" has no noopts flag, --color and its alias are optnext and
+    # the alias keeps its help text, and JOBID has no stopopts flag.
+
+    def test_rfc_example_demo(self):
+        """RFC 54 example: flux demo"""
+        rfc = (
+            "version\t1\n"
+            "usage\t[OPTIONS] SUBCMD\n"
+            "opt\t-h --help\tnoarg\t-\t-\tDisplay this message.\n"
+            "opt\t-q --queue\targ\tQUEUE,...\t-\tLimit to queues\n"
+            "opt\t--color\toptarg\talways|never|auto\t-\tColorize output\n"
+            "opt\t--colour\toptarg\talways|never|auto\thidden\t-\n"
+            "opt\t--test-mode\targ\tN\thidden\t-\n"
+            "subcmd\tlist\t-\tList things\n"
+            "subcmd\tls\thidden\t-\n"
+            "subcmd\texec\tnoopts\tRun a command\n"
+            "subcmd\tselftest\thidden\t-\n"
+        )
+        expected = (
+            rfc.replace("subcmd\texec\tnoopts\t", "subcmd\texec\t-\t")
+            .replace("\toptarg\t", "\toptnext\t")
+            .replace("\thidden\t-\n", "\thidden\tColorize output\n", 1)
+        )
+        data = self._list_options_bytes(self._make_rfc_parser())
+        self.assertEqual(data, expected.encode("utf-8"))
+
+    def test_rfc_example_demo_list(self):
+        """RFC 54 example: flux demo list"""
+        rfc = (
+            "version\t1\n"
+            "usage\t[OPTIONS] [JOBID...]\n"
+            "opt\t-h --help\tnoarg\t-\t-\tDisplay this message.\n"
+            "opt\t-a --all\tnoarg\t-\t-\tList all\n"
+            "arg\tJOBID\tmany\tstopopts\t-\n"
+        )
+        expected = rfc.replace("\tstopopts\t", "\t-\t")
+        data = self._list_options_bytes(self._make_rfc_parser(), args=["list"])
+        self.assertEqual(data, expected.encode("utf-8"))
 
 
 if __name__ == "__main__":
