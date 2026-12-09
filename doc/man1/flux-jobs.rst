@@ -44,7 +44,7 @@ OPTIONS
    For default output, do not output column headers and truncation
    warnings.
 
-.. option:: -u, --user=[USERNAME|UID]
+.. option:: -u, --user=USER|all
 
    List jobs for a specific username or userid. Specify *all* for all users.
 

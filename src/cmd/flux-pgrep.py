@@ -154,7 +154,7 @@ def parse_args():
         "-u",
         "--user",
         type=str,
-        metavar="[USERNAME|UID]",
+        metavar="USER|all",
         default=str(os.getuid()),
         help="Limit output to specific username or userid "
         '(Specify "all" for all users)',
