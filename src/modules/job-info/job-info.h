@@ -37,6 +37,8 @@ struct info_ctx {
     zhashx_t *guest_watchers_matchtags; /* matchtag + uuid -> guest_watcher */
     zhashx_t *guest_watchers_uuid_count; /* uuid -> uuid counter */
     zlistx_t *update_watchers;
+    zhashx_t *update_watchers_matchtags; /* matchtag + uuid -> update_watcher */
+    zhashx_t *update_watchers_uuid_count; /* uuid -> uuid counter */
     zhashx_t *index_uw;        /* jobid + key -> update_watcher lookup */
 };
 

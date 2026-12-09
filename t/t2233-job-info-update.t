@@ -12,6 +12,8 @@ INFO_LOOKUP=${FLUX_BUILD_DIR}/t/job-info/info_lookup
 UPDATE_LOOKUP=${FLUX_BUILD_DIR}/t/job-info/update_lookup
 UPDATE_WATCH=${FLUX_BUILD_DIR}/t/job-info/update_watch_stream
 WAITFILE="${SHARNESS_TEST_SRCDIR}/scripts/waitfile.lua"
+WATCHERS="flux python ${SHARNESS_TEST_SRCDIR}/job-info/watchers.py"
+WATCH_CANCEL="flux python ${SHARNESS_TEST_SRCDIR}/job-info/watch_cancel.py"
 
 fj_wait_event() {
 	flux job wait-event --timeout=20 "$@"
@@ -381,6 +383,276 @@ test_expect_success NO_CHAIN_LINT 'job-info: non job owner cannot lookup key (pi
 	unset_userid &&
 	flux cancel $jobid &&
 	wait $watchpid
+'
+
+#
+# disconnect & cancel handling
+#
+
+# N.B. the following tests use held jobs and watch the jobspec key.
+# Running jobs have a job shell that watches R, which would change the
+# update_watchers count when the job ends.
+#
+# ${WATCHERS} creates all watches from a single client (i.e. same
+# sender uuid).  See t/job-info/watchers.py for details.
+
+# Usage: wait_line FILE PATTERN [COUNT]
+wait_line() {
+	${WAITFILE} --count=${3:-1} --timeout=30 --pattern="$2" $1
+}
+
+# A watcher killed without a cancel must be removed on disconnect, and
+# a new watcher on the same job/key must then work.
+test_expect_success NO_CHAIN_LINT 'update-watch: disconnect cleans up watcher' '
+	jobid=$(flux submit --urgency=hold true) &&
+	watchers=$(get_update_watchers)
+	${WATCHERS} update:$jobid:jobspec > uwdisc1.out &
+	pid=$! &&
+	test_when_finished "kill -9 $pid 2>/dev/null || :" &&
+	wait_update_watchers $((watchers+1)) &&
+	wait_line uwdisc1.out "^0: .*duration" &&
+	kill -9 $pid &&
+	! wait $pid &&
+	wait_update_watchers $watchers
+	${UPDATE_WATCH} $jobid jobspec > uwdisc1B.out &
+	watchpid=$! &&
+	wait_update_watchers $((watchers+1)) &&
+	wait_line uwdisc1B.out "duration" &&
+	flux cancel $jobid &&
+	wait $watchpid &&
+	wait_update_watchers $watchers
+'
+
+# Disconnects from clients that have no update watchers (flux job info,
+# flux module stats, etc.) must not affect existing watchers, which
+# must continue to receive updates.
+test_expect_success NO_CHAIN_LINT 'update-watch: disconnect from non-watcher does not affect watchers' '
+	jobid=$(flux submit --urgency=hold true) &&
+	watchers=$(get_update_watchers)
+	${WATCHERS} update:$jobid:jobspec update:$jobid:jobspec > uwdisc2.out &
+	pid=$! &&
+	test_when_finished "kill -9 $pid 2>/dev/null || :"
+	${UPDATE_WATCH} $jobid jobspec > uwdisc2B.out &
+	watchpid=$! &&
+	wait_update_watchers $((watchers+3)) &&
+	wait_line uwdisc2.out "^0: .*duration" &&
+	wait_line uwdisc2.out "^1: .*duration" &&
+	wait_line uwdisc2B.out "duration" &&
+	flux job info $jobid jobspec > /dev/null &&
+	${INFO_LOOKUP} $jobid jobspec > /dev/null &&
+	flux module stats job-info > /dev/null &&
+	test $(get_update_watchers) -eq $((watchers+3)) &&
+	flux update $jobid duration=100s &&
+	wait_line uwdisc2.out "^0: .*100.0" &&
+	wait_line uwdisc2.out "^1: .*100.0" &&
+	wait_line uwdisc2B.out "100.0" &&
+	kill -9 $pid &&
+	! wait $pid &&
+	wait_update_watchers $((watchers+1)) &&
+	flux update $jobid duration=200s &&
+	wait_line uwdisc2B.out "200.0" &&
+	flux cancel $jobid &&
+	wait $watchpid &&
+	wait_update_watchers $watchers
+'
+
+# A cancel from a client with no update watchers must not cancel
+# another client watch, even if the matchtag value is the same.
+test_expect_success NO_CHAIN_LINT 'update-watch: cancel from non-watcher does not affect watchers' '
+	jobid=$(flux submit --urgency=hold true) &&
+	watchers=$(get_update_watchers)
+	${UPDATE_WATCH} $jobid jobspec > uwcancel1.out &
+	watchpid=$! &&
+	wait_update_watchers $((watchers+1)) &&
+	wait_line uwcancel1.out "duration" &&
+	${WATCH_CANCEL} job-info.update-watch-cancel 1 2 3 4 5 &&
+	test $(get_update_watchers) -eq $((watchers+1)) &&
+	flux update $jobid duration=100s &&
+	wait_line uwcancel1.out "100.0" &&
+	flux cancel $jobid &&
+	wait $watchpid &&
+	wait_update_watchers $watchers
+'
+
+# A cancel from a watcher with an unknown matchtag must not cancel
+# any of its watches.
+test_expect_success NO_CHAIN_LINT 'update-watch: cancel with unknown matchtag does not affect watchers' '
+	jobid=$(flux submit --urgency=hold true) &&
+	watchers=$(get_update_watchers)
+	${WATCHERS} update:$jobid:jobspec > uwcancel2.out &
+	pid=$! &&
+	test_when_finished "kill -9 $pid 2>/dev/null || :" &&
+	wait_update_watchers $((watchers+1)) &&
+	wait_line uwcancel2.out "^0: .*duration" &&
+	kill -s USR2 $pid &&
+	flux update $jobid duration=100s &&
+	wait_line uwcancel2.out "^0: .*100.0" &&
+	test $(get_update_watchers) -eq $((watchers+1)) &&
+	kill -9 $pid &&
+	! wait $pid &&
+	wait_update_watchers $watchers &&
+	flux cancel $jobid
+'
+
+# A cancel sent to eventlog-watch-cancel with the matchtag of an
+# update watch must not cancel the update watch.
+test_expect_success NO_CHAIN_LINT 'update-watch: eventlog-watch-cancel does not cancel update watch' '
+	jobid=$(flux submit --urgency=hold true) &&
+	watchers=$(get_update_watchers)
+	${WATCHERS} update:$jobid:jobspec > uwcancel4.out &
+	pid=$! &&
+	test_when_finished "kill -9 $pid 2>/dev/null || :" &&
+	wait_update_watchers $((watchers+1)) &&
+	wait_line uwcancel4.out "^0: .*duration" &&
+	echo "0 job-info.eventlog-watch-cancel" > cancel &&
+	kill -s USR1 $pid &&
+	flux update $jobid duration=100s &&
+	wait_line uwcancel4.out "^0: .*100.0" &&
+	test_must_fail grep "^0: done" uwcancel4.out &&
+	kill -9 $pid &&
+	! wait $pid &&
+	wait_update_watchers $watchers &&
+	flux cancel $jobid
+'
+
+# One client has two watches on the same job/key.  Canceling one must
+# leave the other running, and the remaining watch must still be
+# cleaned up on disconnect, i.e. the per-sender count was decremented
+# exactly once.
+test_expect_success NO_CHAIN_LINT 'update-watch: cancel one of two watches from same client' '
+	jobid=$(flux submit --urgency=hold true) &&
+	watchers=$(get_update_watchers)
+	${WATCHERS} update:$jobid:jobspec update:$jobid:jobspec > uwcancel3.out &
+	pid=$! &&
+	test_when_finished "kill -9 $pid 2>/dev/null || :" &&
+	wait_update_watchers $((watchers+2)) &&
+	wait_line uwcancel3.out "^0: .*duration" &&
+	wait_line uwcancel3.out "^1: .*duration" &&
+	echo 0 > cancel &&
+	kill -s USR1 $pid &&
+	wait_line uwcancel3.out "^0: done" &&
+	wait_update_watchers $((watchers+1)) &&
+	flux update $jobid duration=100s &&
+	wait_line uwcancel3.out "^1: .*100.0" &&
+	test $(grep -c "^0: " uwcancel3.out) -eq 3 &&
+	kill -9 $pid &&
+	! wait $pid &&
+	wait_update_watchers $watchers &&
+	flux cancel $jobid
+'
+
+# All watches from one client are canceled, the count must return to
+# baseline without a disconnect.
+test_expect_success NO_CHAIN_LINT 'update-watch: cancel all watches from same client' '
+	jobid1=$(flux submit --urgency=hold true) &&
+	jobid2=$(flux submit --urgency=hold true) &&
+	watchers=$(get_update_watchers)
+	${WATCHERS} update:$jobid1:jobspec update:$jobid1:jobspec \
+		update:$jobid2:jobspec > uwcancel5.out &
+	pid=$! &&
+	test_when_finished "kill -9 $pid 2>/dev/null || :" &&
+	wait_update_watchers $((watchers+3)) &&
+	wait_line uwcancel5.out "^[012]: .*duration" 3 &&
+	printf "0\n1\n2\n" > cancel &&
+	kill -s USR1 $pid &&
+	wait_line uwcancel5.out "^[012]: done" 3 &&
+	wait_update_watchers $watchers &&
+	kill -9 $pid &&
+	! wait $pid &&
+	flux cancel $jobid1 $jobid2
+'
+
+# A cancel sent while the initial lookup may still be in progress
+# must still be handled.
+test_expect_success NO_CHAIN_LINT 'update-watch: cancel immediately after watch' '
+	jobid=$(flux submit --urgency=hold true) &&
+	watchers=$(get_update_watchers) &&
+	echo 0 > cancel
+	${WATCHERS} update:$jobid:jobspec > uwcancel6.out &
+	pid=$! &&
+	test_when_finished "kill -9 $pid 2>/dev/null || :" &&
+	wait_line uwcancel6.out "^0: started" &&
+	kill -s USR1 $pid &&
+	wait_line uwcancel6.out "^0: done" &&
+	wait_update_watchers $watchers &&
+	kill -9 $pid &&
+	! wait $pid &&
+	flux cancel $jobid
+'
+
+# One client watches two jobs.  After one watch ends because its job
+# ended, the remaining watch must still be cleaned up on disconnect.
+test_expect_success NO_CHAIN_LINT 'update-watch: disconnect cleans up remaining watcher' '
+	jobid1=$(flux submit --urgency=hold true) &&
+	jobid2=$(flux submit --urgency=hold true) &&
+	watchers=$(get_update_watchers)
+	${WATCHERS} update:$jobid1:jobspec update:$jobid2:jobspec > uwdisc3.out &
+	pid=$! &&
+	test_when_finished "kill -9 $pid 2>/dev/null || :" &&
+	wait_update_watchers $((watchers+2)) &&
+	wait_line uwdisc3.out "^1: .*duration" &&
+	flux cancel $jobid1 &&
+	wait_line uwdisc3.out "^0: done" &&
+	wait_update_watchers $((watchers+1)) &&
+	flux job info $jobid2 jobspec > /dev/null &&
+	test $(get_update_watchers) -eq $((watchers+1)) &&
+	kill -9 $pid &&
+	! wait $pid &&
+	wait_update_watchers $watchers &&
+	flux cancel $jobid2
+'
+
+# One client watch ends, dropping its per-sender count to zero.  It
+# then creates a new watch, which must be cleaned up on disconnect.
+test_expect_success NO_CHAIN_LINT 'update-watch: disconnect cleans up watcher after count reached zero' '
+	jobid1=$(flux submit --urgency=hold true) &&
+	jobid2=$(flux submit --urgency=hold true) &&
+	watchers=$(get_update_watchers)
+	${WATCHERS} --serial update:$jobid1:jobspec update:$jobid2:jobspec \
+		> uwdisc4.out &
+	pid=$! &&
+	test_when_finished "kill -9 $pid 2>/dev/null || :" &&
+	wait_update_watchers $((watchers+1)) &&
+	wait_line uwdisc4.out "^0: .*duration" &&
+	flux cancel $jobid1 &&
+	wait_line uwdisc4.out "^0: done" &&
+	wait_line uwdisc4.out "^1: .*duration" &&
+	wait_update_watchers $((watchers+1)) &&
+	kill -9 $pid &&
+	! wait $pid &&
+	wait_update_watchers $watchers &&
+	flux cancel $jobid2
+'
+
+# One client watch fails its initial lookup (no such job).  Its other
+# watch must still be cleaned up on disconnect.
+test_expect_success NO_CHAIN_LINT 'update-watch: disconnect cleans up watcher after failed watch' '
+	jobid=$(flux submit --urgency=hold true) &&
+	watchers=$(get_update_watchers)
+	${WATCHERS} update:42:jobspec update:$jobid:jobspec > uwdisc5.out &
+	pid=$! &&
+	test_when_finished "kill -9 $pid 2>/dev/null || :" &&
+	wait_line uwdisc5.out "^0: error" &&
+	wait_line uwdisc5.out "^1: .*duration" &&
+	wait_update_watchers $((watchers+1)) &&
+	kill -9 $pid &&
+	! wait $pid &&
+	wait_update_watchers $watchers &&
+	flux cancel $jobid
+'
+
+# Disconnect while the initial lookup may still be in progress.
+test_expect_success NO_CHAIN_LINT 'update-watch: disconnect immediately after watch' '
+	jobid=$(flux submit --urgency=hold true) &&
+	watchers=$(get_update_watchers)
+	${WATCHERS} update:$jobid:jobspec update:$jobid:jobspec > uwdisc6.out &
+	pid=$! &&
+	test_when_finished "kill -9 $pid 2>/dev/null || :" &&
+	wait_line uwdisc6.out "^1: started" &&
+	kill -9 $pid &&
+	! wait $pid &&
+	wait_update_watchers $watchers &&
+	flux cancel $jobid
 '
 
 #
