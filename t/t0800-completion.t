@@ -450,6 +450,29 @@ test_expect_success 'job attach: completes with jobids' '
     run_completion "flux job attach " &&
     completion_has "ƒ111111111"
 '
+test_expect_success 'cancel: does not offer a jobid already given' '
+    run_completion "flux cancel ƒ111111111 " &&
+    completion_lacks "ƒ111111111" &&
+    completion_has "ƒ222222222"
+'
+test_expect_success 'job kill: does not offer a jobid already given' '
+    run_completion "flux job kill ƒ222222222 " &&
+    completion_lacks "ƒ222222222" &&
+    completion_has "ƒ111111111"
+'
+test_expect_success 'cancel: offers nothing when every jobid is given' '
+    run_completion "flux cancel ƒ111111111 ƒ222222222 " &&
+    completion_empty
+'
+test_expect_success 'cancel: a jobid given in f58plain form is not offered' '
+    run_completion "flux cancel f111111111 " &&
+    completion_lacks "ƒ111111111" &&
+    completion_has "ƒ222222222"
+'
+test_expect_success 'cancel: a jobid being completed is still offered' '
+    run_completion "flux cancel ƒ111111111 ƒ2" &&
+    completion_has "ƒ222222222"
+'
 
 #
 # Queue name completion (stubbed)
@@ -1135,6 +1158,17 @@ test_expect_success BASH4 'auto: positional JOBID completes active jobids' '
 test_expect_success BASH4 'auto: last positional with count many repeats' '
     run_completion "flux autotest list $JOBID_REGULAR " &&
     completion_has "$JOBID_INSTANCE"
+'
+test_expect_success BASH4 'auto: a value given as a positional is not offered' '
+    run_completion "flux autotest list $JOBID_REGULAR " &&
+    completion_lacks "$JOBID_REGULAR" &&
+    run_completion "flux autotest list $JOBID_REGULAR $JOBID_INSTANCE " &&
+    completion_lacks "$JOBID_REGULAR" &&
+    completion_lacks "$JOBID_INSTANCE"
+'
+test_expect_success BASH4 'auto: a value given to an option is still offered' '
+    run_completion "flux autotest list -u $JOBID_REGULAR " &&
+    completion_has "$JOBID_REGULAR"
 '
 test_expect_success BASH4 'auto: USER completes users with active jobs' '
     run_completion "flux autotest list --user=" &&
