@@ -92,6 +92,7 @@ struct option_info {
     unsigned int            autosplit:1;  /* 1 if we auto-split values into */
                                           /* optargs */
     unsigned int            hidden:1; /* Skip option in --help output       */
+    char *                  values;   /* Values for --_list_options, or NULL */
 };
 
 /******************************************************************************
@@ -136,6 +137,7 @@ err:
 static void option_info_destroy (struct option_info *c)
 {
     optparse_option_destroy (c->p_opt);
+    free (c->values);
     if (c->optargs)
         zlist_destroy (&c->optargs);
     c->optarg = NULL;
@@ -689,7 +691,11 @@ static void list_options_opts (optparse_t *p)
                       shortopt,
                       shortopt[0] != '\0' ? " " : "",
                       opt->name);
-            list_options_opt (names, kind, opt->arginfo, o->hidden, opt->usage);
+            list_options_opt (names,
+                              kind,
+                              o->values ? o->values : opt->arginfo,
+                              o->hidden,
+                              opt->usage);
         }
         o = zlist_next (p->option_list);
     }
@@ -1437,6 +1443,22 @@ optparse_err_t optparse_remove_option (optparse_t *p, const char *name)
         return OPTPARSE_FAILURE;
     zlist_remove (p->option_list, o);
 
+    return OPTPARSE_SUCCESS;
+}
+
+optparse_err_t optparse_set_option_values (optparse_t *p,
+                                           const char *name,
+                                           const char *values)
+{
+    struct option_info *o;
+    char *s = NULL;
+
+    if (!p || !(o = find_option_info (p, name)) || o->p_opt->has_arg == 0)
+        return OPTPARSE_BAD_ARG;
+    if (values && !(s = strdup (values)))
+        return OPTPARSE_NOMEM;
+    free (o->values);
+    o->values = s;
     return OPTPARSE_SUCCESS;
 }
 
