@@ -47,11 +47,11 @@ OPTIONS
    protect against watching too many jobs with the :option:`--all` option. The
    limit can be disabled with :option:`--count=0`.
 
-.. option:: --since=WHEN
+.. option:: --since=TIMESTAMP
 
    Limit output to jobs that have been active since a given timestamp.
    This option implies :option:`-a` if no other :option:`--filter` options are
-   specified.  If *WHEN* begins with ``-`` character, then the remainder is
+   specified.  If *TIMESTAMP* begins with ``-`` character, then the remainder is
    considered to be a an offset in Flux standard duration (RFC 23). Otherwise,
    any datetime expression accepted by the Python `parsedatetime
    <https://github.com/bear/parsedatetime>`_ module is accepted. Examples:

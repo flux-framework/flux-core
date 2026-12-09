@@ -256,9 +256,9 @@ def parse_args():
         "--since",
         action=FilterAction,
         type=str,
-        metavar="WHEN",
+        metavar="TIMESTAMP",
         default=0.0,
-        help="Include jobs that have become inactive since WHEN. "
+        help="Include jobs that have become inactive since TIMESTAMP. "
         + "(implies -a if no other --filter option is specified)",
     )
     parser.add_argument(
