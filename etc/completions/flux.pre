@@ -3661,9 +3661,24 @@ _flux_core()
         _flux_broker $subcmd
         ;;
     python)
-        # reset to defaults and let readline take over
-        compopt -o default
-        COMPREPLY=()
+        # flux python runs python: complete the words after it as a
+        # python command line
+        local i
+        for ((i = 1; i < COMP_CWORD; i++)); do
+            [[ ${COMP_WORDS[i]} == python ]] && break
+        done
+        if ((i < COMP_CWORD)); then
+            # Complete for python3, which is on PATH more often than python.
+            # Copy COMP_WORDS first: bash 4.3 to 5.0 cannot initialize a
+            # local array from the global array of the same name.
+            local -a _flux_cw=("${COMP_WORDS[@]}")
+            local -a COMP_WORDS=("${_flux_cw[@]}")
+            type -P python3 >/dev/null && COMP_WORDS[i]=python3
+            _flux_command_offset "$i"
+        else
+            compopt -o default
+            COMPREPLY=()
+        fi
         ;;
     python[0-9]*.[0-9]*|python-version)
         _flux_python3 $subcmd
