@@ -157,7 +157,12 @@ class JobValidator:
             "Options provided by plugins"
         )
         self.parser_group.add_argument(
-            "--plugins", hidden_aliases=("--plugin",), action="append", default=[]
+            "--plugins",
+            hidden_aliases=("--plugin",),
+            action="append",
+            default=[],
+            metavar="PLUGIN,...",
+            help="Load validator plugins, as a comma-separated list",
         )
 
         #  Parse provided argv, but only parse known args, save
