@@ -2965,6 +2965,20 @@ _flux_arg_record()
     fi
 }
 
+# Complete the words from index $1 of COMP_WORDS as a command line of
+# their own, with the completion of the command named there.
+_flux_command_offset()
+{
+    if declare -F _comp_command_offset >/dev/null; then
+        _comp_command_offset "$1"
+    elif declare -F _command_offset >/dev/null; then
+        _command_offset "$1"
+    else
+        COMPREPLY=()
+        compopt -o default -o bashdefault 2>/dev/null
+    fi
+}
+
 # Apply the RFC 54 type grammar to value description $1. Set these
 # variables of the caller:
 #   _flux_tnames  array of type names
@@ -3266,16 +3280,17 @@ _flux_complete_auto()
     local IFS=$' \t\n'
     local -a _flux_words _flux_chain _flux_sc
     local -a _flux_onames _flux_okind _flux_otype _flux_ohidden
-    local -a _flux_atype _flux_anum _flux_astop _flux_given
+    local -a _flux_atype _flux_anum _flux_astop _flux_given _flux_widx
     local _flux_snames _flux_snoopts _flux_shidden _flux_spec _flux_oi
     local _flux_opt="" _flux_argn="" _flux_cur="" _flux_arg_repeat=""
     local _flux_cmds=${cmds-$(__get_flux_subcommands)}
     local _flux_posonly="" _flux_npos=0 _flux_valopt="" _flux_last
-    local _flux_maybeopt="" _flux_r
+    local _flux_maybeopt="" _flux_cmdword="" _flux_r
     local _flux_w _flux_i _flux_n _flux_t _flux_rest
 
-    # Copy the words up to the current one. bash may split --opt=val into
-    # the three words --opt, = and val: join them again.
+    # Copy the words up to the current one, and their indexes in COMP_WORDS
+    # to _flux_widx. bash may split --opt=val into the three words --opt, =
+    # and val: join them again.
     for ((_flux_i = 0; _flux_i <= COMP_CWORD; _flux_i++)); do
         _flux_w=${COMP_WORDS[_flux_i]}
         _flux_n=${#_flux_words[@]}
@@ -3289,6 +3304,7 @@ _flux_complete_auto()
             continue
         fi
         _flux_words+=("$_flux_w")
+        _flux_widx+=("$_flux_i")
     done
     _flux_last=$((${#_flux_words[@]} - 1))
 
@@ -3402,10 +3418,15 @@ _flux_complete_auto()
             fi
         fi
         # The arg record that the word matches. If it has the stopopts
-        # flag, all later words are positional.
+        # flag, all later words are positional. If its type is COMMAND,
+        # the later words are the command line of that command.
         _flux_arg_record "$_flux_npos"
         if [[ -n $_flux_r && -n ${_flux_astop[_flux_r]} ]]; then
             _flux_posonly=1
+            if [[ -z $_flux_cmdword && ${_flux_atype[_flux_r]} == COMMAND ]]
+            then
+                _flux_cmdword=$_flux_i
+            fi
         fi
         _flux_npos=$((_flux_npos + 1))
         _flux_given+=("$_flux_w")
@@ -3432,6 +3453,12 @@ _flux_complete_auto()
         _flux_oi=$_flux_valopt
         _flux_set_opt
         _flux_complete_value "${_flux_otype[_flux_valopt]}" "$_flux_w"
+        return 0
+    fi
+
+    # The arguments of a command named by a COMMAND argument
+    if [[ -n $_flux_cmdword ]]; then
+        _flux_command_offset "${_flux_widx[_flux_cmdword]}"
         return 0
     fi
 
