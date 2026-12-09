@@ -1114,6 +1114,19 @@ test_expect_success BASH4 'auto: stopopts: words after COMMAND complete for it' 
         completion_is "offset=3:hostname"
     )
 '
+test_expect_success 'python: words after python complete for python' '
+    py=python &&
+    if type -P python3 >/dev/null; then py=python3; fi &&
+    (
+        _comp_command_offset() {
+            COMPREPLY=("offset=$1:${COMP_WORDS[$1]}")
+        } &&
+        run_completion "flux python -" &&
+        completion_is "offset=1:$py" &&
+        run_completion "flux python -m json " &&
+        completion_is "offset=1:$py"
+    )
+'
 test_expect_success BASH4 'auto: stopopts: without bash-completion, files' '
     rm -f compopt.log &&
     run_completion "flux autotest exec hostname -" &&
