@@ -131,6 +131,31 @@ _flux_id_fmt()
     echo "${fmt}"
 }
 
+# Remove from COMPREPLY each candidate equal to one of the arguments, so
+# that a value already on the command line is not offered again. A job ID
+# may be written with a leading f instead of ƒ (see _flux_id_fmt): the two
+# forms are equal here.
+_flux_drop_words()
+{
+    local -a keep
+    local c w
+    (($# > 0)) || return 0
+    for c in ${COMPREPLY[@]+"${COMPREPLY[@]}"}; do
+        for w in "$@"; do
+            [[ ${c/#ƒ/f} == "${w/#ƒ/f}" ]] && continue 2
+        done
+        keep+=("$c")
+    done
+    COMPREPLY=(${keep[@]+"${keep[@]}"})
+}
+
+# Drop candidates equal to a word before the current one
+_flux_drop_given()
+{
+    ((COMP_CWORD > 1)) || return 0
+    _flux_drop_words "${COMP_WORDS[@]:1:COMP_CWORD-1}"
+}
+
 _flux_active_instances()
 {
     flux jobs -no "$(_flux_id_fmt $1) {uri}" | awk '!($2 == "None") {print $1}'
@@ -190,6 +215,7 @@ _flux_cancel()
         #  Attempt to substitute an active jobid
         active_jobs=$(flux jobs -no $(_flux_id_fmt $cur))
         COMPREPLY=( $(compgen -W "${active_jobs}" -- "$cur") )
+        _flux_drop_given
         return 0
     fi
     COMPREPLY=( $(compgen -W "${OPTS} -h --help" -- "$cur") )
@@ -213,6 +239,7 @@ _flux_update()
         #  Attempt to substitute an active jobid
         active_jobs="$(flux jobs -no $(_flux_id_fmt $cur))"
         COMPREPLY=( $(compgen -W "${active_jobs}" -- "$cur") )
+        _flux_drop_given
         return 0
     fi
     COMPREPLY=( $(compgen -W "${OPTS} -h --help" -- "$cur") )
@@ -257,6 +284,7 @@ _flux_hostlist()
         jobs="$(flux jobs -ano $(_flux_id_fmt $cur))"
         sources="local instance avail stdin $jobs"
         COMPREPLY=( $(compgen -W "$sources $jobs" -- "$cur") )
+        _flux_drop_given
         return 0
     fi
     COMPREPLY=( $(compgen -W "${OPTS} -h --help" -- "$cur") )
@@ -870,6 +898,7 @@ _flux_job()
                 #  These commands take active jobids by default:
                 active_jobs=$(flux jobs -no $(_flux_id_fmt $cur))
                 COMPREPLY=( $(compgen -W "${active_jobs}" -- "$cur") )
+                _flux_drop_given
                 return 0
             fi
         fi
@@ -1670,6 +1699,7 @@ _flux_pstree()
     if [[ $cur != -* ]]; then
         active_jobs=$(flux jobs -no $(_flux_id_fmt $cur))
         COMPREPLY=( $(compgen -W "${active_jobs}" -- "$cur") )
+        _flux_drop_given
         return 0
     fi
     COMPREPLY=( $(compgen -W "${OPTS} -h --help" -- "$cur") )
@@ -1700,6 +1730,7 @@ _flux_watch()
         #  Attempt to substitute an active jobid
         active_jobs=$(flux jobs -no $(_flux_id_fmt $cur))
         COMPREPLY=( $(compgen -W "${active_jobs}" -- "$cur") )
+        _flux_drop_given
         return 0
     fi
 
@@ -2356,6 +2387,7 @@ _flux_uri()
         #  Attempt to substitute an active jobid
         active_jobs=$(flux jobs -no $(_flux_id_fmt $cur))
         COMPREPLY=( $(compgen -W "${active_jobs}" -- "$cur") )
+        _flux_drop_given
         return 0
     fi
 
@@ -3234,7 +3266,7 @@ _flux_complete_auto()
     local IFS=$' \t\n'
     local -a _flux_words _flux_chain _flux_sc
     local -a _flux_onames _flux_okind _flux_otype _flux_ohidden
-    local -a _flux_atype _flux_anum _flux_astop
+    local -a _flux_atype _flux_anum _flux_astop _flux_given
     local _flux_snames _flux_snoopts _flux_shidden _flux_spec _flux_oi
     local _flux_opt="" _flux_argn="" _flux_cur="" _flux_arg_repeat=""
     local _flux_cmds=${cmds-$(__get_flux_subcommands)}
@@ -3376,6 +3408,7 @@ _flux_complete_auto()
             _flux_posonly=1
         fi
         _flux_npos=$((_flux_npos + 1))
+        _flux_given+=("$_flux_w")
     done
     _flux_w=${_flux_words[_flux_last]}
 
@@ -3445,6 +3478,8 @@ _flux_complete_auto()
         # completion
         compopt -o default -o bashdefault 2>/dev/null
     fi
+    # Do not offer a value already given as a positional argument
+    _flux_drop_words ${_flux_given[@]+"${_flux_given[@]}"}
     COMPREPLY+=("${_flux_sc[@]}")
     return 0
 }
