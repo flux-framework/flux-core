@@ -74,7 +74,7 @@ The following options are common to most sub-commands:
 
   Display help on this sub-command.
 
-.. option:: -N, --namespace=NAME
+.. option:: -N, --namespace=NAMESPACE
 
   Specify an alternate namespace.  By default, the primary KVS namespace
   or the value of :envvar:`FLUX_KVS_NAMESPACE` is used.
@@ -297,7 +297,7 @@ link
 Create a new name for *target*, similar to a symbolic link.  *target* does not
 have to exist.  If *linkname* exists, it is overwritten.
 
-.. option:: -T, --target-namespace=NAME
+.. option:: -T, --target-namespace=NAMESPACE
 
   Specify an alternate namespace for *target*.  By default, *target* is
   in the same namespace as *linkname*.
@@ -369,12 +369,12 @@ copy
 Copy *source* key to *destination* key.  If a directory is copied, a new
 reference is created.
 
-.. option:: -S, --src-namespace=NAME
+.. option:: -S, --src-namespace=NAMESPACE
 
   Specify the source namespace.  By default, the primary KVS namespace
   or the value of :envvar:`FLUX_KVS_NAMESPACE` is used.
 
-.. option:: -D, --dst-namespace=NAME
+.. option:: -D, --dst-namespace=NAMESPACE
 
   Specify the destination namespace.  By default, the primary KVS namespace
   or the value of :envvar:`FLUX_KVS_NAMESPACE` is used.
@@ -386,12 +386,12 @@ move
 
 Copy *source* key to *destination* key and unlink *source*.
 
-.. option:: -S, --src-namespace=NAME
+.. option:: -S, --src-namespace=NAMESPACE
 
   Specify the source namespace.  By default, the primary KVS namespace
   or the value of :envvar:`FLUX_KVS_NAMESPACE` is used.
 
-.. option:: -D, --dst-namespace=NAME
+.. option:: -D, --dst-namespace=NAMESPACE
 
   Specify the destination namespace.  By default, the primary KVS namespace
   or the value of :envvar:`FLUX_KVS_NAMESPACE` is used.

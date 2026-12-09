@@ -36,7 +36,7 @@ struct optparse_option submit_opts[] =  {
     { .name = "urgency", .key = 'u', .has_arg = 1, .arginfo = "N",
       .usage = "Set job urgency (0-31), hold=0, default=16, expedite=31",
     },
-    { .name = "flags", .key = 'f', .has_arg = 1,
+    { .name = "flags", .key = 'f', .has_arg = 1, .arginfo = "FLAG,...",
       .flags = OPTPARSE_OPT_AUTOSPLIT,
       .usage = "Set submit comma-separated flags (e.g. debug, waitable)",
     },

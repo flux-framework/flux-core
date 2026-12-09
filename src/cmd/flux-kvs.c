@@ -58,9 +58,11 @@ static void dump_kvs_dir (const flux_kvsdir_t *dir, int maxcol,
 
 static struct optparse_option readlink_opts[] =  {
     { .name = "namespace", .key = 'N', .has_arg = 1,
+      .arginfo = "NAMESPACE",
       .usage = "Specify KVS namespace to use.",
     },
     { .name = "at", .key = 'a', .has_arg = 1,
+      .arginfo = "TREEOBJ",
       .usage = "Lookup relative to RFC 11 snapshot reference",
     },
     { .name = "namespace-only", .key = 'o', .has_arg = 0,
@@ -74,6 +76,7 @@ static struct optparse_option readlink_opts[] =  {
 
 static struct optparse_option get_opts[] =  {
     { .name = "namespace", .key = 'N', .has_arg = 1,
+      .arginfo = "NAMESPACE",
       .usage = "Specify KVS namespace to use.",
     },
     { .name = "raw", .key = 'r', .has_arg = 0,
@@ -83,6 +86,7 @@ static struct optparse_option get_opts[] =  {
       .usage = "Show RFC 11 object",
     },
     { .name = "at", .key = 'a', .has_arg = 1,
+      .arginfo = "TREEOBJ",
       .usage = "Lookup relative to RFC 11 snapshot reference",
     },
     { .name = "label", .key = 'l', .has_arg = 0,
@@ -114,6 +118,7 @@ static struct optparse_option get_opts[] =  {
 
 static struct optparse_option put_opts[] =  {
     { .name = "namespace", .key = 'N', .has_arg = 1,
+      .arginfo = "NAMESPACE",
       .usage = "Specify KVS namespace to use.",
     },
     { .name = "treeobj-root", .key = 'O', .has_arg = 0,
@@ -145,6 +150,7 @@ static struct optparse_option put_opts[] =  {
 
 static struct optparse_option dir_opts[] =  {
     { .name = "namespace", .key = 'N', .has_arg = 1,
+      .arginfo = "NAMESPACE",
       .usage = "Specify KVS namespace to use.",
     },
     { .name = "recursive", .key = 'R', .has_arg = 0,
@@ -154,9 +160,11 @@ static struct optparse_option dir_opts[] =  {
       .usage = "List directory entries and not values",
     },
     { .name = "width", .key = 'w', .has_arg = 1,
+      .arginfo = "N",
       .usage = "Set output width to COLS.  0 means no limit",
     },
     { .name = "at", .key = 'a', .has_arg = 1,
+      .arginfo = "TREEOBJ",
       .usage = "Lookup relative to RFC 11 snapshot reference",
     },
     OPTPARSE_TABLE_END
@@ -164,6 +172,7 @@ static struct optparse_option dir_opts[] =  {
 
 static struct optparse_option ls_opts[] =  {
     { .name = "namespace", .key = 'N', .has_arg = 1,
+      .arginfo = "NAMESPACE",
       .usage = "Specify KVS namespace to use.",
     },
     { .name = "recursive", .key = 'R', .has_arg = 0,
@@ -173,6 +182,7 @@ static struct optparse_option ls_opts[] =  {
       .usage = "List directory instead of contents",
     },
     { .name = "width", .key = 'w', .has_arg = 1,
+      .arginfo = "N",
       .usage = "Set output width to COLS.  0 means no limit",
     },
     { .name = "1", .key = '1', .has_arg = 0,
@@ -186,6 +196,7 @@ static struct optparse_option ls_opts[] =  {
 
 static struct optparse_option unlink_opts[] =  {
     { .name = "namespace", .key = 'N', .has_arg = 1,
+      .arginfo = "NAMESPACE",
       .usage = "Specify KVS namespace to use.",
     },
     { .name = "treeobj-root", .key = 'O', .has_arg = 0,
@@ -208,6 +219,7 @@ static struct optparse_option unlink_opts[] =  {
 
 static struct optparse_option getroot_opts[] =  {
     { .name = "namespace", .key = 'N', .has_arg = 1,
+      .arginfo = "NAMESPACE",
       .usage = "Specify KVS namespace to use.",
     },
     { .name = "sequence", .key = 's', .has_arg = 0,
@@ -224,9 +236,11 @@ static struct optparse_option getroot_opts[] =  {
 
 static struct optparse_option copy_opts[] =  {
     { .name = "src-namespace", .key = 'S', .has_arg = 1,
+      .arginfo = "NAMESPACE",
       .usage = "Specify source key's namespace",
     },
     { .name = "dst-namespace", .key = 'D', .has_arg = 1,
+      .arginfo = "NAMESPACE",
       .usage = "Specify destination key's namespace",
     },
     OPTPARSE_TABLE_END
@@ -234,9 +248,11 @@ static struct optparse_option copy_opts[] =  {
 
 static struct optparse_option link_opts[] =  {
     { .name = "namespace", .key = 'N', .has_arg = 1,
+      .arginfo = "NAMESPACE",
       .usage = "Specify link's namespace.",
     },
     { .name = "target-namespace", .key = 'T', .has_arg = 1,
+      .arginfo = "NAMESPACE",
       .usage = "Specify target's namespace",
     },
     { .name = "treeobj-root", .key = 'O', .has_arg = 0,
@@ -253,6 +269,7 @@ static struct optparse_option link_opts[] =  {
 
 static struct optparse_option mkdir_opts[] =  {
     { .name = "namespace", .key = 'N', .has_arg = 1,
+      .arginfo = "NAMESPACE",
       .usage = "Specify KVS namespace to use.",
     },
     { .name = "treeobj-root", .key = 'O', .has_arg = 0,
@@ -269,6 +286,7 @@ static struct optparse_option mkdir_opts[] =  {
 
 static struct optparse_option namespace_opt[] =  {
     { .name = "namespace", .key = 'N', .has_arg = 1,
+      .arginfo = "NAMESPACE",
       .usage = "Specify KVS namespace to use.",
     },
     OPTPARSE_TABLE_END
@@ -2224,6 +2242,7 @@ int cmd_eventlog_wait_event (optparse_t *p, int argc, char **argv)
 
 static struct optparse_option eventlog_append_opts[] =  {
     { .name = "namespace", .key = 'N', .has_arg = 1,
+      .arginfo = "NAMESPACE",
       .usage = "Specify KVS namespace to use.",
     },
     { .name = "timestamp", .key = 't', .has_arg = 1, .arginfo = "SECONDS",
@@ -2234,6 +2253,7 @@ static struct optparse_option eventlog_append_opts[] =  {
 
 static struct optparse_option eventlog_get_opts[] =  {
     { .name = "namespace", .key = 'N', .has_arg = 1,
+      .arginfo = "NAMESPACE",
       .usage = "Specify KVS namespace to use.",
     },
     { .name = "waitcreate", .key = 'W', .has_arg = 0,
@@ -2264,6 +2284,7 @@ static struct optparse_option eventlog_get_opts[] =  {
 
 static struct optparse_option eventlog_wait_event_opts[] =  {
     { .name = "namespace", .key = 'N', .has_arg = 1,
+      .arginfo = "NAMESPACE",
       .usage = "Specify KVS namespace to use.",
     },
     { .name = "waitcreate", .key = 'W', .has_arg = 0,

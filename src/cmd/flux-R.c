@@ -86,6 +86,7 @@ static struct optparse_option encode_opts[] = {
     },
     { .name = "xml", .key = 'f',
       .has_arg = 1,
+      .arginfo = "FILE",
       .usage = "Generate child resources from hwloc XML",
     },
     OPTPARSE_TABLE_END
