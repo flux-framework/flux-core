@@ -789,25 +789,6 @@ census_walk() {
     done
 }
 
-# probe_all ARGS... -- check that 'flux ARGS...' and all its subcommands
-# answer --_list_options. Print the commands that do not.
-probe_all() {
-    local spec sub subs="" noopts="" kind name flags rest
-    spec=$(flux "$@" --_list_options </dev/null 2>/dev/null)
-    if [[ ${spec%%$'\n'*} != $'version\t1' ]]; then
-        echo "$*"
-        return
-    fi
-    while IFS=$'\t' read -r kind name flags rest; do
-        [[ $kind == subcmd ]] || continue
-        [[ ,$flags, == *,noopts,* ]] && continue
-        subs+="$name "
-    done <<< "$spec"
-    for sub in $subs; do
-        probe_all "$@" "$sub"
-    done
-}
-
 # The automatic completion driver requires bash 4 or later
 test "${BASH_VERSINFO[0]}" -ge 4 && test_set_prereq BASH4
 
@@ -1783,24 +1764,16 @@ test_expect_success 'auto: type census matches the reviewed list' '
 '
 
 #
-# Conformance: every command answers --_list_options, at every level
+# Conformance: every command that completion may probe has an RFC 54
+# description at every level, with no broker available
 #
-test_expect_success 'auto: every command answers or is never probed' '
+test_expect_success 'auto: every command passes optlint' '
+    cmds= &&
     for cmd in $(FLUX_EXEC_PATH=$ORIG_EXEC_PATH __get_flux_subcommands); do
-        _flux_is_noprobe_cmd $cmd && continue
-        FLUX_EXEC_PATH=$ORIG_EXEC_PATH probe_all $cmd || return 1
-    done >noanswer.out &&
-    test_debug "cat noanswer.out" &&
-    test_must_be_empty noanswer.out
-'
-test_expect_success 'auto: every command answers without a broker' '
-    for cmd in $(FLUX_EXEC_PATH=$ORIG_EXEC_PATH __get_flux_subcommands); do
-        _flux_is_noprobe_cmd $cmd && continue
-        FLUX_URI=local:///nonexistent/local FLUX_EXEC_PATH=$ORIG_EXEC_PATH \
-            probe_all $cmd || return 1
-    done >noanswer-nobroker.out &&
-    test_debug "cat noanswer-nobroker.out" &&
-    test_must_be_empty noanswer-nobroker.out
+        _flux_is_noprobe_cmd $cmd || cmds="$cmds $cmd"
+    done &&
+    FLUX_EXEC_PATH=$ORIG_EXEC_PATH \
+        flux python -m flux.cli.optlint --strict $cmds
 '
 test_expect_success 'auto: cleanup' '
     export FLUX_EXEC_PATH=$ORIG_EXEC_PATH
