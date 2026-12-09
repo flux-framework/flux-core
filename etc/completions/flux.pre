@@ -3272,7 +3272,7 @@ _flux_complete_auto()
     local _flux_cmds=${cmds-$(__get_flux_subcommands)}
     local _flux_posonly="" _flux_npos=0 _flux_valopt="" _flux_last
     local _flux_maybeopt="" _flux_r
-    local _flux_w _flux_i _flux_n _flux_t
+    local _flux_w _flux_i _flux_n _flux_t _flux_rest
 
     # Copy the words up to the current one. bash may split --opt=val into
     # the three words --opt, = and val: join them again.
@@ -3411,6 +3411,9 @@ _flux_complete_auto()
         _flux_given+=("$_flux_w")
     done
     _flux_w=${_flux_words[_flux_last]}
+    # Complete the part of the word before the cursor
+    _flux_after_cursor
+    _flux_w=${_flux_w%"$_flux_rest"}
 
     # The value of an option
     if [[ -z $_flux_posonly && $_flux_w == --*=* ]]; then
@@ -3691,6 +3694,45 @@ _flux_core()
     return 0
 }
 
-complete -F _flux_core flux
+# Set _flux_rest to the part of the current word after the cursor.
+# COMP_POINT counts characters, not bytes, since bash 4.3.
+_flux_after_cursor()
+{
+    _flux_rest=""
+    [[ -n ${COMP_LINE-} && -n ${COMP_POINT-} ]] || return 0
+    _flux_rest=${COMP_LINE:COMP_POINT}
+    _flux_rest=${_flux_rest%%[[:space:]]*}
+}
+
+# Readline replaces only the text before the cursor, so a candidate
+# completed with the cursor inside a word would be inserted before the
+# rest of the word. When the cursor is inside a word, keep only the
+# candidates that end with the rest of the word, without it, and add no
+# space, so that completion fills in the middle of the word. Offer
+# nothing if no candidate ends with the rest of the word.
+_flux_complete_midword()
+{
+    local _flux_rest c
+    local -a keep
+    _flux_after_cursor
+    [[ -n $_flux_rest ]] || return 0
+    for c in ${COMPREPLY[@]+"${COMPREPLY[@]}"}; do
+        [[ $c == *"$_flux_rest" ]] && keep+=("${c%"$_flux_rest"}")
+    done
+    COMPREPLY=(${keep[@]+"${keep[@]}"})
+    compopt -o nospace 2>/dev/null
+    if ((${#COMPREPLY[@]} == 0)); then
+        compopt +o default +o bashdefault 2>/dev/null
+    fi
+    return 0
+}
+
+_flux_complete()
+{
+    _flux_core "$@"
+    _flux_complete_midword
+}
+
+complete -F _flux_complete flux
 
 # vi: ts=4 sw=4 expandtab
