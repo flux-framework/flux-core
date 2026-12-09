@@ -1873,9 +1873,64 @@ void test_list_options_rfc_example (void)
     optparse_destroy (p);
 }
 
+void test_option_values (void)
+{
+    char *av[] = { "values-test", "--_list_options", NULL };
+    optparse_t *p;
+    struct optparse_option opts [] = {
+        { .name = "level", .key = 'l', .has_arg = 1, .arginfo = "LEVEL",
+          .usage = "Set level" },
+        { .name = "flag", .key = 'f', .usage = "A flag" },
+        OPTPARSE_TABLE_END,
+    };
+    const char *expected_fmt =
+"version\t1\n"
+"usage\t[OPTIONS]\n"
+"opt\t-h --help\tnoarg\t-\t-\tDisplay this message.\n"
+"opt\t-l --level\targ\t%s\t-\tSet level\n"
+"opt\t-f --flag\tnoarg\t-\t-\tA flag\n";
+    char expected[1024];
+
+    if (!(p = optparse_create ("values-test")))
+        BAIL_OUT ("optparse_create");
+    if (optparse_add_option_table (p, opts) != OPTPARSE_SUCCESS)
+        BAIL_OUT ("optparse_add_option_table");
+    if (optparse_set (p, OPTPARSE_USAGE, "[OPTIONS]") != OPTPARSE_SUCCESS)
+        BAIL_OUT ("optparse_set (USAGE)");
+    if (optparse_set (p, OPTPARSE_LOG_FN, output_f) != OPTPARSE_SUCCESS)
+        BAIL_OUT ("optparse_set (LOG_FN)");
+
+    ok (optparse_set_option_values (NULL, "level", "a|b") == OPTPARSE_BAD_ARG,
+        "optparse_set_option_values fails with NULL parser");
+    ok (optparse_set_option_values (p, NULL, "a|b") == OPTPARSE_BAD_ARG,
+        "optparse_set_option_values fails with NULL name");
+    ok (optparse_set_option_values (p, "nosuch", "a|b") == OPTPARSE_BAD_ARG,
+        "optparse_set_option_values fails with unknown option");
+    ok (optparse_set_option_values (p, "flag", "a|b") == OPTPARSE_BAD_ARG,
+        "optparse_set_option_values fails with option that takes no argument");
+
+    ok (optparse_set_option_values (p, "level", "low|high") == OPTPARSE_SUCCESS,
+        "optparse_set_option_values works");
+    snprintf (expected, sizeof (expected), expected_fmt, "low|high");
+    list_options_is (p, false, av, expected, "option values");
+    optparse_print_usage (p);
+    ok (usage_out != NULL && strstr (usage_out, "--level=LEVEL") != NULL,
+        "--help still shows the arginfo");
+    free (usage_out);
+    usage_out = NULL;
+    usage_len = 0;
+
+    ok (optparse_set_option_values (p, "level", NULL) == OPTPARSE_SUCCESS,
+        "optparse_set_option_values with NULL values works");
+    snprintf (expected, sizeof (expected), expected_fmt, "LEVEL");
+    list_options_is (p, false, av, expected, "cleared option values");
+
+    optparse_destroy (p);
+}
+
 int main (int argc, char *argv[])
 {
-    plan (362);
+    plan (373);
 
     test_convenience_accessors (); /* 60 tests */
     test_usage_output (); /* 46 tests */
@@ -1896,6 +1951,7 @@ int main (int argc, char *argv[])
     test_issue5732 (); /* 1 test */
     test_list_options (); /* 21 tests */
     test_list_options_rfc_example (); /* 4 tests */
+    test_option_values (); /* 11 tests */
 
     done_testing ();
     return (0);
