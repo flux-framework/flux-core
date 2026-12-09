@@ -1103,6 +1103,23 @@ test_expect_success BASH4 'auto: stopopts: options before COMMAND complete' '
     run_completion "flux autotest exec -n 2 flu" &&
     completion_has "flux"
 '
+test_expect_success BASH4 'auto: stopopts: words after COMMAND complete for it' '
+    (
+        _comp_command_offset() {
+            COMPREPLY=("offset=$1:${COMP_WORDS[$1]}")
+        } &&
+        run_completion "flux autotest exec -n 2 hostname -" &&
+        completion_is "offset=5:hostname" &&
+        run_completion "flux autotest exec hostname --ntasks " &&
+        completion_is "offset=3:hostname"
+    )
+'
+test_expect_success BASH4 'auto: stopopts: without bash-completion, files' '
+    rm -f compopt.log &&
+    run_completion "flux autotest exec hostname -" &&
+    completion_empty &&
+    grep -- "-o default" compopt.log
+'
 test_expect_success BASH4 'auto: options of the front end are skipped' '
     run_completion "flux -p autotest list -" &&
     completion_has "--user=" &&
