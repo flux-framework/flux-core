@@ -109,6 +109,25 @@ run_completion() {
     printf '%s\n' "${COMPREPLY[@]}" > "$COMP_OUT"
 }
 
+# run_completion_at CMDLINE -- like run_completion, but '|' in CMDLINE
+# marks the cursor, and the function registered for flux is called.
+run_completion_at() {
+    local before="${1%%|*}" after="${1#*|}"
+    COMP_LINE="$before$after"
+    COMP_POINT=${#before}
+    # The cursor must be inside or at the end of a word
+    read -ra COMP_WORDS <<< "$COMP_LINE"
+    read -ra _words_before <<< "$before"
+    COMP_CWORD=$(( ${#_words_before[@]} - 1 ))
+    COMPREPLY=()
+    _flux_complete
+    printf '%s\n' "${COMPREPLY[@]}" > "$COMP_OUT"
+    unset COMP_LINE COMP_POINT
+}
+
+# completion_is WORD... -- succeeds if the last result is exactly WORD...
+completion_is() { test "$(cat "$COMP_OUT")" = "$(printf '%s\n' "$@")"; }
+
 # completion_has WORD  -- succeeds if WORD appears in last completion result
 completion_has() { grep -qxF -- "$1" "$COMP_OUT"; }
 
@@ -468,6 +487,29 @@ test_expect_success 'cancel: a jobid given in f58plain form is not offered' '
     run_completion "flux cancel f111111111 " &&
     completion_lacks "ƒ111111111" &&
     completion_has "ƒ222222222"
+'
+test_expect_success 'flux is completed by _flux_complete' '
+    complete -p flux | grep -w _flux_complete
+'
+test_expect_success 'cursor inside a complete jobid: jobid is kept' '
+    run_completion_at "flux cancel ƒ1111|11111" &&
+    completion_is "ƒ1111"
+'
+test_expect_success 'cursor inside a jobid: middle of the jobid is filled' '
+    run_completion_at "flux cancel ƒ22|222222" &&
+    completion_is "ƒ222"
+'
+test_expect_success 'cursor inside a word that matches nothing: nothing' '
+    run_completion_at "flux cancel ƒ1|xyz" &&
+    completion_empty
+'
+test_expect_success 'cursor at the end of a word: completes as before' '
+    run_completion_at "flux cancel ƒ1|" &&
+    completion_is "ƒ111111111"
+'
+test_expect_success 'cursor before a following word: completes as before' '
+    run_completion_at "flux cancel ƒ2| ƒ111111111" &&
+    completion_is "ƒ222222222"
 '
 test_expect_success 'cancel: a jobid being completed is still offered' '
     run_completion "flux cancel ƒ111111111 ƒ2" &&
@@ -1165,6 +1207,10 @@ test_expect_success BASH4 'auto: a value given as a positional is not offered' '
     run_completion "flux autotest list $JOBID_REGULAR $JOBID_INSTANCE " &&
     completion_lacks "$JOBID_REGULAR" &&
     completion_lacks "$JOBID_INSTANCE"
+'
+test_expect_success BASH4 'auto: cursor inside a jobid fills it in' '
+    run_completion_at "flux autotest list ${JOBID_REGULAR:0:3}|${JOBID_REGULAR:4}" &&
+    completion_is "${JOBID_REGULAR:0:4}"
 '
 test_expect_success BASH4 'auto: a value given to an option is still offered' '
     run_completion "flux autotest list -u $JOBID_REGULAR " &&
