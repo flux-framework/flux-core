@@ -87,6 +87,14 @@ To get the best completion:
 
 To see the description that completion uses, run the subcommand with
 ``--_list_options``.
+To check the descriptions of a subcommand and all of its subcommands, run::
+
+  flux python -m flux.cli.optlint [--strict] CMD...
+
+It reports an error for each part of a description that does not conform to
+RFC 54, and a warning for each item that completes poorly, such as an option
+value with no value description. It exits with status 1 if there are errors,
+or, with ``--strict``, warnings. A project can run it in its testsuite.
 
 TYPES
 =====
