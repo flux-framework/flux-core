@@ -17,12 +17,17 @@
  * the initial response to the request to watch broker.online cannot
  * be processed until the reactor runs.
  *
- * If systemd is enabled, watch sdmon.online instead of broker.online.  This
- * behaves exactly like broker.online, except that it isn't joined until
- * sdmon has verified that the node has no running flux systemd units.
+ * If systemd is enabled, also watch sdmon.online, and treat a rank as
+ * online only while it is a member of both groups.  sdmon joins
+ * sdmon.online once it has verified that the node has no running flux
+ * systemd units, and leaves it (by disconnecting) when it is unloaded.
  * This guards against scheduling new work on a node that hasn't been
- * properly cleaned up.  As with broker.online, nodes are automatically
- * removed from the group when they are shut down or lost.
+ * properly cleaned up.  sdmon is loaded early in rc1, so broker.online is
+ * still needed to hold a rank back until its rc1 is complete.
+ *
+ * A rank is "lost" only when it leaves broker.online.  A rank that merely
+ * leaves sdmon.online, e.g. because sdmon was reloaded, goes offline but
+ * can come back, so it must not cause an instance to shrink.
  *
  * Some synchronization notes:
  * - rc1 completes on rank 0 before any other ranks can join broker.online,
@@ -58,6 +63,9 @@
 struct monitor {
     struct resource_ctx *ctx;
     flux_future_t *f_online;
+    flux_future_t *f_gate;
+    struct idset *online; // broker.online
+    struct idset *gate; // sdmon.online, or NULL if not watched
     flux_future_t *f_torpid;
     struct idset *torpid;
     struct idset *up;
@@ -189,7 +197,8 @@ static int post_join_leave (struct monitor *monitor,
                             const struct idset *oldset,
                             const struct idset *newset,
                             const char *join_event,
-                            const char *leave_event)
+                            const char *leave_event,
+                            bool track_lost)
 {
     struct idset *join;
     struct idset *leave = NULL;
@@ -202,9 +211,9 @@ static int post_join_leave (struct monitor *monitor,
         goto error;
 
     /* Update the set of lost ranks. These are only the ranks that have
-     * left the online group monitor->up (not ranks that never joined).
+     * left the online group (not ranks that never joined).
      */
-    if (oldset == monitor->up) {
+    if (track_lost) {
         if (idset_add (monitor->lost, leave) < 0
             || idset_subtract (monitor->lost, join) < 0)
             goto error;
@@ -217,86 +226,140 @@ error:
     return rc;
 }
 
-/* Leader: Process a group online response and update monitor->up.
- * Posts online/offline events if the set changed.
- * Returns 0 on success, -1 on error (with errno set).
+/* Leader: Recompute monitor->up from broker.online and, if watched,
+ * sdmon.online.  Posts online/offline events if the set changed.
+ * Ranks leaving monitor->up are counted as lost only if sdmon.online is
+ * not watched, otherwise lost ranks are tracked from broker.online alone.
  *
  * Note: If post of join/leave event fails, an error is logged, but the
- * function returns success. This allows caller to reset future in this
- * case in hopes the next group response can be successfully processed.
+ * function returns success, and monitor->up is not updated, in hopes the
+ * next group response can be successfully processed.
  */
-static int process_online_update (struct monitor *monitor, flux_future_t *f)
+static int update_up (struct monitor *monitor)
 {
-    struct idset *up = NULL;
+    struct idset *up;
 
-    if (!(up = group_get (f)))
+    if (monitor->gate)
+        up = idset_intersect (monitor->online, monitor->gate);
+    else
+        up = idset_copy (monitor->online);
+    if (!up)
         return -1;
-
-    if (post_join_leave (monitor, monitor->up, up, "online", "offline") < 0) {
+    if (post_join_leave (monitor,
+                         monitor->up,
+                         up,
+                         "online",
+                         "offline",
+                         monitor->gate == NULL) < 0) {
         idset_destroy (up);
         flux_log (monitor->ctx->h,
                   LOG_WARNING,
                   "monitor: error posting online/offline event");
         return 0;
     }
-
     idset_destroy (monitor->up);
     monitor->up = up;
-
     notify_waitup (monitor);
     return 0;
 }
 
-/* Leader: set of online brokers has changed.
- * Update monitor->up and post online/offline events to resource.eventlog.
- * Avoid posting events if nothing changed.
+/* Leader: Process a broker.online response.
  */
-static void broker_online_cb (flux_future_t *f, void *arg)
+static int process_online_update (struct monitor *monitor, flux_future_t *f)
+{
+    struct idset *online;
+
+    if (!(online = group_get (f)))
+        return -1;
+    if (monitor->gate) {
+        struct idset *join;
+        struct idset *leave = NULL;
+
+        if (!(join = idset_difference (online, monitor->online))
+            || !(leave = idset_difference (monitor->online, online))
+            || idset_add (monitor->lost, leave) < 0
+            || idset_subtract (monitor->lost, join) < 0) {
+            idset_destroy (join);
+            idset_destroy (leave);
+            idset_destroy (online);
+            return -1;
+        }
+        idset_destroy (join);
+        idset_destroy (leave);
+    }
+    idset_destroy (monitor->online);
+    monitor->online = online;
+    return update_up (monitor);
+}
+
+/* Leader: Process an sdmon.online response.
+ */
+static int process_gate_update (struct monitor *monitor, flux_future_t *f)
+{
+    struct idset *gate;
+
+    if (!(gate = group_get (f)))
+        return -1;
+    idset_destroy (monitor->gate);
+    monitor->gate = gate;
+    return update_up (monitor);
+}
+
+typedef int (*group_update_f) (struct monitor *monitor, flux_future_t *f);
+
+static void group_cb (flux_future_t *f, void *arg)
 {
     struct monitor *monitor = arg;
+    group_update_f update = flux_future_aux_get (f, "update");
+    const char *name = flux_future_aux_get (f, "name");
 
-    if (process_online_update (monitor, f) < 0) {
+    if (update (monitor, f) < 0) {
         flux_log (monitor->ctx->h,
                   LOG_CRIT,
-                  "monitor: broker.online: %s",
+                  "monitor: %s: %s",
+                  name,
                   future_strerror (f, errno));
         return;
     }
     flux_future_reset (f);
 }
 
-/* Leader: Set up streaming watch for the online group.
- * Synchronously wait for the first response to initialize monitor->up with
- * current state, then set up streaming callback for future updates.
- * Returns 0 on success, -1 on error.
+/* Leader: Set up streaming watch for a group.
+ * Synchronously wait for the first response to initialize the group's
+ * idset with current state, then set up a callback for future updates.
+ * Returns the future on success, NULL on error.
  */
-static int initialize_online_monitor (struct monitor *monitor,
-                                      const char *group_name)
+static flux_future_t *initialize_group_monitor (struct monitor *monitor,
+                                                const char *group_name,
+                                                group_update_f update)
 {
     struct resource_ctx *ctx = monitor->ctx;
+    flux_future_t *f;
 
-    if (!(monitor->f_online = group_monitor (ctx->h, group_name))
-        || flux_future_get (monitor->f_online, NULL) < 0) {
+    if (!(f = group_monitor (ctx->h, group_name))
+        || flux_future_aux_set (f, "update", update, NULL) < 0
+        || flux_future_aux_set (f, "name", (void *)group_name, NULL) < 0
+        || flux_future_get (f, NULL) < 0) {
         flux_log_error (ctx->h,
                         "monitor: failed to get initial %s state",
                         group_name);
-        return -1;
+        goto error;
     }
-    if (process_online_update (monitor, monitor->f_online) < 0) {
+    if (update (monitor, f) < 0) {
         flux_log (ctx->h,
                   LOG_CRIT,
                   "monitor: initial %s response: %s",
                   group_name,
-                  future_strerror (monitor->f_online, errno));
-        return -1;
+                  future_strerror (f, errno));
+        goto error;
     }
-    flux_future_reset (monitor->f_online);
-    if (flux_future_then (monitor->f_online,
-                          -1,
-                          broker_online_cb,
-                          monitor) < 0)
-        return -1;
-    return 0;
+    flux_future_reset (f);
+    if (flux_future_then (f, -1, group_cb, monitor) < 0)
+        goto error;
+    return f;
+error:
+    flux_future_destroy (f);
+    return NULL;
 }
 
 static void broker_torpid_cb (flux_future_t *f, void *arg)
@@ -316,7 +379,8 @@ static void broker_torpid_cb (flux_future_t *f, void *arg)
                          monitor->torpid,
                          torpid,
                          "torpid",
-                         "lively") < 0) {
+                         "lively",
+                         false) < 0) {
         flux_log_error (h, "monitor: error posting torpid/lively event");
         idset_destroy (torpid);
         flux_future_reset (f);
@@ -416,7 +480,7 @@ static void force_down_cb (flux_t *h,
 
     /* Note: post_join_leave() will adjust monitor->lost
      */
-    if (post_join_leave (monitor, monitor->up, up, "online", "offline") < 0) {
+    if (post_join_leave (monitor, monitor->up, up, "online", "offline", true) < 0) {
         errstr = "monitor: error posting online/offline event";
         goto error;
     }
@@ -449,7 +513,10 @@ void monitor_destroy (struct monitor *monitor)
         idset_destroy (monitor->down);
         idset_destroy (monitor->torpid);
         idset_destroy (monitor->lost);
+        idset_destroy (monitor->online);
+        idset_destroy (monitor->gate);
         flux_future_destroy (monitor->f_online);
+        flux_future_destroy (monitor->f_gate);
         flux_future_destroy (monitor->f_torpid);
         flux_msglist_destroy (monitor->waitup_requests);
         free (monitor);
@@ -495,17 +562,26 @@ struct monitor *monitor_create (struct resource_ctx *ctx,
      */
     if (!(monitor->up = idset_create (monitor->size, 0))
         || !(monitor->torpid = idset_create (monitor->size, 0))
-        || !(monitor->lost = idset_create (monitor->size, 0)))
+        || !(monitor->lost = idset_create (monitor->size, 0))
+        || !(monitor->online = idset_create (monitor->size, 0)))
         goto error;
     if (config->monitor_force_up) {
         if (idset_range_set (monitor->up, 0, monitor->size - 1) < 0)
             goto error;
     }
     else if (!flux_attr_get (ctx->h, "broker.recovery-mode")) {
-        const char *online_group = "broker.online";
-        if (config->systemd_enable)
-            online_group = "sdmon.online";
-        if (initialize_online_monitor (monitor, online_group) < 0)
+        if (config->systemd_enable) {
+            if (!(monitor->gate = idset_create (monitor->size, 0))
+                || !(monitor->f_gate =
+                     initialize_group_monitor (monitor,
+                                               "sdmon.online",
+                                               process_gate_update)))
+                goto error;
+        }
+        if (!(monitor->f_online =
+              initialize_group_monitor (monitor,
+                                        "broker.online",
+                                        process_online_update)))
             goto error;
         if (!(monitor->f_torpid = group_monitor (ctx->h, "broker.torpid"))
             || flux_future_then (monitor->f_torpid,
