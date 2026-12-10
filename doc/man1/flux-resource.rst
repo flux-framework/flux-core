@@ -190,7 +190,7 @@ Show system view of resources.  Valid states in the system view are:
 
 avail
   available for scheduling when up. This includes all nodes that are
-  not excluded, drained, or torpid.
+  not excluded, drained, torpid, or dirty.
 
 exclude
   excluded by configuration
@@ -211,6 +211,13 @@ torpid
   node has been unresponsive for a period of time and is temporarily
   unavailable for scheduling
 
+dirty
+  node has joined the Flux instance but is temporarily unavailable for
+  scheduling until it has been verified that nothing left over from a
+  previous broker, such as a job shell or prolog, is still running on it.
+  The units holding the node are logged.  Only reported when systemd is
+  enabled.
+
 housekeeping
   node is currently running housekeeping
 
@@ -227,14 +234,15 @@ resources that share a state and online/offline state.
 .. note::
   :program:`flux resource status` queries both the administrative and
   scheduler view of resources to identify resources that are available,
-  excluded by configuration, torpid, administratively drained or draining,
-  or currently executing housekeeping.
+  excluded by configuration, torpid, dirty, administratively drained or
+  draining, or currently executing housekeeping.
 
 .. option:: -s, --states=STATE,...
 
   Restrict the set of resource states a comma-separated list.
 
-  If unspecified, :option:`avail,exclude,draining,drained,torpid,housekeeping`
+  If unspecified,
+  :option:`avail,exclude,draining,drained,torpid,dirty,housekeeping`
   is used.
 
 
