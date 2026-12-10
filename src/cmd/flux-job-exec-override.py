@@ -50,11 +50,15 @@ def main():
     )
     subparsers.required = True
 
-    start_parser = subparsers.add_parser("start")
+    start_parser = subparsers.add_parser(
+        "start", help="Start a test job under manual override"
+    )
     start_parser.add_argument("jobid", metavar="JOBID", type=JobID, help="target JOBID")
     start_parser.set_defaults(func=job_exec_start)
 
-    finish_parser = subparsers.add_parser("finish")
+    finish_parser = subparsers.add_parser(
+        "finish", help="Finish a test job under manual override"
+    )
     finish_parser.add_argument(
         "jobid", metavar="JOBID", type=JobID, help="target JOBID"
     )

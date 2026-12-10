@@ -46,7 +46,7 @@ OPTIONS
 
    Include jobs for all users. This is shorthand for :option:`--user=-all`.
 
-.. option:: -u, --user=USER
+.. option:: -u, --user=USER|all
 
    Fetch jobs only for the given user, instead of the current UID.
 

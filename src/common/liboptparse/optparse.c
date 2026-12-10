@@ -92,6 +92,7 @@ struct option_info {
     unsigned int            autosplit:1;  /* 1 if we auto-split values into */
                                           /* optargs */
     unsigned int            hidden:1; /* Skip option in --help output       */
+    char *                  values;   /* Values for --_list_options, or NULL */
 };
 
 /******************************************************************************
@@ -136,6 +137,7 @@ err:
 static void option_info_destroy (struct option_info *c)
 {
     optparse_option_destroy (c->p_opt);
+    free (c->values);
     if (c->optargs)
         zlist_destroy (&c->optargs);
     c->optarg = NULL;
@@ -617,6 +619,262 @@ static zlist_t *subcmd_list_sorted (optparse_t *p)
     return (subcmds);
 }
 
+/* Hidden --_list_options: describe the parser for shell completion.
+ * See RFC 54.
+ */
+#define LIST_OPTIONS_NAME "_list_options"
+
+/* Write a tab and field [s], or "-" if [s] is empty.
+ * Tabs and newlines in [s] become spaces.
+ */
+static void list_options_field (const char *s)
+{
+    putchar ('\t');
+    if (!s || *s == '\0') {
+        putchar ('-');
+        return;
+    }
+    for (; *s != '\0'; s++)
+        putchar (*s == '\t' || *s == '\n' || *s == '\r' ? ' ' : *s);
+}
+
+/* Write one "opt" record.
+ */
+static void list_options_opt (const char *names,
+                              const char *kind,
+                              const char *type,
+                              bool hidden,
+                              const char *usage)
+{
+    fputs ("opt", stdout);
+    list_options_field (names);
+    list_options_field (kind);
+    list_options_field (type);
+    list_options_field (hidden ? "hidden" : NULL);
+    list_options_field (usage);
+    putchar ('\n');
+}
+
+static void list_options_opts (optparse_t *p)
+{
+    struct option_info *o;
+
+    zlist_sort (p->option_list, p->sorted ? option_info_cmp : option_info_seq);
+    o = zlist_first (p->option_list);
+    while (o) {
+        struct optparse_option *opt = o->p_opt;
+        if (!o->isdoc && !streq (opt->name, LIST_OPTIONS_NAME)) {
+            const char *kind = opt->has_arg == 1 ? "arg" :
+                               opt->has_arg == 2 ? "optarg" : "noarg";
+            char shortopt[3] = "";
+            char names[256];
+
+            if (opt->key > 0 && opt->key < 256 && isalnum (opt->key))
+                snprintf (shortopt, sizeof (shortopt), "-%c", opt->key);
+            /* Without OPTPARSE_OPT_SHORTOPT_OPTIONAL_ARG, the short form
+             * of an option with an optional value takes no value, so it
+             * gets a record of its own.
+             */
+            if (shortopt[0] != '\0'
+                && opt->has_arg == 2
+                && !(opt->flags & OPTPARSE_OPT_SHORTOPT_OPTIONAL_ARG)) {
+                list_options_opt (shortopt,
+                                  "noarg",
+                                  NULL,
+                                  o->hidden,
+                                  opt->usage);
+                shortopt[0] = '\0';
+            }
+            snprintf (names,
+                      sizeof (names),
+                      "%s%s--%s",
+                      shortopt,
+                      shortopt[0] != '\0' ? " " : "",
+                      opt->name);
+            list_options_opt (names,
+                              kind,
+                              o->values ? o->values : opt->arginfo,
+                              o->hidden,
+                              opt->usage);
+        }
+        o = zlist_next (p->option_list);
+    }
+}
+
+/* Write one "arg" record. If *stop is true, flag the record "stopopts"
+ * and clear *stop, so that only the first record gets the flag.
+ */
+static void list_options_arg (const char *type,
+                              size_t len,
+                              bool many,
+                              bool opt,
+                              bool *stop)
+{
+    char buf[128];
+
+    if (!type || len == 0 || len >= sizeof (buf))
+        return;
+    memcpy (buf, type, len);
+    buf[len] = '\0';
+    fputs ("arg", stdout);
+    list_options_field (buf);
+    list_options_field (many ? "many" : opt ? "optional" : "one");
+    list_options_field (*stop ? "stopopts" : NULL);
+    list_options_field (NULL);
+    putchar ('\n');
+    *stop = false;
+}
+
+static bool has_ellipsis (const char *s, size_t n)
+{
+    for (size_t i = 0; i + 3 <= n; i++) {
+        if (strncmp (s + i, "...", 3) == 0)
+            return true;
+    }
+    return false;
+}
+
+/* Write an "arg" record for each positional argument in the usage
+ * string of [p]. A parser with subcommands gets none, and one with
+ * no usage string gets a single untyped record that can repeat.
+ */
+static void list_options_args (optparse_t *p)
+{
+    const char *s = p->usage;
+    const char *type = NULL;
+    size_t len = 0;
+    bool many = false;
+    bool opt = false;
+    bool stop = p->posixly_correct;
+
+    if (zhash_size (p->subcommands) > 0)
+        return;
+    if (!s) {
+        list_options_arg ("-", 1, true, false, &stop);
+        return;
+    }
+    while (*s != '\0') {
+        const char *word;
+        size_t n;
+        bool bracketed;
+
+        if (isspace ((int) *s)) {
+            s++;
+            continue;
+        }
+        /* Find the next word, or the next balanced [...] group */
+        word = s;
+        bracketed = (*s == '[');
+        if (bracketed) {
+            int depth = 0;
+            do {
+                if (*s == '[')
+                    depth++;
+                else if (*s == ']')
+                    depth--;
+                s++;
+            } while (*s != '\0' && depth > 0);
+        }
+        else {
+            while (*s != '\0' && !isspace ((int) *s))
+                s++;
+        }
+        n = s - word;
+
+        if (!bracketed && n == 3 && strncmp (word, "...", 3) == 0) {
+            many = true; /* the pending argument repeats */
+            continue;
+        }
+        if (!bracketed && n == 2 && strncmp (word, "--", 2) == 0)
+            break;
+
+        list_options_arg (type, len, many, opt, &stop);
+        type = NULL;
+        opt = bracketed;
+        many = bracketed && has_ellipsis (word, n);
+        if (bracketed && strncmp (s, "...", 3) == 0) {
+            s += 3;
+            many = true;
+        }
+
+        /* The type is the first word inside any brackets */
+        while (n > 0 && (*word == '[' || isspace ((int) *word)))
+            word++, n--;
+        if (n == 0 || *word == '-' || strncmp (word, "OPTION", 6) == 0)
+            continue;
+        for (len = 0; len < n; len++) {
+            if (isspace ((int) word[len])
+                || word[len] == '['
+                || word[len] == ']')
+                break;
+        }
+        if (len > 3 && strncmp (word + len - 3, "...", 3) == 0) {
+            len -= 3;
+            many = true;
+        }
+        type = word;
+    }
+    list_options_arg (type, len, many, opt, &stop);
+}
+
+/* Return the doc string of subcommand [p], i.e. the doc entry added by
+ * optparse_reg_subcommand(), or NULL if there is none.
+ */
+static const char *subcmd_doc (optparse_t *p)
+{
+    struct option_info *o = zlist_first (p->option_list);
+    while (o) {
+        if (o->isdoc && o->p_opt->group == -1)
+            return o->p_opt->usage;
+        o = zlist_next (p->option_list);
+    }
+    return NULL;
+}
+
+static void list_options_subcmds (optparse_t *p)
+{
+    zlist_t *subcmds;
+    optparse_t *sp;
+
+    if (!(subcmds = subcmd_list_sorted (p)))
+        return;
+    sp = zlist_first (subcmds);
+    while (sp) {
+        char flags[32] = "";
+        if (sp->no_options)
+            strcat (flags, "noopts");
+        if (sp->hidden)
+            strcat (flags, flags[0] ? ",hidden" : "hidden");
+        fputs ("subcmd", stdout);
+        list_options_field (sp->program_name);
+        list_options_field (flags);
+        list_options_field (subcmd_doc (sp));
+        putchar ('\n');
+        sp = zlist_next (subcmds);
+    }
+    zlist_destroy (&subcmds);
+}
+
+static int list_options_cb (optparse_t *p,
+                            struct optparse_option *o,
+                            const char *optarg)
+{
+    fputs ("version\t1\n", stdout);
+    if (p->usage) {
+        fputs ("usage", stdout);
+        list_options_field (p->usage);
+        putchar ('\n');
+    }
+    list_options_opts (p);
+    list_options_args (p);
+    list_options_subcmds (p);
+    if (fflush (stdout) != 0 || ferror (stdout))
+        exit (1);
+    exit (0);
+    /* noreturn */
+    return (0);
+}
+
 /*
  *  Print top usage string for optparse object 'parent'.
  *  Returns number of lines printed, or 0 on error.
@@ -735,6 +993,12 @@ optparse_t *optparse_create (const char *prog)
         .usage = "Display this message.",
         .cb    = (optparse_cb_f) display_help,
     };
+    struct optparse_option list_options = {
+        .name = LIST_OPTIONS_NAME,
+        .flags = OPTPARSE_OPT_HIDDEN,
+        .usage = "List options for shell tab completion.",
+        .cb    = (optparse_cb_f) list_options_cb,
+    };
 
     struct opt_parser *p = calloc (1, sizeof (*p));
     if (!p)
@@ -767,6 +1031,16 @@ optparse_t *optparse_create (const char *prog)
     if (optparse_add_option (p, &help) != OPTPARSE_SUCCESS) {
         fprintf (stderr,
                  "failed to register --help option: %s\n",
+                 strerror (errno));
+        optparse_destroy (p);
+        return (NULL);
+    }
+
+    /* Hidden option for shell completion (RFC 54) */
+    if (optparse_add_option (p, &list_options) != OPTPARSE_SUCCESS) {
+        fprintf (stderr,
+                 "failed to register --%s option: %s\n",
+                 LIST_OPTIONS_NAME,
                  strerror (errno));
         optparse_destroy (p);
         return (NULL);
@@ -1169,6 +1443,22 @@ optparse_err_t optparse_remove_option (optparse_t *p, const char *name)
         return OPTPARSE_FAILURE;
     zlist_remove (p->option_list, o);
 
+    return OPTPARSE_SUCCESS;
+}
+
+optparse_err_t optparse_set_option_values (optparse_t *p,
+                                           const char *name,
+                                           const char *values)
+{
+    struct option_info *o;
+    char *s = NULL;
+
+    if (!p || !(o = find_option_info (p, name)) || o->p_opt->has_arg == 0)
+        return OPTPARSE_BAD_ARG;
+    if (values && !(s = strdup (values)))
+        return OPTPARSE_NOMEM;
+    free (o->values);
+    o->values = s;
     return OPTPARSE_SUCCESS;
 }
 

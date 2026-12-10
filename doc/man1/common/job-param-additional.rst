@@ -1,4 +1,4 @@
-.. option:: -q, --queue=NAME
+.. option:: -q, --queue=QUEUE
 
    Submit a job to a specific named queue. If a queue is not specified
    and queues are configured, then the jobspec will be modified at ingest

@@ -88,7 +88,7 @@ static struct optparse_subcommand heaptrace_subcmds[] = {
       NULL,
     },
     { "stop",
-      NULL,
+      "[OPTIONS]",
       "stop heap profiling",
       internal_heaptrace_stop,
       0,

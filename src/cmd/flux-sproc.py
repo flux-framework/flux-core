@@ -177,6 +177,7 @@ def main():
     kill_parser = subparsers.add_parser(
         "kill",
         parents=[common_parser],
+        help="Send a signal to a subprocess",
     )
     kill_parser.add_argument(
         "-w",
@@ -192,6 +193,7 @@ def main():
     wait_parser = subparsers.add_parser(
         "wait",
         parents=[common_parser],
+        help="Wait for a waitable subprocess to complete",
     )
     wait_parser.add_argument(
         "-o",
@@ -206,10 +208,12 @@ def main():
     ps_parser = subparsers.add_parser(
         "ps",
         parents=[common_parser],
+        help="List active and zombie subprocesses",
     )
     ps_parser.add_argument(
         "-o",
         "--format",
+        metavar="TEMPLATE",
         help="Specify output format using Python's string format syntax",
     )
     ps_parser.add_argument(

@@ -6,7 +6,7 @@ flux-logger(1)
 SYNOPSIS
 ========
 
-**flux** **logger** [*--severity SEVERITY*] [*--appname NAME*] *message* *...*
+**flux** **logger** [*--severity LEVEL*] [*--appname NAME*] *message* *...*
 
 DESCRIPTION
 ===========
@@ -27,7 +27,7 @@ if the caller does not have sufficient privilege.
 OPTIONS
 =======
 
-.. option:: -s, --severity=SEVERITY
+.. option:: -s, --severity=LEVEL
 
    Specify the log message severity by name.  Valid severity names are
    *emerg*, *alert*, *crit*, *err*, *warning*, *notice*, *info*, *debug*.

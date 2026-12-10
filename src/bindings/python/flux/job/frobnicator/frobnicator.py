@@ -99,7 +99,12 @@ class JobFrobnicator:
         )
 
         self.parser_group.add_argument(
-            "--plugins", hidden_aliases=("--plugin",), action="append", default=[]
+            "--plugins",
+            hidden_aliases=("--plugin",),
+            action="append",
+            default=[],
+            metavar="PLUGIN,...",
+            help="Load frobnicator plugins, as a comma-separated list",
         )
 
         args, self.remaining_args = self.parser.parse_known_args(argv)

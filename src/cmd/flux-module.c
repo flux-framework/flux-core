@@ -133,11 +133,11 @@ static struct optparse_option stats_opts[] =  {
 static struct optparse_option debug_opts[] = {
     { .name = "clear",  .key = 'C',  .has_arg = 0,
       .usage = "Set debug flags to 0", },
-    { .name = "set",  .key = 'S',  .has_arg = 1,
+    { .name = "set",  .key = 'S',  .has_arg = 1, .arginfo = "MASK",
       .usage = "Set debug flags to MASK", },
-    { .name = "setbit",  .key = 's',  .has_arg = 1,
+    { .name = "setbit",  .key = 's',  .has_arg = 1, .arginfo = "MASK",
       .usage = "Set one debug flag to 1", },
-    { .name = "clearbit",  .key = 'c',  .has_arg = 1,
+    { .name = "clearbit",  .key = 'c',  .has_arg = 1, .arginfo = "MASK",
       .usage = "Set one debug flag to 0", },
     OPTPARSE_TABLE_END,
 };

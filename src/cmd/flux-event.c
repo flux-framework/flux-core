@@ -185,7 +185,7 @@ static void event_pub_register (optparse_t *parent)
                                  "pub",
                                  event_pub,
                                  "[OPTIONS] topic [payload]",
-                                 NULL,
+                                 "Publish an event",
                                  0,
                                  pub_opts) != OPTPARSE_SUCCESS)
         log_err_exit ("optparse_reg_subcommand");
@@ -336,7 +336,7 @@ void event_sub_register (optparse_t *parent)
                                  "sub",
                                  event_sub,
                                  "[OPTIONS] [topic...]",
-                                 NULL,
+                                 "Subscribe to events",
                                  0,
                                  sub_opts) != OPTPARSE_SUCCESS)
         log_err_exit ("optparse_reg_subcommand");

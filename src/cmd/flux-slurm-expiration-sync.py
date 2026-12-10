@@ -94,7 +94,10 @@ def main():
         help="squeue polling interval in seconds (default: %(default)s)",
     )
     parser.add_argument(
-        "--jobid", "-j", metavar="JOBID", help="Operate on Slurm job JOBID"
+        "--jobid",
+        "-j",
+        metavar="SLURM_JOBID",
+        help="Operate on Slurm job SLURM_JOBID",
     )
     parser.add_argument(
         "--verbose", "-v", action="store_true", help="Enable debug logging"

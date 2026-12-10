@@ -14,7 +14,7 @@ test_expect_success 'flux-multi-prog prints usage with no args' '
 '
 test_expect_success 'flux-multi-prog --help works' '
 	flux multi-prog --help >help.out &&
-	grep CONFIG help.out
+	grep FILE help.out
 '
 test_expect_success 'flux-multi-prog raises error with bad config file' '
 	test_must_fail flux multi-prog missing.conf 2>missing.err &&

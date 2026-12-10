@@ -2,9 +2,9 @@
 
    Set job working directory.
 
-.. option:: --urgency=N
+.. option:: --urgency=URGENCY
 
-   Specify job urgency.  *N* has a range of 0 to 16 for guest users, 0 to 31
+   Specify job urgency.  *URGENCY* has a range of 0 to 16 for guest users, 0 to 31
    for instance owners, and a default value of 16.  In addition to numerical
    values, the following special names are accepted:
 

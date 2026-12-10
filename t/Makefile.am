@@ -84,6 +84,7 @@ TESTSCRIPTS = \
 	t0007-ping.t \
 	t0008-attr.t \
 	t0009-dmesg.t \
+	t0009-logger.t \
 	t0010-generic-utils.t \
 	t0011-content-cache.t \
 	t0012-content-sqlite.t \

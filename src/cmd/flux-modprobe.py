@@ -148,7 +148,9 @@ def parse_args():
     )
     subparsers.required = True
 
-    load_parser = subparsers.add_parser("load")
+    load_parser = subparsers.add_parser(
+        "load", help="Load modules and their dependencies"
+    )
     load_parser.add_argument(
         "--dry-run",
         hidden_aliases=("--dry",),
@@ -163,7 +165,9 @@ def parse_args():
     )
     load_parser.set_defaults(func=load)
 
-    remove_parser = subparsers.add_parser("remove")
+    remove_parser = subparsers.add_parser(
+        "remove", help="Remove modules and any modules left unused"
+    )
     remove_parser.add_argument(
         "modules",
         metavar="MODULE",
@@ -177,7 +181,7 @@ def parse_args():
     )
     remove_parser.set_defaults(func=remove)
 
-    run_parser = subparsers.add_parser("run")
+    run_parser = subparsers.add_parser("run", help="Run a modprobe rc file")
     run_parser.add_argument(
         "--show-deps",
         action="store_true",
@@ -196,7 +200,7 @@ def parse_args():
     )
     run_parser.set_defaults(func=run)
 
-    rc1_parser = subparsers.add_parser("rc1")
+    rc1_parser = subparsers.add_parser("rc1", help="Run the default rc1 script")
     rc1_parser.add_argument(
         "--timing",
         action="store_true",
@@ -217,7 +221,9 @@ def parse_args():
     )
     rc1_parser.set_defaults(func=rc1)
 
-    rc3_parser = subparsers.add_parser("rc3")
+    rc3_parser = subparsers.add_parser(
+        "rc3", help="Unload all modules and run shutdown tasks"
+    )
     rc3_parser.add_argument(
         "-v", "--verbose", action="store_true", help="Print tasks as they are executed"
     )
@@ -228,7 +234,9 @@ def parse_args():
     )
     rc3_parser.set_defaults(func=rc3)
 
-    list_deps_parser = subparsers.add_parser("list-dependencies")
+    list_deps_parser = subparsers.add_parser(
+        "list-dependencies", help="Show the dependency graph of a module or service"
+    )
     list_deps_parser.add_argument(
         "-S",
         "--set-alternative",
@@ -259,7 +267,9 @@ def parse_args():
     )
     list_deps_parser.set_defaults(func=list_dependencies)
 
-    show_parser = subparsers.add_parser("show")
+    show_parser = subparsers.add_parser(
+        "show", help="Show the configuration of a module or service"
+    )
     show_parser.add_argument(
         "-S",
         "--set-alternative",

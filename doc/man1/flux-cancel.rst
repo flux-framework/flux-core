@@ -49,7 +49,7 @@ OPTIONS
 
    Set an optional exception note.
 
-.. option:: -u, --user=USER
+.. option:: -u, --user=USER|all
 
    Set target user.  The instance owner may specify *all* for all users.
 

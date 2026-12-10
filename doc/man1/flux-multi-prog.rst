@@ -6,7 +6,7 @@ flux-multi-prog(1)
 SYNOPSIS
 ========
 
-**flux** **multi-prog** [OPTIONS] CONFIG
+**flux** **multi-prog** [OPTIONS] FILE
 
 DESCRIPTION
 ===========

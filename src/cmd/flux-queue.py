@@ -473,18 +473,18 @@ class FSDAction(argparse.Action):
 LOGGER = logging.getLogger("flux-queue")
 
 
-def common_parser_create(subparsers, command):
+def common_parser_create(subparsers, command, helpstr):
     """
     Create an options parser for one of the flux-queue subcommands that
     take a common set of arguments. (status, enable, disable, start, stop)
     """
-    command_parser = subparsers.add_parser(command)
+    command_parser = subparsers.add_parser(command, help=helpstr)
     command_parser.add_argument(
         "-q",
         "--queue",
         dest="old_queue",
         type=str,
-        metavar="NAME",
+        metavar="QUEUE",
         help=argparse.SUPPRESS,
     )
     if command in ("enable", "disable", "start", "stop"):
@@ -536,7 +536,9 @@ def main():
     )
     subparsers.required = True
 
-    list_parser = subparsers.add_parser("list")
+    list_parser = subparsers.add_parser(
+        "list", help="List queue status, defaults, and limits"
+    )
     list_parser.add_argument(
         "-q",
         "--queue",
@@ -557,10 +559,18 @@ def main():
     )
     list_parser.set_defaults(func=list)
 
-    for command in ("status", "enable", "disable", "start", "stop"):
-        common_parser_create(subparsers, command)
+    for command, helpstr in (
+        ("status", "Report the current queue status"),
+        ("enable", "Allow jobs to be submitted to a queue"),
+        ("disable", "Prevent jobs from being submitted to a queue"),
+        ("start", "Start allocating resources to jobs"),
+        ("stop", "Stop allocating resources to jobs"),
+    ):
+        common_parser_create(subparsers, command, helpstr)
 
-    drain_parser = subparsers.add_parser("drain")
+    drain_parser = subparsers.add_parser(
+        "drain", help="Block until all queues become empty"
+    )
     drain_parser.add_argument(
         "-t",
         "--timeout",
@@ -571,7 +581,9 @@ def main():
     )
     drain_parser.set_defaults(func=drain)
 
-    idle_parser = subparsers.add_parser("idle")
+    idle_parser = subparsers.add_parser(
+        "idle", help="Block until all queues become idle"
+    )
     idle_parser.add_argument(
         "-t",
         "--timeout",

@@ -256,9 +256,9 @@ def parse_args():
         "--since",
         action=FilterAction,
         type=str,
-        metavar="WHEN",
+        metavar="TIMESTAMP",
         default=0.0,
-        help="Include jobs that have become inactive since WHEN. "
+        help="Include jobs that have become inactive since TIMESTAMP. "
         + "(implies -a if no other --filter option is specified)",
     )
     parser.add_argument(
@@ -279,7 +279,7 @@ def parse_args():
         "--user",
         action=FilterActionUser,
         type=str,
-        metavar="[USERNAME|UID]",
+        metavar="USER|all",
         default=str(os.getuid()),
         help="Limit output to specific username or userid "
         + '(Specify "all" for all users)',

@@ -247,6 +247,19 @@ optparse_err_t optparse_add_option (optparse_t *p,
  */
 optparse_err_t optparse_remove_option (optparse_t *p, const char *name);
 
+/* Set the values that option [name] accepts, for --_list_options output
+ * (see RFC 54), e.g. "emerg|alert|crit". --help still shows the arginfo
+ * of the option, so a long list of values need not appear there. The
+ * values are not checked when options are parsed. NULL [values] clears
+ * them.
+ *
+ * Returns OPTPARSE_BAD_ARG if [name] is not an option of [p] that takes
+ * an argument.
+ */
+optparse_err_t optparse_set_option_values (optparse_t *p,
+                                           const char *name,
+                                           const char *values);
+
 /*
  *   Register all program options in table [opts] to the program options
  *    object [p]. [opts] should be an array of struct optparse_option

@@ -92,11 +92,7 @@ class TreeFormatter:
             if not args.details:
                 args.details = "default"
             if not args.prefix_format:
-                try:
-                    args.prefix_format = DETAILS_FORMAT[args.details]
-                except KeyError:
-                    LOGGER.error("Unknown --details format '%s'", args.details)
-                    sys.exit(1)
+                args.prefix_format = DETAILS_FORMAT[args.details]
             self.prefix = JobInfoFormat(args.prefix_format)
 
     def format(self, job, parent):
@@ -213,7 +209,7 @@ def parse_args():
         "-a",
         "--all",
         action=FilterTrueAction,
-        help="Include all jobs for current user in all states",
+        help="Include current user's jobs in all states",
     )
     parser.add_argument(
         "-c",
@@ -276,17 +272,17 @@ def parse_args():
     parser.add_argument(
         "-o",
         "--label",
-        metavar="FORMAT",
+        metavar="TEMPLATE",
         help="change label format (default='{name}')",
     )
     parser.add_argument(
         "--parent-label",
-        metavar="FORMAT",
+        metavar="TEMPLATE",
         help="change label format for parent only",
     )
     parser.add_argument(
         "--detail-format",
-        metavar="FORMAT",
+        metavar="TEMPLATE",
         help="specify output format for extended details " + "(implies -x, --extended)",
         dest="prefix_format",
     )
@@ -294,6 +290,7 @@ def parse_args():
         "-d",
         "--details",
         metavar="NAME",
+        choices=list(DETAILS_FORMAT),
         help="Select a named extended details format ("
         + ",".join(DETAILS_FORMAT.keys())
         + ")",

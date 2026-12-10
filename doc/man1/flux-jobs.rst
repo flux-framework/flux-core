@@ -44,7 +44,7 @@ OPTIONS
    For default output, do not output column headers and truncation
    warnings.
 
-.. option:: -u, --user=[USERNAME|UID]
+.. option:: -u, --user=USER|all
 
    List jobs for a specific username or userid. Specify *all* for all users.
 
@@ -73,12 +73,12 @@ OPTIONS
 
    Limit output to N jobs. N=0 means unlimited. (default 1000)
 
-.. option:: --since=WHEN
+.. option:: --since=TIMESTAMP
 
    Limit output to jobs that have been active since a given timestamp.  In other
    words, jobs that are currently pending, currently running, or became inactive
    since the given timestamp.  This option implies :option:`-a` if no other
-   :option:`--filter` options are specified.  If *WHEN* begins with ``-``
+   :option:`--filter` options are specified.  If *TIMESTAMP* begins with ``-``
    character, then the remainder is considered to be a an offset in Flux
    standard duration (RFC 23). Otherwise, any datetime expression accepted by
    the Python `parsedatetime <https://github.com/bear/parsedatetime>`_ module

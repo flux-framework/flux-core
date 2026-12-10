@@ -83,7 +83,7 @@ int subcommand_version_register (optparse_t *p)
     e = optparse_reg_subcommand (p,
         "version",
         cmd_version,
-        NULL,
+        "[OPTIONS]",
         "Display flux version information",
         0,
         NULL);
