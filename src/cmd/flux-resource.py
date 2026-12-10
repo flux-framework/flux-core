@@ -262,18 +262,27 @@ def ranks_by_queue(resource_set, queue_config, queues):
 class ResourceStatusLine:
     """Information specific to a given flux resource status line"""
 
-    def __init__(self, state, online, ranks, hosts, reason="", timestamp=""):
+    def __init__(self, state, online, ranks, nodelist, reason="", timestamp=""):
         self._state = state
         self._online = online
-        self.hostlist = Hostlist(hosts)
         self._ranks = IDset(ranks)
+        #  nodelist is the rank-ordered Hostlist for the whole instance.
+        #  The hostlist for this line is derived from its ranks so that
+        #  combining lines that share ranks does not duplicate hosts.
+        self._nodelist = nodelist
+        self._hostlist = None
         self.reason = reason
         self.timestamp = timestamp
 
-    def update(self, ranks, hosts):
+    def update(self, ranks):
         self._ranks.add(ranks)
-        self.hostlist.append(hosts)
-        self.hostlist.sort()
+        self._hostlist = None
+
+    @property
+    def hostlist(self):
+        if self._hostlist is None:
+            self._hostlist = self._nodelist[self._ranks]
+        return self._hostlist
 
     @property
     def statex(self):
@@ -316,7 +325,7 @@ class ResourceStatusLine:
 
     @property
     def nnodes(self):
-        return len(self.hostlist)
+        return self._ranks.count()
 
     def __repr__(self):
         return f"{self.state} {self.hostlist}"
@@ -339,7 +348,7 @@ def statuslines(rstatus, states, formatter, include_online=True, include_offline
     result = Deduplicator(
         formatter=formatter,
         except_fields=["nodelist", "ranks", "nnodes"],
-        combine=lambda line, arg: line.update(arg.ranks, arg.hostlist),
+        combine=lambda line, arg: line.update(arg.ranks),
     )
     states = set(states)
     for state in ["avail", "exclude", "allocated", "torpid", "housekeeping"]:
@@ -350,9 +359,7 @@ def statuslines(rstatus, states, formatter, include_online=True, include_offline
                 continue
             status_ranks = rstatus["online" if online else "offline"]
             ranks = rstatus[state].intersect(status_ranks)
-            result.append(
-                ResourceStatusLine(state, online, ranks, rstatus.nodelist[ranks])
-            )
+            result.append(ResourceStatusLine(state, online, ranks, rstatus.nodelist))
     for state in ["draining", "drained"]:
         if not states & {state, "all"}:
             continue
@@ -360,7 +367,7 @@ def statuslines(rstatus, states, formatter, include_online=True, include_offline
         if not ranks:
             if not status_excluded(True, include_online, include_offline):
                 # Append one empty line for "draining" and "drained":
-                result.append(ResourceStatusLine(state, True, "", ""))
+                result.append(ResourceStatusLine(state, True, "", rstatus.nodelist))
         for rank in ranks:
             online = rank in rstatus.online
             if status_excluded(online, include_online, include_offline):
@@ -371,7 +378,7 @@ def statuslines(rstatus, states, formatter, include_online=True, include_offline
                     state,
                     online,
                     rank,
-                    rstatus.nodelist[rank],
+                    rstatus.nodelist,
                     timestamp=info.timestamp,
                     reason=info.reason,
                 )

@@ -163,7 +163,7 @@ test_expect_success 'flux-resource status: {status} field works' '
 		>status.output &&
 	cat <<-EOF >status.expected &&
 	  STATUS NNODES
-	  online 4
+	  online 3
 	 offline 1
 	EOF
 	test_cmp status.expected status.output
@@ -175,7 +175,7 @@ test_expect_success 'flux-resource status: {up} field works' '
 		>up.output &&
 	cat <<-EOF >up.expected &&
 	UP NNODES
-	 ✔ 4
+	 ✔ 3
 	 ✗ 1
 	EOF
 	test_cmp up.expected up.output
@@ -187,7 +187,7 @@ test_expect_success 'flux-resource status: {up.ascii} field works' '
 		>up.ascii.output &&
 	cat <<-EOF >up.ascii.expected &&
 	UP NNODES
-	 y 4
+	 y 3
 	 n 1
 	EOF
 	test_cmp up.ascii.expected up.ascii.output
