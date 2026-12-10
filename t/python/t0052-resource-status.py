@@ -91,6 +91,13 @@ class TestResourceStatus(unittest.TestCase):
         self.assertEqual(str(rstatus.all), "0,3")
         self.assertEqual(str(rstatus.housekeeping), "0,3")
 
+    def test_filter_repeated(self):
+        rstatus = ResourceStatus(rstatus_payload(), housekeeping_ranks=IDset("0-3"))
+        rstatus.filter(include="0-2")
+        rstatus.filter(include="foo[1-3]")
+        self.assertEqual(str(rstatus.all), "1-2")
+        self.assertEqual(str(rstatus.housekeeping), "1-2")
+
 
 if __name__ == "__main__":
     unittest.main(testRunner=TAPTestRunner())

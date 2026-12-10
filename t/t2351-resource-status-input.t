@@ -52,6 +52,14 @@ test_expect_success 'flux-resource status: -q, --queue works' '
 	EOF
 	test_cmp fluke-batch.expected fluke-batch.output
 '
+test_expect_success 'flux-resource status: --queue works with --include' '
+	flux resource status --queue=debug --include=90-95 \
+		-no "{ranks}" \
+		--from-stdin --config-file=$FLUKE_CONFIG \
+		< $FLUKE_INPUT > fluke-debug-include.output &&
+	echo 93-95 >fluke-debug-include.expected &&
+	test_cmp fluke-debug-include.expected fluke-debug-include.output
+'
 test_expect_success 'flux-resource status -q, --queue fails on invalid queue' '
 	test_must_fail flux resource status --queue=foo \
 		--format="$FORMAT" \
