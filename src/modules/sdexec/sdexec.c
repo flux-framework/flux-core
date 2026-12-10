@@ -2109,6 +2109,46 @@ static json_t *get_proc_stats (struct sdproc *proc)
     return o;
 }
 
+static bool sdproc_blocks_online (struct sdproc *proc);
+
+/* Build the list of unit names holding the node offline: recovered units
+ * that block online, and running flux units on the system instance.
+ * Empty once the node is online.
+ */
+static json_t *get_strays (struct sdexec_ctx *ctx, json_t *sysunits)
+{
+    json_t *strays;
+    struct sdproc *proc;
+    size_t index;
+    json_t *entry;
+
+    if (!(strays = json_array ()))
+        goto nomem;
+    if (ctx->online)
+        return strays;
+    proc = zlistx_first (ctx->procs);
+    while (proc) {
+        if (sdproc_blocks_online (proc)) {
+            const char *name = sdexec_unit_name (proc->unit);
+
+            if (json_array_append_new (strays, json_string (name)) < 0)
+                goto nomem;
+        }
+        proc = zlistx_next (ctx->procs);
+    }
+    json_array_foreach (sysunits, index, entry) {
+        json_t *name = json_object_get (entry, "name");
+
+        if (name && json_array_append (strays, name) < 0)
+            goto nomem;
+    }
+    return strays;
+nomem:
+    json_decref (strays);
+    errno = ENOMEM;
+    return NULL;
+}
+
 static void stats_cb (flux_t *h,
                       flux_msg_handler_t *mh,
                       const flux_msg_t *msg,
@@ -2117,6 +2157,7 @@ static void stats_cb (flux_t *h,
     struct sdexec_ctx *ctx = arg;
     json_t *procs;
     json_t *sysunits = NULL;
+    json_t *strays = NULL;
     struct sdproc *proc;
 
     if (!(procs = json_object ()))
@@ -2135,17 +2176,20 @@ static void stats_cb (flux_t *h,
         }
         proc = zlistx_next (ctx->procs);
     }
-    if (!(sysunits = sysmon_stats (ctx->sysmon)))
+    if (!(sysunits = sysmon_stats (ctx->sysmon))
+        || !(strays = get_strays (ctx, sysunits)))
         goto nomem;
     if (flux_respond_pack (h,
                            msg,
-                           "{s:O s:O s:b}",
+                           "{s:O s:O s:b s:O}",
                            "procs", procs,
                            "sysunits", sysunits,
-                           "online", ctx->online) < 0)
+                           "online", ctx->online,
+                           "strays", strays) < 0)
         flux_log_error (h, "error responding to stats-get request");
     json_decref (procs);
     json_decref (sysunits);
+    json_decref (strays);
     return;
 nomem:
     errno = ENOMEM;
@@ -2153,6 +2197,7 @@ nomem:
         flux_log_error (h, "error responding to stats-get request");
     json_decref (procs);
     json_decref (sysunits);
+    json_decref (strays);
 }
 
 /* When a client (like flux-exec or job-exec) disconnects, send any running
