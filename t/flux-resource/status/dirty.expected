@@ -1,0 +1,4 @@
+     STATE NNODES RANKS           NODELIST
+     avail      2 0-1             foo[1-2]
+    avail*      1 2               foo3
+     dirty      1 3               foo4

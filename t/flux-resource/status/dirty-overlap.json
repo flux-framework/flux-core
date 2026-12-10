@@ -1,0 +1,31 @@
+{
+  "R": {
+    "execution": {
+      "R_lite": [
+        {
+          "children": {
+            "core": "0-3"
+          },
+          "rank": "0-3"
+        }
+      ],
+      "expiration": 0,
+      "nodelist": [
+        "foo[1-4]"
+      ],
+      "starttime": 0
+    },
+    "version": 1
+  },
+  "drain": {
+    "1": {
+      "timestamp": 1600000000.0,
+      "reason": "broken"
+    }
+  },
+  "exclude": "",
+  "torpid": "3",
+  "offline": "1-3",
+  "online": "0",
+  "dirty": "1-3"
+}
