@@ -71,12 +71,14 @@ class ResourceStatus:
         self.nodelist = self.rset.nodelist
         self.allocated_ranks = allocated_ranks
         self.housekeeping_ranks = housekeeping_ranks
+        self.include_ranks = None
 
         self._recalculate()
 
     def filter(self, include):
         """
-        Filter the reported resources in a ResourceStatus object
+        Filter the reported resources in a ResourceStatus object.
+        Successive calls further restrict the reported ranks.
         Args:
             include (str, IDset, Hostlist): restrict the current set of
              reported ranks to the given ranks or hosts.
@@ -84,7 +86,10 @@ class ResourceStatus:
         try:
             include_ranks = IDset(include)
         except ValueError:
-            include_ranks = self.nodelist.index(include, ignore_nomatch=True)
+            include_ranks = IDset(self.nodelist.index(include, ignore_nomatch=True))
+        if self.include_ranks is not None:
+            include_ranks = include_ranks.intersect(self.include_ranks)
+        self.include_ranks = include_ranks
         self._recalculate(include_ranks)
 
     def _recalculate(self, include_ranks=None):
@@ -120,7 +125,15 @@ class ResourceStatus:
         # If include_ranks was provided, filter all idsets to only those
         # that intersect the provided idset
         if include_ranks is not None:
-            for name in ("all", "offline", "online", "exclude", "allocated", "torpid"):
+            for name in (
+                "all",
+                "offline",
+                "online",
+                "exclude",
+                "allocated",
+                "torpid",
+                "housekeeping",
+            ):
                 result = getattr(self, name).intersect(include_ranks)
                 setattr(self, name, result)
 
