@@ -66,6 +66,12 @@ test_expect_success 'flux-resource status shows housekeeping by default' '
 	flux resource status | grep housekeeping &&
 	test $(flux resource status -s housekeeping -no {nnodes}) -eq 4
 '
+test_expect_success 'flux-resource status does not duplicate housekeeping nodes' '
+	flux resource status -no "{nnodes} {ranks}" >hk-combined.out &&
+	test_debug "cat hk-combined.out" &&
+	echo "4 0-3" >hk-combined.expected &&
+	test_cmp hk-combined.expected hk-combined.out
+'
 test_expect_success 'flux-resource status works after partial release' '
 	flux housekeeping kill --targets=0-1 &&
 	test_debug "flux housekeeping list" &&
