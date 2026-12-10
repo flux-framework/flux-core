@@ -109,12 +109,6 @@ args = ["system"]
 needs-config = ["systemd.enable"]
 
 [[modules]]
-name = "sdmon"
-after = ["sdbus", "sdbus-sys"]
-requires = ["sdbus", "sdbus-sys"]
-needs-config = ["systemd.enable"]
-
-[[modules]]
 name = "sdexec"
 after = ["sdbus", "sdbus-sys"]
 requires = ["sdbus", "sdbus-sys", "sdexec-mapper"]

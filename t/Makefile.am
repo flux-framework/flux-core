@@ -243,8 +243,7 @@ TESTSCRIPTS = \
 	t2409-sdexec.t \
 	t2410-sdexec-memlimit.t \
 	t2411-sdexec-job.t \
-	t2412-sdmon.t \
-	t2413-sdmon-resource.t \
+	t2413-sdexec-resource.t \
 	t2414-imp-exec-helper.t \
 	t2415-sdexec-device.t \
 	t2416-sdexec-constrain-resources.t \

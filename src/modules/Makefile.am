@@ -57,7 +57,6 @@ fluxmod_LTLIBRARIES = \
 	kvs.la \
 	kvs-watch.la \
 	resource.la \
-	sdmon.la \
 	sdexec.la \
 	sdbus.la
 
@@ -239,19 +238,6 @@ resource_la_LIBADD = \
 	$(JANSSON_LIBS) \
 	$(HWLOC_LIBS)
 resource_la_LDFLAGS = $(fluxmod_ldflags) -module
-
-sdmon_la_SOURCES = \
-	sdmon/sdmon.c
-sdmon_la_CPPFLAGS = \
-	$(AM_CPPFLAGS) \
-	$(LIBUUID_CFLAGS)
-sdmon_la_LIBADD = \
-	$(top_builddir)/src/common/libsdexec/libsdexec.la \
-	$(top_builddir)/src/common/libflux-core.la \
-	$(top_builddir)/src/common/libflux-internal.la \
-	$(LIBUUID_LIBS) \
-	$(JANSSON_LIBS)
-sdmon_la_LDFLAGS = $(fluxmod_ldflags) -module
 
 sdexec_la_SOURCES = \
 	sdexec/sdexec.c \
