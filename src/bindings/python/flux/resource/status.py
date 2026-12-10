@@ -120,7 +120,15 @@ class ResourceStatus:
         # If include_ranks was provided, filter all idsets to only those
         # that intersect the provided idset
         if include_ranks is not None:
-            for name in ("all", "offline", "online", "exclude", "allocated", "torpid"):
+            for name in (
+                "all",
+                "offline",
+                "online",
+                "exclude",
+                "allocated",
+                "torpid",
+                "housekeeping",
+            ):
                 result = getattr(self, name).intersect(include_ranks)
                 setattr(self, name, result)
 
