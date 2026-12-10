@@ -43,13 +43,6 @@ static const char *default_small_file_threshold = "1K";
 const char *default_archive_hashtype = "sha1";
 const char *default_name = "main";
 
-#define OLD_FILEMAP_COMMAND 1
-
-#if OLD_FILEMAP_COMMAND
-const char *filemap_warning = "⚠️This command is deprecated.⚠️  "
-                              " Use flux-archive(1) instead.";
-#endif
-
 /* Return true if RFC 37 fileref has blobref encoding
  */
 static bool is_blobvec_encoding (json_t *fileref)
@@ -219,19 +212,6 @@ static int subcmd_create (optparse_t *p, int ac, char *av[])
         exit (1);
     }
     ctx.name = optparse_get_str (p, "name", NULL);
-#if OLD_FILEMAP_COMMAND
-    if (streq (av[0], "map")) {
-        fprintf (stderr, "%s\n", filemap_warning);
-        if (!optparse_hasopt (p, "disable-mmap"))
-            ctx.use_mmap = true;
-        ctx.name = optparse_get_str (p, "tags", ctx.name);
-    }
-    else if (optparse_hasopt (p, "tags")
-        || optparse_hasopt (p, "disable-mmap")) {
-        optparse_print_usage (p);
-        exit (1);
-    }
-#endif
     if (!ctx.name)
         ctx.name = default_name;
 
@@ -435,16 +415,6 @@ static int subcmd_remove (optparse_t *p, int ac, char *av[])
         exit (1);
     }
     name = optparse_get_str (p, "name", NULL);
-#if OLD_FILEMAP_COMMAND
-    if (streq (av[0], "unmap")) {
-        fprintf (stderr, "%s\n", filemap_warning);
-        name = optparse_get_str (p, "tags", name);
-    }
-    else if (optparse_hasopt (p, "tags")) {
-        optparse_print_usage (p);
-        exit (1);
-    }
-#endif
     if (!name)
         name = default_name;
     if (optparse_hasopt (p, "no-force-primary"))
@@ -520,16 +490,6 @@ static int subcmd_extract (optparse_t *p, int ac, char *av[])
         exit (1);
     }
     name = optparse_get_str (p, "name", NULL);
-#if OLD_FILEMAP_COMMAND
-    if (streq (av[0], "get")) {
-        fprintf (stderr, "%s\n", filemap_warning);
-        name = optparse_get_str (p, "tags", name);
-    }
-    else if (optparse_hasopt (p, "tags")) {
-        optparse_print_usage (p);
-        exit (1);
-    }
-#endif
     if (!name)
         name = default_name;
     if (asprintf (&key, "archive.%s", name) < 0)
@@ -616,12 +576,6 @@ static int subcmd_list (optparse_t *p, int ac, char *av[])
         exit (1);
     }
     name = optparse_get_str (p, "name", NULL);
-#if OLD_FILEMAP_COMMAND
-    if (optparse_hasopt (p, "tags")) {
-        fprintf (stderr, "%s\n", filemap_warning);
-        name = optparse_get_str (p, "tags", name);
-    }
-#endif
     if (!name)
         name = default_name;
     if (asprintf (&key, "archive.%s", name) < 0)
@@ -691,14 +645,6 @@ static struct optparse_option create_opts[] = {
       .usage = "Adjust the maximum size of a \"small file\" in bytes"
                " (default 1K)",
       .flags = OPTPARSE_OPT_HIDDEN, },
-#if OLD_FILEMAP_COMMAND
-    { .name = "tags", .key = 'T', .has_arg = 1, .arginfo = "TAG",
-      .usage = "alias for --name",
-      .flags = OPTPARSE_OPT_HIDDEN, },
-    { .name = "disable-mmap", .has_arg = 0,
-      .usage = "map subcommand no longer implies mmap",
-      .flags = OPTPARSE_OPT_HIDDEN, },
-#endif
     OPTPARSE_TABLE_END
 };
 
@@ -709,11 +655,6 @@ static struct optparse_option remove_opts[] = {
       .usage = "Do not force archive to be in the primary KVS namespace", },
     { .name = "force", .key = 'f', .has_arg = 0,
       .usage = "Ignore a nonexistent archive", },
-#if OLD_FILEMAP_COMMAND
-    { .name = "tags", .key = 'T', .has_arg = 1, .arginfo = "TAG",
-      .usage = "alias for --name",
-      .flags = OPTPARSE_OPT_HIDDEN, },
-#endif
     OPTPARSE_TABLE_END
 };
 
@@ -732,11 +673,6 @@ static struct optparse_option extract_opts[] = {
       .usage = "Do not force archive to be in the primary KVS namespace", },
     { .name = "list-only", .key = 't', .has_arg = 0,
       .usage = "List table of contents without extracting", },
-#if OLD_FILEMAP_COMMAND
-    { .name = "tags", .key = 'T', .has_arg = 1, .arginfo = "TAG",
-      .usage = "alias for --name",
-      .flags = OPTPARSE_OPT_HIDDEN, },
-#endif
     OPTPARSE_TABLE_END
 };
 
@@ -749,11 +685,6 @@ static struct optparse_option list_opts[] = {
       .usage = "Show file type, mode, size", },
     { .name = "raw", .has_arg = 0,
       .usage = "Show raw RFC 37 file system object without decoding", },
-#if OLD_FILEMAP_COMMAND
-    { .name = "tags", .key = 'T', .has_arg = 1, .arginfo = "TAG",
-      .usage = "alias for --name",
-      .flags = OPTPARSE_OPT_HIDDEN, },
-#endif
     OPTPARSE_TABLE_END
 };
 
@@ -789,47 +720,6 @@ static struct optparse_subcommand archive_subcmds[] = {
     OPTPARSE_SUBCMD_END
 };
 
-#if OLD_FILEMAP_COMMAND
-int cmd_filemap (optparse_t *p, int ac, char *av[])
-{
-    if (optparse_run_subcommand (p, ac, av) != OPTPARSE_SUCCESS)
-        exit (1);
-    return 0;
-}
-
-static struct optparse_subcommand filemap_subcmds[] = {
-    { "map",
-      NULL,
-      NULL,
-      subcmd_create,
-      OPTPARSE_SUBCMD_HIDDEN,
-      create_opts,
-    },
-    { "unmap",
-      NULL,
-      NULL,
-      subcmd_remove,
-      OPTPARSE_SUBCMD_HIDDEN,
-      remove_opts,
-    },
-    { "get",
-      NULL,
-      NULL,
-      subcmd_extract,
-      OPTPARSE_SUBCMD_HIDDEN,
-      extract_opts,
-    },
-    { "list",
-      NULL,
-      NULL,
-      subcmd_list,
-      OPTPARSE_SUBCMD_HIDDEN,
-      list_opts,
-    },
-    OPTPARSE_SUBCMD_END
-};
-#endif
-
 int subcommand_archive_register (optparse_t *p)
 {
     optparse_err_t e;
@@ -847,21 +737,6 @@ int subcommand_archive_register (optparse_t *p)
                                   archive_subcmds);
     if (e != OPTPARSE_SUCCESS)
         return -1;
-#if OLD_FILEMAP_COMMAND
-    e = optparse_reg_subcommand (p,
-                                 "filemap",
-                                 cmd_filemap,
-                                 NULL,
-                                 filemap_warning,
-                                 0,
-                                 NULL);
-    if (e != OPTPARSE_SUCCESS)
-        return -1;
-    e = optparse_reg_subcommands (optparse_get_subcommand (p, "filemap"),
-                                  filemap_subcmds);
-    if (e != OPTPARSE_SUCCESS)
-        return -1;
-#endif
     return 0;
 }
 

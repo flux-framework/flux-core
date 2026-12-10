@@ -91,7 +91,6 @@ TESTSCRIPTS = \
 	t0030-marshall.t \
 	t0031-constraint-parser.t \
 	t0032-directives-parser.t \
-	t0033-filemap-cmd.t \
 	t0034-broker-getenv.t \
 	t0035-content-sqlite-checkpoint.t \
 	t0036-broker-rundir.t \
