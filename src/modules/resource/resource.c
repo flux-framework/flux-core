@@ -231,7 +231,7 @@ static int parse_config (struct resource_ctx *ctx,
             return -1;
         }
     }
-    /* Check systemd.enable so we know whether sdmon.online will be populated.
+    /* Check systemd.enable so we know whether sdexec.online will be populated.
      * Configuration errors in [systemd] are handled elsewhere.
      */
     int systemd_enable = 0;
