@@ -66,6 +66,7 @@ struct monitor {
     flux_future_t *f_gate;
     struct idset *online; // broker.online
     struct idset *gate; // sdmon.online, or NULL if not watched
+    struct idset *dirty; // broker.online - sdmon.online
     flux_future_t *f_torpid;
     struct idset *torpid;
     struct idset *up;
@@ -86,6 +87,11 @@ const struct idset *monitor_get_up (struct monitor *monitor)
 const struct idset *monitor_get_torpid (struct monitor *monitor)
 {
     return monitor->torpid;
+}
+
+const struct idset *monitor_get_dirty (struct monitor *monitor)
+{
+    return monitor->dirty;
 }
 
 const struct idset *monitor_get_lost (struct monitor *monitor)
@@ -239,8 +245,15 @@ static int update_up (struct monitor *monitor)
 {
     struct idset *up;
 
-    if (monitor->gate)
+    if (monitor->gate) {
+        struct idset *dirty;
+
+        if (!(dirty = idset_difference (monitor->online, monitor->gate)))
+            return -1;
+        idset_destroy (monitor->dirty);
+        monitor->dirty = dirty;
         up = idset_intersect (monitor->online, monitor->gate);
+    }
     else
         up = idset_copy (monitor->online);
     if (!up)
@@ -515,6 +528,7 @@ void monitor_destroy (struct monitor *monitor)
         idset_destroy (monitor->lost);
         idset_destroy (monitor->online);
         idset_destroy (monitor->gate);
+        idset_destroy (monitor->dirty);
         flux_future_destroy (monitor->f_online);
         flux_future_destroy (monitor->f_gate);
         flux_future_destroy (monitor->f_torpid);
@@ -572,6 +586,7 @@ struct monitor *monitor_create (struct resource_ctx *ctx,
     else if (!flux_attr_get (ctx->h, "broker.recovery-mode")) {
         if (config->systemd_enable) {
             if (!(monitor->gate = idset_create (monitor->size, 0))
+                || !(monitor->dirty = idset_create (monitor->size, 0))
                 || !(monitor->f_gate =
                      initialize_group_monitor (monitor,
                                                "sdmon.online",

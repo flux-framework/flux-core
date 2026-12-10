@@ -21,6 +21,11 @@ const struct idset *monitor_get_up (struct monitor *monitor);
 
 const struct idset *monitor_get_torpid (struct monitor *monitor);
 
+/* Get idset of ranks that are in broker.online but have not been declared
+ * clean by sdmon, or NULL if sdmon.online is not watched.
+ */
+const struct idset *monitor_get_dirty (struct monitor *monitor);
+
 /* Get idset of ranks that transitioned from online to offline.
  * Does not include ranks that have not yet joined.
  */
