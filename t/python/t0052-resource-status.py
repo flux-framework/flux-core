@@ -98,6 +98,38 @@ class TestResourceStatus(unittest.TestCase):
         self.assertEqual(str(rstatus.all), "1-2")
         self.assertEqual(str(rstatus.housekeeping), "1-2")
 
+    def test_dirty(self):
+        # resource reports dirty ranks offline; ResourceStatus reports
+        # them online, and not available
+        rstatus = ResourceStatus(
+            rstatus_payload(online="0-1", offline="2-3", dirty="2")
+        )
+        self.assertEqual(str(rstatus.dirty), "2")
+        self.assertEqual(str(rstatus.online), "0-2")
+        self.assertEqual(str(rstatus.offline), "3")
+        self.assertEqual(str(rstatus.avail), "0-1,3")
+
+    def test_dirty_missing(self):
+        # a response from an older broker has no dirty idset
+        rstatus = ResourceStatus(rstatus_payload())
+        self.assertEqual(str(rstatus.dirty), "")
+        self.assertEqual(str(rstatus.avail), "0-3")
+
+    def test_filter_dirty(self):
+        rstatus = ResourceStatus(
+            rstatus_payload(online="0", offline="1-3", dirty="1-2")
+        )
+        rstatus.filter(include="2-3")
+        expected = {
+            "all": "2-3",
+            "online": "2",
+            "offline": "3",
+            "dirty": "2",
+            "avail": "3",
+        }
+        result = {name: str(rstatus[name]) for name in expected}
+        self.assertEqual(result, expected)
+
 
 if __name__ == "__main__":
     unittest.main(testRunner=TAPTestRunner())
