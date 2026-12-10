@@ -78,6 +78,12 @@ test_expect_success 'flux resource status reports the node dirty' '
 	test_debug "cat dirty.out" &&
 	test "$(cat dirty.out)" = "0"
 '
+test_expect_success 'module stats lists the leftover as a stray' '
+	flux module stats sdexec | jq -r ".strays[]" >strays.out &&
+	test_debug "cat strays.out" &&
+	echo "${ounit}.service" >strays.expected &&
+	test_cmp strays.expected strays.out
+'
 test_expect_success 'the leftover was logged' '
 	flux dmesg -H >dmesg.out &&
 	grep "${ounit}.service needs cleanup" dmesg.out
@@ -91,7 +97,8 @@ test_expect_success 'the node comes back online' '
 	    "test \"\$(flux resource status -s avail -no {ranks})\" = 0" &&
 	flux dmesg -H | grep "cleanup complete - node is online"
 '
-test_expect_success 'the node is no longer dirty' '
-	test -z "$(flux resource status -s dirty -no {ranks})"
+test_expect_success 'the node is no longer dirty and has no strays' '
+	test -z "$(flux resource status -s dirty -no {ranks})" &&
+	flux module stats sdexec | jq -e ".strays == []"
 '
 test_done
