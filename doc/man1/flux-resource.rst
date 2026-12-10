@@ -213,10 +213,12 @@ torpid
 
 dirty
   node has joined the Flux instance but is temporarily unavailable for
-  scheduling until it has been verified that nothing left over from a
+  scheduling until :program:`sdexec` verifies that nothing left over from a
   previous broker, such as a job shell or prolog, is still running on it.
-  The units holding the node are logged.  Only reported when systemd is
-  enabled.
+  A node is also dirty while :program:`sdexec` is not loaded.  To see which
+  units are holding a dirty node, check the log or the ``strays`` array in
+  :command:`flux module stats sdexec` on that rank.  Only reported when
+  systemd is enabled.
 
 housekeeping
   node is currently running housekeeping

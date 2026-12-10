@@ -314,8 +314,11 @@ The node is clean once the startup sweep is complete and:
 
 Units started by this sdexec never hold the node offline.  Each blocking
 unit is logged as needing cleanup, and a message is logged when cleanup
-is complete.  The ``sys_glob`` module option restricts system instance
-monitoring to units matching a glob, which is useful in testing.
+is complete.  While the node is held, :command:`flux resource status`
+reports it as ``dirty``, and the units holding it are listed in the
+``strays`` array of :command:`flux module stats sdexec` on that rank.
+The ``sys_glob`` module option restricts system instance monitoring to
+units matching a glob, which is useful in testing.
 
 sdexec does not leave the group on its own once it has joined.  The groups
 module removes it when sdexec disconnects, so a node whose sdexec is
