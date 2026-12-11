@@ -111,7 +111,9 @@ class _ListOptionsAction(argparse.Action):
         """Return the description of parser as a list of records."""
         out = [_list_options_record("version", "1")]
         if parser.usage:
-            out.append(_list_options_record("usage", parser.usage))
+            # Expand %(prog)s as argparse does for --help
+            usage = parser.usage % dict(prog=parser.prog)
+            out.append(_list_options_record("usage", usage))
         args = []
         subcmds = []
         # A posix parser stops reading options at the first positional
