@@ -129,12 +129,16 @@ Completion finds the values of type name ``NAME`` with the shell function
     - KVS namespaces
   * - ``ATTR``
     - Broker attributes
+  * - ``MODULE``
+    - Loaded broker modules
+  * - ``SUBCOMMAND``
+    - Flux command names
+  * - ``CRONID``
+    - :man1:`flux-cron` entry IDs
   * - ``FORMAT``
     - Named output formats. Only for the ``--format`` option of flux-core
       subcommands, because completion runs the subcommand with
       ``--format=help`` to find them.
-
-No value description uses ``INSTANCE``, but hooks may use it (see `HOOKS`_).
 
 A project can add a type name ``NAME`` with a drop-in file ``types/NAME``. The
 file defines ``_flux_type_NAME``, which appends the values that start with

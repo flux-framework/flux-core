@@ -418,6 +418,7 @@ ENOTSUP
 EOVERFLOW
 itr
 JOBIDS
+CRONID
 ns
 Embde
 idset
