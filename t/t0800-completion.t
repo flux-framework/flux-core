@@ -157,11 +157,22 @@ test_expect_success 'top-level: completes flux options' '
     completion_has "--version"
 '
 
-test_expect_success 'command lookup does not treat current word as a glob' '
-    COMP_WORDS=(flux queue "q*") &&
+test_expect_success 'command lookup finds the command by its position' '
+    COMP_WORDS=(flux job job) &&
     COMP_CWORD=2 &&
-    cur="q*" &&
+    test "$(_flux_get_cmd)" = "job" &&
+    COMP_WORDS=(flux -v jo) &&
+    test -z "$(_flux_get_cmd)" &&
+    COMP_WORDS=(flux queue "q*") &&
     test "$(_flux_get_cmd)" = "queue"
+'
+test_expect_success 'top-level: completes commands after a flux option' '
+    run_completion "flux -v jo" &&
+    completion_has "jobs"
+'
+test_expect_success 'top-level: no commands after an unknown command' '
+    run_completion "flux nosuchcmd -x " &&
+    completion_empty
 '
 
 #
