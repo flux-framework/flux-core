@@ -50,6 +50,8 @@ int cmd_getroot (optparse_t *p, int argc, char **argv);
 int cmd_sync (optparse_t *p, int argc, char **argv);
 int cmd_eventlog (optparse_t *p, int argc, char **argv);
 
+static void register_nested_subcommands (optparse_t *p);
+
 static int get_window_width (optparse_t *p, int fd);
 static void dump_kvs_dir (const flux_kvsdir_t *dir, int maxcol,
                           const char *ns, bool Ropt, bool dopt);
@@ -297,7 +299,7 @@ static struct optparse_subcommand subcommands[] = {
       NULL,
       "Perform KVS namespace operations",
       cmd_namespace,
-      OPTPARSE_SUBCMD_SKIP_OPTS,
+      0,
       NULL,
     },
     { "get",
@@ -403,7 +405,7 @@ static struct optparse_subcommand subcommands[] = {
       NULL,
       "Manipulate a KVS eventlog",
       cmd_eventlog,
-      OPTPARSE_SUBCMD_SKIP_OPTS,
+      0,
       NULL,
     },
     OPTPARSE_SUBCMD_END
@@ -449,6 +451,7 @@ int main (int argc, char *argv[])
 
     if (optparse_reg_subcommands (p, subcommands) != OPTPARSE_SUCCESS)
         log_msg_exit ("optparse_reg_subcommands");
+    register_nested_subcommands (p);
 
     if ((optindex = optparse_parse_args (p, argc, argv)) < 0)
         exit (1);
@@ -588,10 +591,10 @@ int cmd_namespace_list (optparse_t *p, int argc, char **argv)
 }
 
 static struct optparse_option namespace_create_opts[] =  {
-    { .name = "owner", .key = 'o', .has_arg = 1,
+    { .name = "owner", .key = 'o', .has_arg = 1, .arginfo = "USERID",
       .usage = "Specify alternate namespace owner via userid",
     },
-    { .name = "rootref", .key = 'r', .has_arg = 1,
+    { .name = "rootref", .key = 'r', .has_arg = 1, .arginfo = "BLOBREF",
       .usage = "Initialize namespace with specific root reference",
     },
     OPTPARSE_TABLE_END
@@ -599,7 +602,7 @@ static struct optparse_option namespace_create_opts[] =  {
 
 static struct optparse_subcommand namespace_subcommands[] = {
     { "create",
-      "[-o owner] [-r rootref] name [name...]",
+      "[-o USERID] [-r BLOBREF] name [name...]",
       "Create a KVS namespace",
       cmd_namespace_create,
       0,
@@ -624,15 +627,6 @@ static struct optparse_subcommand namespace_subcommands[] = {
 
 int cmd_namespace (optparse_t *p, int argc, char **argv)
 {
-    int optindex;
-
-    if (optparse_reg_subcommands (p, namespace_subcommands) != OPTPARSE_SUCCESS)
-        log_msg_exit ("namespace: optparse_reg_subcommands failed");
-
-    optindex = optparse_parse_args (p, argc, argv);
-    if (optindex < 0)
-        log_msg_exit ("namespace: optparse_parse_args failed");
-
     if (optparse_run_subcommand (p, argc, argv) != OPTPARSE_SUCCESS)
         log_msg_exit ("namespace: optparse_run_subcommand failed");
 
@@ -2341,19 +2335,28 @@ static struct optparse_subcommand eventlog_subcommands[] = {
 
 int cmd_eventlog (optparse_t *p, int argc, char **argv)
 {
-    int optindex;
-
-    if (optparse_reg_subcommands (p, eventlog_subcommands) != OPTPARSE_SUCCESS)
-        log_msg_exit ("eventlog: optparse_reg_subcommands failed");
-
-    optindex = optparse_parse_args (p, argc, argv);
-    if (optindex < 0)
-        log_msg_exit ("eventlog: optparse_parse_args failed");
-
     if (optparse_run_subcommand (p, argc, argv) != OPTPARSE_SUCCESS)
         log_msg_exit ("eventlog: optparse_run_subcommand failed");
 
     return (0);
+}
+
+/* Register the subcommands of subcommands up front, so that they are
+ * described by --_list_options (RFC 54).
+ */
+static void register_nested_subcommands (optparse_t *p)
+{
+    optparse_t *sp;
+    optparse_err_t e;
+
+    sp = optparse_get_subcommand (p, "namespace");
+    e = optparse_reg_subcommands (sp, namespace_subcommands);
+    if (e != OPTPARSE_SUCCESS)
+        log_msg_exit ("optparse_reg_subcommands (namespace)");
+    sp = optparse_get_subcommand (p, "eventlog");
+    e = optparse_reg_subcommands (sp, eventlog_subcommands);
+    if (e != OPTPARSE_SUCCESS)
+        log_msg_exit ("optparse_reg_subcommands (eventlog)");
 }
 
 /*
