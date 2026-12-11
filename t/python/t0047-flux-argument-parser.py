@@ -245,6 +245,71 @@ class TestPosixMode(unittest.TestCase):
         self.assertNotIn("-n4", args.command)
         self.assertIn("myjob", args.command)
 
+    def _make_bundle_parser(self):
+        p = self._make_parser()
+        p.add_argument("-v", "--verbose", action="count", default=0)
+        p.add_argument("-x", "--exclusive", action="store_true")
+        return p
+
+    def test_bundle_last_option_separate_value(self):
+        """Bundle ending in an option with a separate value (-vn 4)"""
+        p = self._make_bundle_parser()
+        args = p.parse_args(["-vn", "4", "myjob", "-vn", "8"])
+        self.assertEqual(args.verbose, 1)
+        self.assertEqual(args.ntasks, 4)
+        self.assertEqual(args.command, ["myjob", "-vn", "8"])
+        args = p.parse_args(["-xvn", "4", "myjob"])
+        self.assertTrue(args.exclusive)
+        self.assertEqual(args.verbose, 1)
+        self.assertEqual(args.ntasks, 4)
+        self.assertEqual(args.command, ["myjob"])
+
+    def test_bundle_embedded_value(self):
+        """Bundle with an embedded value (-vn4) consumes no next arg"""
+        args = self._make_bundle_parser().parse_args(["-vn4", "myjob"])
+        self.assertEqual(args.verbose, 1)
+        self.assertEqual(args.ntasks, 4)
+        self.assertEqual(args.command, ["myjob"])
+
+    def test_bundle_separate_options(self):
+        """Separate options (-v -n 4) are parsed as before"""
+        args = self._make_bundle_parser().parse_args(["-v", "-n", "4", "myjob"])
+        self.assertEqual(args.verbose, 1)
+        self.assertEqual(args.ntasks, 4)
+        self.assertEqual(args.command, ["myjob"])
+
+    def test_bundle_value_option_not_last(self):
+        """Value option not last in bundle takes the rest (-tv is -t v)"""
+        args = self._make_bundle_parser().parse_args(["-tv", "myjob"])
+        self.assertEqual(args.time_limit, "v")
+        self.assertEqual(args.verbose, 0)
+        self.assertEqual(args.command, ["myjob"])
+
+    def test_bundle_flags_only(self):
+        """Bundle of flags only (-vvx) consumes no next arg"""
+        args = self._make_bundle_parser().parse_args(["-vvx", "myjob"])
+        self.assertEqual(args.verbose, 2)
+        self.assertTrue(args.exclusive)
+        self.assertEqual(args.command, ["myjob"])
+
+    def test_bundle_errors(self):
+        """Unknown option in a bundle, or a missing value, is an error"""
+        p = self._make_bundle_parser()
+        for args in (["-vz", "myjob"], ["-vn"]):
+            with self.assertRaises(SystemExit):
+                p.parse_args(args)
+
+    def test_bundle_then_long_options_and_double_dash(self):
+        """Bundle mixed with long options and an explicit '--'"""
+        p = self._make_bundle_parser()
+        args = p.parse_args(
+            ["-vn", "2", "--time-limit", "5m", "--ntasks=3", "--", "myjob", "-v"]
+        )
+        self.assertEqual(args.verbose, 1)
+        self.assertEqual(args.ntasks, 3)
+        self.assertEqual(args.time_limit, "5m")
+        self.assertEqual(args.command, ["--", "myjob", "-v"])
+
     def test_empty_args(self):
         """Empty arg list returns empty command"""
         p = FluxArgumentParser(prog="test", posix=True)

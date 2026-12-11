@@ -28,6 +28,11 @@ test_expect_success 'flux submit: Flux option after command is not consumed' '
 	flux submit -n2 --dry-run hostname --job-name=foo \
 		| jq -e ".tasks[0].command == [\"hostname\", \"--job-name=foo\"]"
 '
+test_expect_success 'flux submit: bundled short options take a separate value' '
+	flux submit -vn 2 --dry-run hostname -n 3 >bundle.json &&
+	jq -e ".resources[0].count == 2" bundle.json &&
+	jq -e ".tasks[0].command == [\"hostname\", \"-n\", \"3\"]" bundle.json
+'
 test_expect_success 'flux submit + flux job attach works' '
 	jobid=$(flux submit hostname) &&
 	flux job attach $jobid
