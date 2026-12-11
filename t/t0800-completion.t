@@ -1781,6 +1781,49 @@ test_expect_success BASH4 'auto: flux commands do not retry a connection' '
     grep "^0 queue list" flux-calls.log &&
     test -z "${FLUX_LOCAL_CONNECTOR_RETRY_COUNT+set}"
 '
+test_expect_success BASH4 'auto: queries go to the instance of -p or -r' '
+    test_when_finished "unset -f flux" &&
+    flux() {
+        if [[ "$*" == "-"[pr]*" env printenv FLUX_URI" ]]; then
+            echo "$1" >>flux-calls.log
+            echo "${lookup_out-local:///nosuch/$1}"
+            return
+        fi
+        echo "$(printenv FLUX_URI) $*" >>flux-calls.log
+        command flux "$@"
+    } &&
+    cur_uri=$FLUX_URI &&
+    rm -f flux-calls.log &&
+    run_completion "flux -v --parent -p autotest --queue=" &&
+    run_completion "flux -vr autotest --queue=" &&
+    run_completion "flux -pr autotest --queue=" &&
+    run_completion "flux --par autotest --queue=" &&
+    run_completion "flux --ro autotest --queue=" &&
+    (lookup_out= && run_completion "flux -p autotest --queue=") &&
+    (unset FLUX_URI && run_completion "flux -p autotest --queue=") &&
+    run_completion "flux -p autot" &&
+    run_completion "flux autotest --queue=" &&
+    test_debug "cat flux-calls.log" &&
+    cat >calls.expected <<-EOF &&
+	-pp
+	local:///nosuch/-pp queue list -no {queue}
+	-r
+	local:///nosuch/-r queue list -no {queue}
+	-r
+	local:///nosuch/-r queue list -no {queue}
+	-p
+	local:///nosuch/-p queue list -no {queue}
+	-r
+	local:///nosuch/-r queue list -no {queue}
+	-p
+	$cur_uri queue list -no {queue}
+	-p
+	local:///nosuch/-p queue list -no {queue}
+	$cur_uri queue list -no {queue}
+	EOF
+    test_cmp calls.expected flux-calls.log &&
+    test "$FLUX_URI" = "$cur_uri"
+'
 
 #
 # Census of registered type names. If this fails, check that each new
