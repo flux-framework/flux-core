@@ -140,6 +140,11 @@ Completion finds the values of type name ``NAME`` with the shell function
       subcommands, because completion runs the subcommand with
       ``--format=help`` to find them.
 
+The values that come from the Flux instance, such as job IDs and queues, come
+from the instance that the subcommand will run in. If :option:`flux --parent`
+or :option:`flux --root` comes before the subcommand, completion sets
+:envvar:`FLUX_URI` to the URI of that instance while completion runs.
+
 A project can add a type name ``NAME`` with a drop-in file ``types/NAME``. The
 file defines ``_flux_type_NAME``, which appends the values that start with
 ``$_flux_cur`` to ``COMPREPLY``. Type files apply to all subcommands,
