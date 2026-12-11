@@ -22,22 +22,16 @@ _flux_split_longopt() {
     return 1
 }
 
-# Determines the first non-option word of the command line. This
-# is usually the command. Returns empty string if first non-option
-# word is $cur, since that means we're still completing the command.
-#
+# Print the flux command: the first word before the current word that is
+# not an option. Print nothing if the command is the current word.
 _flux_get_cmd() {
-    local firstword i
-
-    firstword=
-    for ((i = 1; i < ${#COMP_WORDS[@]}; ++i)); do
-        if [[ ${COMP_WORDS[i]} != -* && ${COMP_WORDS[i]} != "$cur" ]]; then
-            firstword=${COMP_WORDS[i]}
-            break
+    local i
+    for ((i = 1; i < COMP_CWORD; i++)); do
+        if [[ ${COMP_WORDS[i]} != -* ]]; then
+            echo "${COMP_WORDS[i]}"
+            return
         fi
     done
-
-    echo $firstword
 }
 
 #  Get the list of subcommands from the flux exec path, and the builtins
@@ -1061,8 +1055,8 @@ _flux_complete_auto()
 
 _flux_core()
 {
-    FLUX_OPTS="-v --verbose -V --version -p --parent -r --root"
-    local cur prev cmd matched _flux_spec _flux_xpath
+    local opts="-h --help -v --verbose -V --version -p --parent -r --root"
+    local cur prev cmd i _flux_spec _flux_xpath
     # A flux command run for completion fails at once if no broker is
     # listening, instead of retrying for about 0.5s
     local -x FLUX_LOCAL_CONNECTOR_RETRY_COUNT=0
@@ -1070,7 +1064,6 @@ _flux_core()
     # not in a subshell, so that they are kept for the next completion
     _flux_spec_get
     _flux_xpath_get
-    cmd=$(_flux_get_cmd)
 
     #  If available, use bash-completion _get_comp_words_by_ref()
     #  This better handles not splitting on `=` for long options.
@@ -1080,65 +1073,43 @@ _flux_core()
         cur=${COMP_WORDS[COMP_CWORD]}
         prev=${COMP_WORDS[COMP_CWORD-1]}
     fi
+    cmd=$(_flux_get_cmd)
 
-    matched=t
     case "${cmd}" in
+    "")
+        COMPREPLY=( $(compgen -W "$opts $(__get_flux_subcommands)" \
+                         -- "$cur") )
+        ;;
     python)
         # flux python runs python: complete the words after it as a
         # python command line
-        local i
         for ((i = 1; i < COMP_CWORD; i++)); do
             [[ ${COMP_WORDS[i]} == python ]] && break
         done
-        if ((i < COMP_CWORD)); then
-            # Complete for python3, which is on PATH more often than python.
-            # Copy COMP_WORDS first: bash 4.3 to 5.0 cannot initialize a
-            # local array from the global array of the same name.
-            local -a _flux_cw=("${COMP_WORDS[@]}")
-            local -a COMP_WORDS=("${_flux_cw[@]}")
-            type -P python3 >/dev/null && COMP_WORDS[i]=python3
-            _flux_command_offset "$i"
-        else
-            compopt -o default
-            COMPREPLY=()
-        fi
+        # Complete for python3, which is on PATH more often than python.
+        # Copy COMP_WORDS first: bash 4.3 to 5.0 cannot initialize a
+        # local array from the global array of the same name.
+        local -a _flux_cw=("${COMP_WORDS[@]}")
+        local -a COMP_WORDS=("${_flux_cw[@]}")
+        type -P python3 >/dev/null && COMP_WORDS[i]=python3
+        _flux_command_offset "$i"
         ;;
     python[0-9]*.[0-9]*|python-version)
         _flux_python3
         ;;
     *)
-        # try a drop-in completion, then automatic completion, for
-        # commands not handled above. A drop-in file cannot replace the
-        # completion of a flux-core command.
-        # $cur = $cmd means the command name is still being typed, so
-        # fall through and complete the command name instead.
-        if [[ -n $cmd && $cur != "$cmd" ]]; then
-            if ! _flux_is_core_cmd "$cmd"; then
-                _flux_dropin_load "$cmd"
-                if declare -F "_flux_ext_${cmd//[-.]/_}" >/dev/null &&
-                   _flux_complete_ext "$cmd"; then
-                    return 0
-                fi
+        # Try a drop-in completion, then automatic completion. A drop-in
+        # file cannot replace the completion of a flux-core command.
+        if ! _flux_is_core_cmd "$cmd"; then
+            _flux_dropin_load "$cmd"
+            if declare -F "_flux_ext_${cmd//[-.]/_}" >/dev/null &&
+               _flux_complete_ext "$cmd"; then
+                return 0
             fi
-            _flux_complete_auto && return 0
         fi
-
-        # return with no suggestions for unknown subcommands:
-        [[ "$prev" != "flux" && "$prev" != -* ]] && return
-
-        matched=f
-        COMPREPLY=( $(compgen -W "${FLUX_OPTS} $(__get_flux_subcommands)" \
-                         -- "$cur") )
+        _flux_complete_auto
         ;;
     esac
-
-    # If there was an exact command match, and current == command and
-    # there are no other completion possibilities, return it so it gets
-    # completed by a tab, e.g. `flux top<tab>` adds a space: `flux top `.
-    if test "$matched" = "t" -a -z "$COMPREPLY" -a "$cur" = "$cmd"; then
-        COMPREPLY="$cur"
-    fi
-
     return 0
 }
 
