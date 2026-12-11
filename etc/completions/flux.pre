@@ -1054,10 +1054,43 @@ _flux_complete_auto()
     return 0
 }
 
+# Print the --parent and --root options given to flux before the command,
+# as one word: -r or one -p per --parent. Long options may be abbreviated.
+# Print nothing if there are none.
+_flux_get_parent_opts()
+{
+    local i w p="" root=""
+    for ((i = 1; i < COMP_CWORD; i++)); do
+        w=${COMP_WORDS[i]}
+        case $w in
+        --?*)
+            if [[ parent == "${w#--}"* ]]; then
+                p+=p
+            elif [[ root == "${w#--}"* ]]; then
+                root=r
+            fi
+            ;;
+        -*)
+            [[ $w == *r* ]] && root=r
+            w=${w//[!p]/}
+            p+=$w
+            ;;
+        *)
+            break
+            ;;
+        esac
+    done
+    if [[ -n $root ]]; then
+        echo "-r"
+    elif [[ -n $p ]]; then
+        echo "-$p"
+    fi
+}
+
 _flux_core()
 {
     local opts="-h --help -v --verbose -V --version -p --parent -r --root"
-    local cur prev cmd i _flux_spec _flux_xpath
+    local cur prev cmd i popts _flux_uri _flux_spec _flux_xpath
     # A flux command run for completion fails at once if no broker is
     # listening, instead of retrying for about 0.5s
     local -x FLUX_LOCAL_CONNECTOR_RETRY_COUNT=0
@@ -1075,6 +1108,17 @@ _flux_core()
         prev=${COMP_WORDS[COMP_CWORD-1]}
     fi
     cmd=$(_flux_get_cmd)
+
+    # Send the queries of completion to the instance that the flux command
+    # will run in. The lookup prints nothing at the root instance or if it
+    # fails: then they go to the current instance.
+    if [[ -n $cmd ]]; then
+        popts=$(_flux_get_parent_opts)
+        if [[ -n $popts ]]; then
+            _flux_uri=$(flux "$popts" env printenv FLUX_URI 2>/dev/null)
+            [[ -n $_flux_uri ]] && local -x FLUX_URI=$_flux_uri
+        fi
+    fi
 
     case "${cmd}" in
     "")
