@@ -81,6 +81,7 @@ struct kvs_ctx {
     kvs_checkpoint_t *kcp;
     tstat_t txn_commit_stats;
     zhashx_t *requests;         /* track unfinished requests */
+    zhashx_t *getroot_pending;  /* ns => struct getroot_pending */
     struct list_head work_queue;
 };
 
@@ -105,6 +106,25 @@ static void work_queue_check_append (struct kvs_ctx *ctx,
                                      struct kvsroot *root);
 static void kvstxn_apply (kvstxn_t *kt);
 
+/* Newest setroot event received for a namespace while a getroot request
+ * for it is in flight, and no root exists yet to apply it to.
+ */
+struct getroot_pending {
+    int count;                  /* getroot requests in flight */
+    int rootseq;                /* -1 if no setroot event received */
+    char *rootref;
+};
+
+static void getroot_pending_destructor (void **item)
+{
+    if (item && *item) {
+        struct getroot_pending *gp = *item;
+        free (gp->rootref);
+        free (gp);
+        *item = NULL;
+    }
+}
+
 /*
  * kvs_ctx functions
  */
@@ -120,6 +140,7 @@ static void kvs_ctx_destroy (struct kvs_ctx *ctx)
         kvs_checkpoint_destroy (ctx->kcp);
         free (ctx->hash_name);
         zhashx_destroy (&ctx->requests);
+        zhashx_destroy (&ctx->getroot_pending);
         free (ctx);
         errno = saved_errno;
     }
@@ -185,6 +206,9 @@ static struct kvs_ctx *kvs_ctx_create (flux_t *h)
     ctx->transaction_merge = 1;
     if (!(ctx->requests = msg_hash_create (MSG_HASH_TYPE_UUID_MATCHTAG)))
         goto error;
+    if (!(ctx->getroot_pending = zhashx_new ()))
+        goto error;
+    zhashx_set_destructor (ctx->getroot_pending, getroot_pending_destructor);
     list_head_init (&ctx->work_queue);
     return ctx;
 error:
@@ -307,70 +331,99 @@ static void setroot (struct kvs_ctx *ctx,
     }
 }
 
-static void getroot_completion (flux_future_t *f, void *arg)
+/* Drop a kvs.namespace-<NS> subscription reference taken in
+ * getroot_request_send().  Do not wait for the response.
+ */
+static void getroot_unsubscribe (struct kvs_ctx *ctx, const char *ns)
 {
-    struct kvs_ctx *ctx = arg;
-    flux_msg_t *msg = NULL;
-    const char *ns;
-    int rootseq, flags;
-    uint32_t owner;
-    const char *ref;
-    struct kvsroot *root;
+    int saved_errno = errno;
+    char *topic = NULL;
+    flux_future_t *f;
 
-    msg = flux_future_aux_get (f, "msg");
-    assert (msg);
+    if (asprintf (&topic, "kvs.namespace-%s", ns) < 0
+        || !(f = flux_event_unsubscribe_ex (ctx->h,
+                                            topic,
+                                            FLUX_RPC_NORESPONSE)))
+        flux_log_error (ctx->h, "%s: unsubscribe %s", __FUNCTION__, ns);
+    else
+        flux_future_destroy (f);
+    free (topic);
+    errno = saved_errno;
+}
 
-    /* N.B. owner read into uint32_t */
-    if (flux_rpc_get_unpack (f,
-                             "{ s:i s:i s:s s:i s:s }",
-                             "owner", &owner,
-                             "rootseq", &rootseq,
-                             "rootref", &ref,
-                             "flags", &flags,
-                             "namespace", &ns) < 0) {
-        if (errno != ENOTSUP)
-            flux_log_error (ctx->h, "%s: flux_rpc_get_unpack", __FUNCTION__);
-        goto error;
+/* Start tracking setroot events for 'ns' while a getroot is in flight.
+ */
+static int getroot_pending_hold (struct kvs_ctx *ctx, const char *ns)
+{
+    struct getroot_pending *gp;
+
+    if (!(gp = zhashx_lookup (ctx->getroot_pending, ns))) {
+        if (!(gp = calloc (1, sizeof (*gp))))
+            return -1;
+        gp->rootseq = -1;
+        (void)zhashx_insert (ctx->getroot_pending, ns, gp);
     }
+    gp->count++;
+    return 0;
+}
 
-    /* possible root initialized by another message before we got this
-     * response.  Not relevant if namespace in process of being removed. */
-    if (!(root = kvsroot_mgr_lookup_root (ctx->krm, ns))) {
+/* Stop tracking setroot events for 'ns' for one getroot.  If 'root'
+ * is not NULL, apply the newest setroot event received, if any.
+ */
+static void getroot_pending_release (struct kvs_ctx *ctx,
+                                     const char *ns,
+                                     struct kvsroot *root)
+{
+    struct getroot_pending *gp;
 
-        if (!(root = kvsroot_mgr_create_root (ctx->krm,
-                                              ctx->cache,
-                                              ctx->hash_name,
-                                              ns,
-                                              owner,
-                                              flags))) {
-            flux_log_error (ctx->h, "%s: kvsroot_mgr_create_root", __FUNCTION__);
-            goto error;
-        }
+    if (!(gp = zhashx_lookup (ctx->getroot_pending, ns)))
+        return;
+    if (root && gp->rootref)
+        setroot (ctx, root, gp->rootref, gp->rootseq);
+    if (--gp->count == 0)
+        zhashx_delete (ctx->getroot_pending, ns);
+}
 
-        if (event_subscribe (ctx, ns) < 0) {
-            int save_errno = errno;
-            kvsroot_mgr_remove_root (ctx->krm, ns);
-            errno = save_errno;
-            flux_log_error (ctx->h, "%s: event_subscribe", __FUNCTION__);
-            goto error;
-        }
+/* Save a setroot event for 'ns' if a getroot for it is in flight.
+ */
+static void getroot_pending_update (struct kvs_ctx *ctx,
+                                    const char *ns,
+                                    const char *rootref,
+                                    int rootseq)
+{
+    struct getroot_pending *gp;
+    char *cpy;
+
+    if (!(gp = zhashx_lookup (ctx->getroot_pending, ns))
+        || rootseq <= gp->rootseq)
+        return;
+    if (!(cpy = strdup (rootref))) {
+        flux_log_error (ctx->h, "%s: strdup", __FUNCTION__);
+        return;
     }
+    free (gp->rootref);
+    gp->rootref = cpy;
+    gp->rootseq = rootseq;
+}
 
-    /* if root now in process of being removed, error will be handled via
-     * the original callback
-     */
-    if (!root->remove)
-        setroot (ctx, root, ref, rootseq);
+/* Forget a setroot event saved for 'ns', since the namespace was
+ * removed.  It must not be applied to a new namespace with that name.
+ */
+static void getroot_pending_reset (struct kvs_ctx *ctx, const char *ns)
+{
+    struct getroot_pending *gp;
 
-    if (flux_requeue (ctx->h, msg, FLUX_RQ_HEAD) < 0) {
-        flux_log_error (ctx->h, "%s: flux_requeue", __FUNCTION__);
-        goto error;
+    if ((gp = zhashx_lookup (ctx->getroot_pending, ns))) {
+        free (gp->rootref);
+        gp->rootref = NULL;
+        gp->rootseq = -1;
     }
+}
 
-    flux_future_destroy (f);
-    return;
-
-error:
+/* Fail a request that stalled while the root was fetched from upstream.
+ */
+static void getroot_request_error (struct kvs_ctx *ctx, const flux_msg_t *msg)
+{
     if (flux_respond_error (ctx->h, msg, errno, NULL) < 0)
         flux_log_error (ctx->h, "%s: flux_respond_error", __FUNCTION__);
     /* N.B. getroot request from other requests (e.g. lookup, commit)
@@ -380,40 +433,167 @@ error:
      * will deal with the success case.
      */
     request_tracking_remove (ctx, msg);
+}
+
+/* Attach the stalled request 'msg' and namespace 'ns' to future 'f'.
+ */
+static int getroot_aux_set (flux_future_t *f,
+                            const flux_msg_t *msg,
+                            const char *ns)
+{
+    char *cpy;
+
+    if (flux_future_aux_set (f,
+                             "msg",
+                             (void *)flux_msg_incref (msg),
+                             (flux_free_f)flux_msg_decref) < 0) {
+        flux_msg_decref (msg);
+        return -1;
+    }
+    if (!(cpy = strdup (ns)))
+        return -1;
+    if (flux_future_aux_set (f, "ns", cpy, free) < 0) {
+        free (cpy);
+        return -1;
+    }
+    return 0;
+}
+
+static void getroot_completion (flux_future_t *f, void *arg)
+{
+    struct kvs_ctx *ctx = arg;
+    const flux_msg_t *msg = flux_future_aux_get (f, "msg");
+    const char *ns = flux_future_aux_get (f, "ns");
+    int rootseq, flags;
+    uint32_t owner;
+    const char *ref;
+    struct kvsroot *root;
+
+    /* N.B. owner read into uint32_t */
+    if (flux_rpc_get_unpack (f,
+                             "{ s:i s:i s:s s:i }",
+                             "owner", &owner,
+                             "rootseq", &rootseq,
+                             "rootref", &ref,
+                             "flags", &flags) < 0) {
+        if (errno != ENOTSUP)
+            flux_log_error (ctx->h, "%s: flux_rpc_get_unpack", __FUNCTION__);
+        goto error;
+    }
+
+    /* Possible root initialized by another message before we got this
+     * response.  That root has received setroot events since its own
+     * getroot, so it is at least as new as this response.  Do not apply
+     * the response to it, and drop the subscription taken in
+     * getroot_request_send(), since the root already has one.
+     * If the root is in process of being removed, the error is handled
+     * by the original message handler after the requeue below.
+     */
+    if ((root = kvsroot_mgr_lookup_root (ctx->krm, ns))) {
+        getroot_unsubscribe (ctx, ns);
+        getroot_pending_release (ctx, ns, NULL);
+    }
+    else {
+        if (!(root = kvsroot_mgr_create_root (ctx->krm,
+                                              ctx->cache,
+                                              ctx->hash_name,
+                                              ns,
+                                              owner,
+                                              flags))) {
+            flux_log_error (ctx->h, "%s: kvsroot_mgr_create_root", __FUNCTION__);
+            goto error;
+        }
+        setroot (ctx, root, ref, rootseq);
+        /* A setroot event may have arrived before the getroot response,
+         * when no root existed to apply it to.  Apply the newest one.
+         */
+        getroot_pending_release (ctx, ns, root);
+    }
+
+    if (flux_requeue (ctx->h, msg, FLUX_RQ_HEAD) < 0) {
+        flux_log_error (ctx->h, "%s: flux_requeue", __FUNCTION__);
+        getroot_request_error (ctx, msg);
+        /* fallthrough: the root is valid, so do not unwind it */
+    }
+    flux_future_destroy (f);
+    return;
+
+error:
+    getroot_pending_release (ctx, ns, NULL);
+    getroot_unsubscribe (ctx, ns);
+    getroot_request_error (ctx, msg);
     flux_future_destroy (f);
 }
 
+/* event.subscribe response for a root to be fetched from upstream.
+ * Send the getroot request only once the subscription is active, so
+ * every root newer than the one returned by getroot arrives as a
+ * setroot event.
+ */
+static void getroot_subscribe_continuation (flux_future_t *f, void *arg)
+{
+    struct kvs_ctx *ctx = arg;
+    const flux_msg_t *msg = flux_future_aux_get (f, "msg");
+    const char *ns = flux_future_aux_get (f, "ns");
+    flux_future_t *f2 = NULL;
+
+    if (flux_future_get (f, NULL) < 0) {
+        flux_log_error (ctx->h, "%s: event subscribe", __FUNCTION__);
+        goto error;
+    }
+    if (!(f2 = flux_rpc_pack (ctx->h,
+                              "kvs.getroot",
+                              FLUX_NODEID_UPSTREAM,
+                              0,
+                              "{ s:s }",
+                              "namespace", ns))
+        || getroot_aux_set (f2, msg, ns) < 0
+        || flux_future_then (f2, -1., getroot_completion, ctx) < 0) {
+        flux_log_error (ctx->h, "%s: kvs.getroot", __FUNCTION__);
+        flux_future_destroy (f2);
+        getroot_unsubscribe (ctx, ns);
+        goto error;
+    }
+    flux_future_destroy (f);
+    return;
+error:
+    getroot_pending_release (ctx, ns, NULL);
+    getroot_request_error (ctx, msg);
+    flux_future_destroy (f);
+}
+
+/* Fetch the root of namespace 'ns' from upstream for stalled request
+ * 'msg'.  First subscribe to kvs.namespace-<NS>, so that no setroot
+ * event can be missed between the getroot response and the start of
+ * the subscription.  If a new root is created, it keeps this
+ * subscription until it is removed.  Neither step blocks.
+ */
 static int getroot_request_send (struct kvs_ctx *ctx,
                                  const char *ns,
                                  flux_msg_handler_t *mh,
                                  const flux_msg_t *msg)
 {
     flux_future_t *f = NULL;
+    char *topic = NULL;
     int saved_errno;
 
-    if (!(f = flux_rpc_pack (ctx->h,
-                             "kvs.getroot",
-                             FLUX_NODEID_UPSTREAM,
-                             0,
-                             "{ s:s }",
-                             "namespace", ns)))
+    if (asprintf (&topic, "kvs.namespace-%s", ns) < 0)
         goto error;
-
-    if (flux_future_aux_set (f,
-                             "msg",
-                             (void *)flux_msg_incref (msg),
-                             (flux_free_f)flux_msg_decref) < 0) {
-        flux_log_error (ctx->h, "%s: flux_future_aux_set", __FUNCTION__);
-        flux_msg_decref (msg);
+    if (!(f = flux_event_subscribe_ex (ctx->h, topic, 0))
+        || getroot_aux_set (f, msg, ns) < 0
+        || getroot_pending_hold (ctx, ns) < 0)
+        goto error;
+    if (flux_future_then (f, -1., getroot_subscribe_continuation, ctx) < 0) {
+        getroot_pending_release (ctx, ns, NULL);
         goto error;
     }
-
-    if (flux_future_then (f, -1., getroot_completion, ctx) < 0)
-        goto error;
-
+    free (topic);
     return 0;
 error:
+    ERRNO_SAFE_WRAP (free, topic);
     saved_errno = errno;
+    if (f)
+        getroot_unsubscribe (ctx, ns);
     flux_future_destroy (f);
     errno = saved_errno;
     return -1;
@@ -1963,8 +2143,15 @@ static void setroot_event_cb (flux_t *h,
      *   is being removed.  Would require events to be received out of
      *   order (commit completes before namespace removed, but
      *   namespace remove event received before setroot).
+     * - if a getroot request for the namespace is in flight, save the
+     *   event so it can be applied once the root is created.  Also save
+     *   it if the root is being removed, since a new root may then be
+     *   created from that getroot.
      */
-    if (!(root = kvsroot_mgr_lookup_root (ctx->krm, ns)))
+    root = kvsroot_mgr_lookup_root (ctx->krm, ns);
+    if (!root || root->remove)
+        getroot_pending_update (ctx, ns, rootref, rootseq);
+    if (!root)
         return;
 
     if (root->setroot_pause) {
@@ -2353,6 +2540,7 @@ static void namespace_removed_event_cb (flux_t *h,
 
     assert (strcasecmp (ns, KVS_PRIMARY_NAMESPACE));
 
+    getroot_pending_reset (ctx, ns);
     start_root_remove (ctx, ns);
 }
 
