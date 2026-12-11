@@ -14,8 +14,8 @@ import sys
 from flux.util import help_formatter, visible_option_strings
 
 
-def _add_with_hidden(container, *args, hidden_aliases=(), **kwargs):
-    """Call container.add_argument with optional hidden_aliases support."""
+def _add_with_hidden(container, *args, hidden_aliases=(), values=None, **kwargs):
+    """Call container.add_argument with hidden_aliases and values support."""
     if isinstance(hidden_aliases, str):
         raise TypeError(
             "hidden_aliases must be a tuple or list, not a str. "
@@ -24,6 +24,8 @@ def _add_with_hidden(container, *args, hidden_aliases=(), **kwargs):
     action = container.add_argument(*args, *hidden_aliases, **kwargs)
     if hidden_aliases:
         action.hidden_option_strings = set(hidden_aliases)
+    if values is not None:
+        action.list_options_values = values
     return action
 
 
@@ -46,10 +48,13 @@ def _list_options_record(*fields):
 
 
 def _list_options_type(action):
-    """Return the TYPE field for an action: choices joined with "|",
-    else the metavar (first element if a tuple), else the uppercase
-    dest, as in --help output.
+    """Return the TYPE field for an action: its values, else choices
+    joined with "|", else the metavar (first element if a tuple), else
+    the uppercase dest, as in --help output.
     """
+    values = getattr(action, "list_options_values", None)
+    if values is not None:
+        return values
     if action.choices:
         return "|".join(str(c) for c in action.choices)
     metavar = action.metavar
@@ -218,14 +223,21 @@ class _ListOptionsAction(argparse.Action):
 
 
 class _FluxArgumentGroup(argparse._ArgumentGroup):
-    """ArgumentGroup that supports hidden_aliases in add_argument()."""
+    """ArgumentGroup that supports hidden_aliases and values in add_argument()."""
 
     def add_argument(self, *args, hidden_aliases=(), **kwargs):
         return _add_with_hidden(super(), *args, hidden_aliases=hidden_aliases, **kwargs)
 
+    def add_mutually_exclusive_group(self, **kwargs):
+        group = _FluxMutuallyExclusiveGroup(self, **kwargs)
+        self._mutually_exclusive_groups.append(group)
+        return group
+
 
 class _FluxMutuallyExclusiveGroup(argparse._MutuallyExclusiveGroup):
-    """MutuallyExclusiveGroup that supports hidden_aliases in add_argument()."""
+    """MutuallyExclusiveGroup that supports hidden_aliases and values
+    in add_argument().
+    """
 
     def add_argument(self, *args, hidden_aliases=(), **kwargs):
         return _add_with_hidden(super(), *args, hidden_aliases=hidden_aliases, **kwargs)
@@ -245,10 +257,15 @@ class FluxArgumentParser(argparse.ArgumentParser):
             posix=True requires exactly one trailing positional with
             nargs=argparse.REMAINDER and supports no other positionals.
 
-    add_argument() accepts an extra keyword argument:
+    add_argument() accepts extra keyword arguments:
         hidden_aliases (tuple): option strings recognized by the parser but
             suppressed from --help output (e.g. singular forms of plural flags).
             Must be a tuple or list; passing a bare string raises TypeError.
+        values (str): the values that the argument accepts, for
+            --_list_options output (RFC 54), e.g. "up|down,...". --help
+            still shows the metavar, so a long list of values need not
+            appear there. The values are not checked when arguments are
+            parsed.
     """
 
     def __init__(
