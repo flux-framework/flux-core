@@ -850,6 +850,85 @@ test_expect_success BASH4 'auto: uptime: completes options' '
     run_completion "flux uptime --" &&
     completion_has "--help"
 '
+test_expect_success BASH4 'auto: help: completes flux commands' '
+    run_completion "flux help ad" &&
+    completion_is "admin"
+'
+test_expect_success BASH4 'auto: help: lists a command in two directories once' '
+    mkdir -p dupbin &&
+    printf "#!/bin/sh\nexit 1\n" >dupbin/flux-admin &&
+    chmod +x dupbin/flux-admin &&
+    (
+        FLUX_EXEC_PATH=$(pwd)/dupbin:$FLUX_EXEC_PATH &&
+        run_completion "flux help ad" &&
+        completion_is "admin"
+    )
+'
+test_expect_success BASH4 'auto: help: completes only one command' '
+    run_completion "flux help admin " &&
+    completion_empty
+'
+test_expect_success BASH4 'auto: cron: completes subcommands' '
+    run_completion "flux cron in" &&
+    completion_is "interval"
+'
+test_expect_success BASH4 'auto: cron: completes the command after INTERVAL' '
+    run_completion "flux cron interval -c 2 1h flu" &&
+    completion_has "flux"
+'
+test_expect_success BASH4 'auto: cron: completes cron entry IDs' '
+    flux module load cron &&
+    test_when_finished "flux module remove cron" &&
+    flux cron interval 1h true >cron.out &&
+    id=$(sed "s/^.*cron-\([0-9][0-9]*\).*/\1/" cron.out) &&
+    run_completion "flux cron stop " &&
+    completion_is "$id"
+'
+test_expect_success BASH4 'auto: module remove: completes loaded modules' '
+    run_completion "flux module remove kv" &&
+    completion_has "kvs"
+'
+test_expect_success BASH4 'auto: modprobe remove: completes all' '
+    run_completion "flux modprobe remove a" &&
+    completion_has "all"
+'
+test_expect_success BASH4 'auto: kvs namespace: completes subcommands' '
+    run_completion "flux kvs namespace c" &&
+    completion_is "create"
+'
+test_expect_success BASH4 'auto: job eventlog: completes --time-format values' '
+    run_completion "flux job eventlog --time-format=h" &&
+    completion_is "human"
+'
+test_expect_success BASH4 'auto: overlay status: completes --wait values' '
+    run_completion "flux overlay status --wait=p" &&
+    completion_is "partial"
+'
+test_expect_success BASH4 'auto: submit --add-file: completes paths' '
+    mkdir -p addfile.d &&
+    run_completion "flux submit --add-file addfile." &&
+    completion_is "addfile.d"
+'
+test_expect_success BASH4 'auto: split words: --add-file NAME = PATH completes paths' '
+    run_completion "flux submit --add-file name = addfile." &&
+    completion_is "addfile.d"
+'
+test_expect_success BASH4 'auto: split words: --add-file NAME = completes paths' '
+    run_completion "flux submit --add-file name =" &&
+    completion_has "addfile.d"
+'
+test_expect_success BASH4 'auto: split words: a URI with : is one word' '
+    run_completion "flux proxy local : ///tmp/x fl" &&
+    completion_has "flux"
+'
+test_expect_success BASH4 'auto: split words: --add-file NAME = PATH : PERMS is one word' '
+    run_completion "flux run --add-file a = b : rw fl" &&
+    completion_has "flux"
+'
+test_expect_success BASH4 'auto: split words: no format names after :' '
+    run_completion "flux jobs --format = {id} : lo" &&
+    completion_empty
+'
 test_expect_success BASH4 'auto: event: completes subcommands' '
     run_completion "flux event " &&
     completion_has "pub" &&
