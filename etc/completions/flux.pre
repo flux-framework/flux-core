@@ -37,7 +37,7 @@ _flux_get_cmd() {
 #  Get the list of subcommands from the flux exec path, and the builtins
 #  that the description of the flux front end lists, except hidden ones
 __get_flux_subcommands() {
-    local subcommands _flux_spec _flux_k _flux_n _flux_f _flux_x _flux_xpath
+    local subcommands="" _flux_spec _flux_k _flux_n _flux_f _flux_x _flux_xpath
     _flux_xpath_get
 
     local IFS=":"
@@ -86,7 +86,7 @@ _flux_id_fmt()
 # forms are equal here.
 _flux_drop_words()
 {
-    local -a keep
+    local -a keep=()
     local c w
     (($# > 0)) || return 0
     for c in ${COMPREPLY[@]+"${COMPREPLY[@]}"}; do
@@ -427,7 +427,7 @@ _flux_opt_long()
 # option string if there is one, else its short one.
 _flux_set_opt()
 {
-    local -a names
+    local -a names=()
     local o
     read -ra names <<< "${_flux_onames[_flux_oi]}"
     _flux_opt=${names[0]}
@@ -471,7 +471,7 @@ _flux_command_offset()
 _flux_type_parse()
 {
     local t=$1 a
-    local -a alts
+    local -a alts=()
 
     _flux_tnames=() _flux_tlits=() _flux_tcomma=""
     [[ -z $t || $t == - ]] && return
@@ -715,7 +715,7 @@ _flux_call_hook()
 # top-level command first. Return 1 if there is no way to find values.
 _flux_complete_value()
 {
-    local -a _flux_tnames _flux_tlits
+    local -a _flux_tnames=() _flux_tlits=()
     local _flux_tcomma _flux_pfx="" _flux_rc=1 _flux_w _flux_i
 
     _flux_type_parse "$1"
@@ -762,7 +762,7 @@ _flux_complete_value()
 _flux_complete_optnames()
 {
     local i j n=${#_flux_onames[@]} w
-    local -a names vis hid
+    local -a names=() vis=() hid=()
 
     for ((i = 0; i < n; i++)); do
         read -ra names <<< "${_flux_onames[i]}"
@@ -795,7 +795,7 @@ _flux_complete_optnames()
 _flux_complete_subcmds()
 {
     local w
-    local -a hid
+    local -a hid=()
 
     for w in $_flux_snames; do
         [[ $w == "$1"* ]] || continue
@@ -816,9 +816,10 @@ _flux_complete_auto()
     ((BASH_VERSINFO[0] >= 4)) || return 1
 
     local IFS=$' \t\n'
-    local -a _flux_words _flux_chain _flux_sc
-    local -a _flux_onames _flux_okind _flux_otype _flux_ohidden
-    local -a _flux_atype _flux_anum _flux_astop _flux_given _flux_widx
+    local -a _flux_words=() _flux_chain=() _flux_sc=()
+    local -a _flux_onames=() _flux_okind=() _flux_otype=() _flux_ohidden=()
+    local -a _flux_atype=() _flux_anum=() _flux_astop=() _flux_given=()
+    local -a _flux_widx=()
     local _flux_snames _flux_snoopts _flux_shidden _flux_spec _flux_oi
     local _flux_opt="" _flux_argn="" _flux_cur="" _flux_arg_repeat=""
     local _flux_cmds=$(__get_flux_subcommands)
@@ -1132,7 +1133,7 @@ _flux_after_cursor()
 _flux_complete_midword()
 {
     local _flux_rest c
-    local -a keep
+    local -a keep=()
     _flux_after_cursor
     [[ -n $_flux_rest ]] || return 0
     for c in ${COMPREPLY[@]+"${COMPREPLY[@]}"}; do
