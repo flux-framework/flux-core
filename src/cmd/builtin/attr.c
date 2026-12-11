@@ -154,7 +154,7 @@ int subcommand_attr_register (optparse_t *p)
 {
     optparse_err_t e;
     e = optparse_reg_subcommand (p, "setattr", cmd_setattr,
-        "name value",
+        "ATTR value",
         "Set broker attribute",
         0,
         setattr_opts);
@@ -162,7 +162,7 @@ int subcommand_attr_register (optparse_t *p)
         return (-1);
 
     e = optparse_reg_subcommand (p, "getattr", cmd_getattr,
-        "name",
+        "ATTR",
         "Get broker attribute",
         0,
         NULL);

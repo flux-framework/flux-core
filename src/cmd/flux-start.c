@@ -100,7 +100,7 @@ static void client_run_respond (struct client *cli, int errnum);
 const char *default_config_path = X_SYSCONFDIR "/flux/system/conf.d";
 const char *default_statedir = "/var/lib/flux";
 
-const char *usage_msg = "[OPTIONS] command ...";
+const char *usage_msg = "[OPTIONS] COMMAND ...";
 static struct optparse_option opts[] = {
     { .name = "setattr",    .key = 'S', .has_arg = 1, .arginfo = "ATTR=VAL",
       .flags = OPTPARSE_OPT_AUTOSPLIT,

@@ -27,6 +27,7 @@ nobase_fluxpy_PYTHON = \
 	cli/submit.py \
 	cli/fortune.py \
 	cli/plugin.py \
+	cli/optlint.py \
 	cli/plugins/__init__.py \
 	cli/plugins/shape.py \
 	core/__init__.py \

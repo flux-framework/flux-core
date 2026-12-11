@@ -9,21 +9,21 @@ flux-job(1)
 SYNOPSIS
 ========
 
-| **flux** **job** **attach** [*--label-io*] [*-E*] [*--wait-event=EVENT*] *id*
-| **flux** **job** **status** [*-v*] [*--json*] [-e CODE] *id [*id...*]
+| **flux** **job** **attach** [*--label-io*] [*-E*] [*--wait-event=EVENT*] *JOBID*
+| **flux** **job** **status** [*-v*] [*--json*] [-e CODE] *JOBID* [*JOBID...*]
 | **flux** **job** **last** [*N* | *SLICE*]
-| **flux** **job** **urgency** [*-v*] *id* *N*
-| **flux** **job** **wait** [*-v*] [*--all*] [*id*]
-| **flux** **job** **kill** [*--signal=SIG*] *ids...*
+| **flux** **job** **urgency** [*-v*] *JOBID* *N*
+| **flux** **job** **wait** [*-v*] [*--all*] [*JOBID*]
+| **flux** **job** **kill** [*--signal=SIG*] *JOBID...*
 | **flux** **job** **killall** [*-f*] [*--user=USER*] [*--signal=SIG*]
-| **flux** **job** **raise** [*--severity=N*] [*--type=TYPE*] *ids...* [*--*] [*message...*]
+| **flux** **job** **raise** [*--severity=N*] [*--type=TYPE*] *JOBID...* [*--*] [*message...*]
 | **flux** **job** **raiseall** [*--severity=N*] [*--user=USER*] [*--states=STATES*] *type* [*--*] [*message...*]
-| **flux** **job** **taskmap** [*OPTIONS*] *id* | *taskmap*
-| **flux** **job** **timeleft** [*-H*] [*id*]
-| **flux** **job** **purge** [*-f*] [*--age-limit=FSD*] [*--num-limit=N*] [*--batch=N*] [*ids...*]
-| **flux** **job** **info** [*--original*] [*--base*] *id* *key*
-| **flux** **job** **hostpids** [*OPTIONS*] *id*
-| **flux** **job** **eventlog** [*-F*] [*-H*] [*-p PATH*] *id*
+| **flux** **job** **taskmap** [*OPTIONS*] *JOBID* | *taskmap*
+| **flux** **job** **timeleft** [*-H*] [*JOBID*]
+| **flux** **job** **purge** [*-f*] [*--age-limit=FSD*] [*--num-limit=N*] [*--batch=N*] [*JOBID...*]
+| **flux** **job** **info** [*--original*] [*--base*] *JOBID* *key*
+| **flux** **job** **hostpids** [*OPTIONS*] *JOBID*
+| **flux** **job** **eventlog** [*-F*] [*-H*] [*-p PATH*] *JOBID*
 
 
 DESCRIPTION
@@ -523,7 +523,7 @@ Options:
 
 .. option:: -T, --time-format=FORMAT
 
-  Specify the timestamp FORMAT (raw, iso, or offset).  Default: raw.
+  Specify the timestamp FORMAT (raw, iso, offset, or human).  Default: raw.
 
 .. option:: -H, --human
 

@@ -13,7 +13,7 @@ export FLUX_URI_RESOLVE_LOCAL=t
 
 test_expect_success 'flux-shutdown -h prints custom usage' '
 	flux shutdown -h 2>usage &&
-	grep "Usage:.*TARGET" usage
+	grep "Usage:.*INSTANCE|URI" usage
 '
 test_expect_success 'flux-shutdown fails on unknown option' '
 	test_must_fail flux shutdown --notopt 2>notopt.err &&

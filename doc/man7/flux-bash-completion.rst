@@ -87,6 +87,14 @@ To get the best completion:
 
 To see the description that completion uses, run the subcommand with
 ``--_list_options``.
+To check the descriptions of a subcommand and all of its subcommands, run::
+
+  flux python -m flux.cli.optlint [--strict] CMD...
+
+It reports an error for each part of a description that does not conform to
+RFC 54, and a warning for each item that completes poorly, such as an option
+value with no value description. It exits with status 1 if there are errors,
+or, with ``--strict``, warnings. A project can run it in its testsuite.
 
 TYPES
 =====
@@ -121,12 +129,21 @@ Completion finds the values of type name ``NAME`` with the shell function
     - KVS namespaces
   * - ``ATTR``
     - Broker attributes
+  * - ``MODULE``
+    - Loaded broker modules
+  * - ``SUBCOMMAND``
+    - Flux command names
+  * - ``CRONID``
+    - :man1:`flux-cron` entry IDs
   * - ``FORMAT``
     - Named output formats. Only for the ``--format`` option of flux-core
       subcommands, because completion runs the subcommand with
       ``--format=help`` to find them.
 
-No value description uses ``INSTANCE``, but hooks may use it (see `HOOKS`_).
+The values that come from the Flux instance, such as job IDs and queues, come
+from the instance that the subcommand will run in. If :option:`flux --parent`
+or :option:`flux --root` comes before the subcommand, completion sets
+:envvar:`FLUX_URI` to the URI of that instance while completion runs.
 
 A project can add a type name ``NAME`` with a drop-in file ``types/NAME``. The
 file defines ``_flux_type_NAME``, which appends the values that start with

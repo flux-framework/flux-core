@@ -33,6 +33,11 @@ compopt() { :; }
 # This is overridden in the dynamic section below via 'unset -f flux'.
 #
 flux() {
+    # Automatic completion reads the description of a command
+    if [[ ${@: -1} == --_list_options ]]; then
+        command flux "$@"
+        return
+    fi
     local subcmd="$1"; shift
     case "$subcmd" in
     jobs)
@@ -40,17 +45,9 @@ flux() {
         echo "ƒ222222222"
         ;;
     queue)
-        # 'flux queue status' output format: "NAME: ..."
-        echo "default: enabled"
-        echo "batch: enabled"
-        ;;
-    env)
-        # __get_flux_subcommands calls 'flux env printenv FLUX_EXEC_PATH'
-        echo ""
-        ;;
-    --_list_options)
-        # Automatic completion reads the description of the front end
-        command flux --_list_options
+        # 'flux queue list -no {queue}' output format: one name per line
+        echo "default"
+        echo "batch"
         ;;
     *)
         return 1
@@ -160,17 +157,22 @@ test_expect_success 'top-level: completes flux options' '
     completion_has "--version"
 '
 
-test_expect_success 'command lookup does not treat current word as a glob' '
-    COMP_WORDS=(flux queue "q*") &&
+test_expect_success 'command lookup finds the command by its position' '
+    COMP_WORDS=(flux job job) &&
     COMP_CWORD=2 &&
-    cur="q*" &&
+    test "$(_flux_get_cmd)" = "job" &&
+    COMP_WORDS=(flux -v jo) &&
+    test -z "$(_flux_get_cmd)" &&
+    COMP_WORDS=(flux queue "q*") &&
     test "$(_flux_get_cmd)" = "queue"
 '
-test_expect_success 'subcommand lookup does not treat current word as a glob' '
-    COMP_WORDS=(flux job attach "*") &&
-    COMP_CWORD=3 &&
-    cur="*" &&
-    test "$(_flux_get_subcmd job)" = "attach"
+test_expect_success 'top-level: completes commands after a flux option' '
+    run_completion "flux -v jo" &&
+    completion_has "jobs"
+'
+test_expect_success 'top-level: no commands after an unknown command' '
+    run_completion "flux nosuchcmd -x " &&
+    completion_empty
 '
 
 #
@@ -661,69 +663,11 @@ test_expect_success 'shutdown: completes instance jobids only' '
     completion_lacks "$JOBID_REGULAR"
 '
 
-#
-# Coverage check: every flux command must have a completion function or be
-# listed in one of the two sets below.
-#
-test_expect_success 'completion coverage: all commands covered or explicitly excluded' '
-    # Restore the real __get_flux_subcommands (overridden at top for static tests)
-    eval "$_orig_get_flux_subcommands" &&
-
-    # Commands that have completions but are dispatched without a _flux_<cmd>
-    # function (handled inline in _flux_core or via a shared function):
-    #   submit/run/alloc/batch/bulksubmit -> _flux_submit_commands
-    #   getattr/setattr/lsattr            -> _flux_attr
-    #   help                              -> inline compgen in _flux_core
-    #   python                            -> inline compopt in _flux_core
-    special="submit run alloc batch bulksubmit getattr setattr lsattr help python" &&
-
-    # Commands intentionally without completions.  Add a brief reason for each.
-    denylist="
-        event           \
-        fortune         \
-        terminus        \
-        job-exec-override   \
-        job-frobnicator     \
-        job-validator       \
-        multi-prog          \
-        slurm-expiration-sync \
-        imp_exec_helper     \
-        run-epilog          \
-        run-prolog          \
-        run-housekeeping    \
-        cgroup              \
-        env                 \
-        heaptrace           \
-        lptest              \
-        relay               \
-        uptime              \
-        version             \
-        module-exec         \
-        module-python-exec  \
-    " &&
-
-    missing="" &&
-    for cmd in $(__get_flux_subcommands); do
-        fn="_flux_${cmd//-/_}"
-        # pythonX.Y versioned commands (e.g. python3.13) cannot map to a
-        # valid bash function name; they use _flux_python3 via the case dispatch
-        [[ $cmd =~ ^python[0-9]+\.[0-9] ]] && fn="_flux_python3"
-        if ! declare -f "$fn" >/dev/null 2>&1 &&
-           ! _flux_contains_word "$cmd" $special &&
-           ! _flux_contains_word "$cmd" $denylist; then
-            missing="$missing $cmd"
-        fi
-    done &&
-    test_debug "echo commands with missing completions:${missing:- none}" &&
-    test -z "$missing"
-'
-
 # -----------------------------------------------------------------------
 # Automatic completion from --_list_options (RFC 54)
 #
-# These tests run after the coverage test above, which restores the real
-# __get_flux_subcommands, so that the fake commands added here are in the
-# command list.
+# These tests run after the real __get_flux_subcommands is restored, so
+# that the fake commands added here are in the command list.
 # -----------------------------------------------------------------------
 
 # Log compopt calls, which leave no trace in COMPREPLY
@@ -789,25 +733,6 @@ census_walk() {
     done
 }
 
-# probe_all ARGS... -- check that 'flux ARGS...' and all its subcommands
-# answer --_list_options. Print the commands that do not.
-probe_all() {
-    local spec sub subs="" noopts="" kind name flags rest
-    spec=$(flux "$@" --_list_options </dev/null 2>/dev/null)
-    if [[ ${spec%%$'\n'*} != $'version\t1' ]]; then
-        echo "$*"
-        return
-    fi
-    while IFS=$'\t' read -r kind name flags rest; do
-        [[ $kind == subcmd ]] || continue
-        [[ ,$flags, == *,noopts,* ]] && continue
-        subs+="$name "
-    done <<< "$spec"
-    for sub in $subs; do
-        probe_all "$@" "$sub"
-    done
-}
-
 # The automatic completion driver requires bash 4 or later
 test "${BASH_VERSINFO[0]}" -ge 4 && test_set_prereq BASH4
 
@@ -834,9 +759,7 @@ test_expect_success 'auto: setup' '
 test_expect_success !BASH4 'auto: driver is disabled before bash 4' '
     COMP_WORDS=(flux uptime -) &&
     COMP_CWORD=2 &&
-    cmds="uptime" &&
-    test_must_fail _flux_complete_auto &&
-    unset cmds
+    test_must_fail _flux_complete_auto
 '
 
 #
@@ -932,11 +855,90 @@ test_expect_success 'auto: comma list completes the last element' '
 '
 
 #
-# Real commands that have no hand-written completion
+# Real commands, completed automatically
 #
 test_expect_success BASH4 'auto: uptime: completes options' '
     run_completion "flux uptime --" &&
     completion_has "--help"
+'
+test_expect_success BASH4 'auto: help: completes flux commands' '
+    run_completion "flux help ad" &&
+    completion_is "admin"
+'
+test_expect_success BASH4 'auto: help: lists a command in two directories once' '
+    mkdir -p dupbin &&
+    printf "#!/bin/sh\nexit 1\n" >dupbin/flux-admin &&
+    chmod +x dupbin/flux-admin &&
+    (
+        FLUX_EXEC_PATH=$(pwd)/dupbin:$FLUX_EXEC_PATH &&
+        run_completion "flux help ad" &&
+        completion_is "admin"
+    )
+'
+test_expect_success BASH4 'auto: help: completes only one command' '
+    run_completion "flux help admin " &&
+    completion_empty
+'
+test_expect_success BASH4 'auto: cron: completes subcommands' '
+    run_completion "flux cron in" &&
+    completion_is "interval"
+'
+test_expect_success BASH4 'auto: cron: completes the command after INTERVAL' '
+    run_completion "flux cron interval -c 2 1h flu" &&
+    completion_has "flux"
+'
+test_expect_success BASH4 'auto: cron: completes cron entry IDs' '
+    flux module load cron &&
+    test_when_finished "flux module remove cron" &&
+    flux cron interval 1h true >cron.out &&
+    id=$(sed "s/^.*cron-\([0-9][0-9]*\).*/\1/" cron.out) &&
+    run_completion "flux cron stop " &&
+    completion_is "$id"
+'
+test_expect_success BASH4 'auto: module remove: completes loaded modules' '
+    run_completion "flux module remove kv" &&
+    completion_has "kvs"
+'
+test_expect_success BASH4 'auto: modprobe remove: completes all' '
+    run_completion "flux modprobe remove a" &&
+    completion_has "all"
+'
+test_expect_success BASH4 'auto: kvs namespace: completes subcommands' '
+    run_completion "flux kvs namespace c" &&
+    completion_is "create"
+'
+test_expect_success BASH4 'auto: job eventlog: completes --time-format values' '
+    run_completion "flux job eventlog --time-format=h" &&
+    completion_is "human"
+'
+test_expect_success BASH4 'auto: overlay status: completes --wait values' '
+    run_completion "flux overlay status --wait=p" &&
+    completion_is "partial"
+'
+test_expect_success BASH4 'auto: submit --add-file: completes paths' '
+    mkdir -p addfile.d &&
+    run_completion "flux submit --add-file addfile." &&
+    completion_is "addfile.d"
+'
+test_expect_success BASH4 'auto: split words: --add-file NAME = PATH completes paths' '
+    run_completion "flux submit --add-file name = addfile." &&
+    completion_is "addfile.d"
+'
+test_expect_success BASH4 'auto: split words: --add-file NAME = completes paths' '
+    run_completion "flux submit --add-file name =" &&
+    completion_has "addfile.d"
+'
+test_expect_success BASH4 'auto: split words: a URI with : is one word' '
+    run_completion "flux proxy local : ///tmp/x fl" &&
+    completion_has "flux"
+'
+test_expect_success BASH4 'auto: split words: --add-file NAME = PATH : PERMS is one word' '
+    run_completion "flux run --add-file a = b : rw fl" &&
+    completion_has "flux"
+'
+test_expect_success BASH4 'auto: split words: no format names after :' '
+    run_completion "flux jobs --format = {id} : lo" &&
+    completion_empty
 '
 test_expect_success BASH4 'auto: event: completes subcommands' '
     run_completion "flux event " &&
@@ -1516,11 +1518,13 @@ test_expect_success BASH4 'auto: builtins come from the front end description' '
     completion_has "uptime"
 '
 test_expect_success 'auto: commands not in the command list are not run' '
-    COMP_WORDS=(flux noconform -) &&
-    COMP_CWORD=2 &&
-    cmds="uptime" &&
-    test_must_fail _flux_complete_auto &&
-    unset cmds
+    (
+        __get_flux_subcommands() { echo uptime; } &&
+        FLUX_EXEC_PATH=$(pwd)/noconform:$FLUX_EXEC_PATH &&
+        COMP_WORDS=(flux noconform -) &&
+        COMP_CWORD=2 &&
+        test_must_fail _flux_complete_auto
+    )
 '
 
 #
@@ -1754,6 +1758,17 @@ test_expect_success BASH4 'auto: an unset FLUX_EXEC_PATH is found once' '
     test $(grep -c "^env printenv FLUX_EXEC_PATH" flux-calls.log) -eq 1 &&
     test $(grep -cx -- "--_list_options" flux-calls.log) -eq 1
 '
+test_expect_success BASH4 'auto: completion works with set -u' '
+    (
+        export FLUX_EXEC_PATH_PREPEND=$FLUX_EXEC_PATH &&
+        unset FLUX_EXEC_PATH FLUX_BASH_COMPLETION_PATH &&
+        set -u &&
+        run_completion "flux jobs --st" &&
+        completion_has "--stats" &&
+        run_completion "flux nosuchcmd -" &&
+        completion_empty
+    )
+'
 test_expect_success BASH4 'auto: flux commands do not retry a connection' '
     test_when_finished "unset -f flux" &&
     flux() {
@@ -1765,6 +1780,49 @@ test_expect_success BASH4 'auto: flux commands do not retry a connection' '
     test_debug "cat flux-calls.log" &&
     grep "^0 queue list" flux-calls.log &&
     test -z "${FLUX_LOCAL_CONNECTOR_RETRY_COUNT+set}"
+'
+test_expect_success BASH4 'auto: queries go to the instance of -p or -r' '
+    test_when_finished "unset -f flux" &&
+    flux() {
+        if [[ "$*" == "-"[pr]*" env printenv FLUX_URI" ]]; then
+            echo "$1" >>flux-calls.log
+            echo "${lookup_out-local:///nosuch/$1}"
+            return
+        fi
+        echo "$(printenv FLUX_URI) $*" >>flux-calls.log
+        command flux "$@"
+    } &&
+    cur_uri=$FLUX_URI &&
+    rm -f flux-calls.log &&
+    run_completion "flux -v --parent -p autotest --queue=" &&
+    run_completion "flux -vr autotest --queue=" &&
+    run_completion "flux -pr autotest --queue=" &&
+    run_completion "flux --par autotest --queue=" &&
+    run_completion "flux --ro autotest --queue=" &&
+    (lookup_out= && run_completion "flux -p autotest --queue=") &&
+    (unset FLUX_URI && run_completion "flux -p autotest --queue=") &&
+    run_completion "flux -p autot" &&
+    run_completion "flux autotest --queue=" &&
+    test_debug "cat flux-calls.log" &&
+    cat >calls.expected <<-EOF &&
+	-pp
+	local:///nosuch/-pp queue list -no {queue}
+	-r
+	local:///nosuch/-r queue list -no {queue}
+	-r
+	local:///nosuch/-r queue list -no {queue}
+	-p
+	local:///nosuch/-p queue list -no {queue}
+	-r
+	local:///nosuch/-r queue list -no {queue}
+	-p
+	$cur_uri queue list -no {queue}
+	-p
+	local:///nosuch/-p queue list -no {queue}
+	$cur_uri queue list -no {queue}
+	EOF
+    test_cmp calls.expected flux-calls.log &&
+    test "$FLUX_URI" = "$cur_uri"
 '
 
 #
@@ -1783,24 +1841,16 @@ test_expect_success 'auto: type census matches the reviewed list' '
 '
 
 #
-# Conformance: every command answers --_list_options, at every level
+# Conformance: every command that completion may probe has an RFC 54
+# description at every level, with no broker available
 #
-test_expect_success 'auto: every command answers or is never probed' '
+test_expect_success 'auto: every command passes optlint' '
+    cmds= &&
     for cmd in $(FLUX_EXEC_PATH=$ORIG_EXEC_PATH __get_flux_subcommands); do
-        _flux_is_noprobe_cmd $cmd && continue
-        FLUX_EXEC_PATH=$ORIG_EXEC_PATH probe_all $cmd || return 1
-    done >noanswer.out &&
-    test_debug "cat noanswer.out" &&
-    test_must_be_empty noanswer.out
-'
-test_expect_success 'auto: every command answers without a broker' '
-    for cmd in $(FLUX_EXEC_PATH=$ORIG_EXEC_PATH __get_flux_subcommands); do
-        _flux_is_noprobe_cmd $cmd && continue
-        FLUX_URI=local:///nonexistent/local FLUX_EXEC_PATH=$ORIG_EXEC_PATH \
-            probe_all $cmd || return 1
-    done >noanswer-nobroker.out &&
-    test_debug "cat noanswer-nobroker.out" &&
-    test_must_be_empty noanswer-nobroker.out
+        _flux_is_noprobe_cmd $cmd || cmds="$cmds $cmd"
+    done &&
+    FLUX_EXEC_PATH=$ORIG_EXEC_PATH \
+        flux python -m flux.cli.optlint --strict $cmds
 '
 test_expect_success 'auto: cleanup' '
     export FLUX_EXEC_PATH=$ORIG_EXEC_PATH
