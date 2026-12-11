@@ -416,6 +416,8 @@ EXTRA_DIST= \
 	shell/output \
 	shell/initrc/tests \
 	flux-jobs/tests \
+	completion/flux-autotest.py \
+	completion/type-census.expected \
 	scripts/strerror_symbol \
 	scripts/run_timeout.py \
 	scripts/startctl.py \

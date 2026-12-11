@@ -6,6 +6,9 @@ test_description='Test bash completions for flux commands'
 # test_under_flux re-executes this script via 'sh $0'.  Re-exec as bash
 # immediately so the rest of the script can use bash-specific features.
 [ -z "$BASH_VERSION" ] && exec bash "$0" "$@"
+# Where sh is bash, as on el8, bash does not re-exec above, and runs this
+# script in POSIX mode. Leave POSIX mode.
+set +o posix
 
 . "$(dirname $0)"/sharness.sh
 
@@ -45,6 +48,10 @@ flux() {
         # __get_flux_subcommands calls 'flux env printenv FLUX_EXEC_PATH'
         echo ""
         ;;
+    --_list_options)
+        # Automatic completion reads the description of the front end
+        command flux --_list_options
+        ;;
     *)
         return 1
         ;;
@@ -54,6 +61,13 @@ export -f flux
 
 # shellcheck source=/dev/null
 . "$FLUX_COMPLETION"
+
+# The installed script also lists the flux-core commands that are not
+# builtins. Only flux-core commands are completed automatically without a
+# drop-in file.
+eval $(bash "${SHARNESS_TEST_SRCDIR}/../etc/completions/get_core_commands.sh" \
+    "${SHARNESS_TEST_SRCDIR}/../src/cmd/Makefile.am" \
+    "${SHARNESS_TEST_SRCDIR}/../src/broker/Makefile.am")
 
 # Save the real __get_flux_subcommands before the static stub overrides it
 _orig_get_flux_subcommands=$(declare -f __get_flux_subcommands)
@@ -94,6 +108,25 @@ run_completion() {
     _flux_core
     printf '%s\n' "${COMPREPLY[@]}" > "$COMP_OUT"
 }
+
+# run_completion_at CMDLINE -- like run_completion, but '|' in CMDLINE
+# marks the cursor, and the function registered for flux is called.
+run_completion_at() {
+    local before="${1%%|*}" after="${1#*|}"
+    COMP_LINE="$before$after"
+    COMP_POINT=${#before}
+    # The cursor must be inside or at the end of a word
+    read -ra COMP_WORDS <<< "$COMP_LINE"
+    read -ra _words_before <<< "$before"
+    COMP_CWORD=$(( ${#_words_before[@]} - 1 ))
+    COMPREPLY=()
+    _flux_complete
+    printf '%s\n' "${COMPREPLY[@]}" > "$COMP_OUT"
+    unset COMP_LINE COMP_POINT
+}
+
+# completion_is WORD... -- succeeds if the last result is exactly WORD...
+completion_is() { test "$(cat "$COMP_OUT")" = "$(printf '%s\n' "$@")"; }
 
 # completion_has WORD  -- succeeds if WORD appears in last completion result
 completion_has() { grep -qxF -- "$1" "$COMP_OUT"; }
@@ -436,6 +469,52 @@ test_expect_success 'job attach: completes with jobids' '
     run_completion "flux job attach " &&
     completion_has "ƒ111111111"
 '
+test_expect_success 'cancel: does not offer a jobid already given' '
+    run_completion "flux cancel ƒ111111111 " &&
+    completion_lacks "ƒ111111111" &&
+    completion_has "ƒ222222222"
+'
+test_expect_success 'job kill: does not offer a jobid already given' '
+    run_completion "flux job kill ƒ222222222 " &&
+    completion_lacks "ƒ222222222" &&
+    completion_has "ƒ111111111"
+'
+test_expect_success 'cancel: offers nothing when every jobid is given' '
+    run_completion "flux cancel ƒ111111111 ƒ222222222 " &&
+    completion_empty
+'
+test_expect_success 'cancel: a jobid given in f58plain form is not offered' '
+    run_completion "flux cancel f111111111 " &&
+    completion_lacks "ƒ111111111" &&
+    completion_has "ƒ222222222"
+'
+test_expect_success 'flux is completed by _flux_complete' '
+    complete -p flux | grep -w _flux_complete
+'
+test_expect_success 'cursor inside a complete jobid: jobid is kept' '
+    run_completion_at "flux cancel ƒ1111|11111" &&
+    completion_is "ƒ1111"
+'
+test_expect_success 'cursor inside a jobid: middle of the jobid is filled' '
+    run_completion_at "flux cancel ƒ22|222222" &&
+    completion_is "ƒ222"
+'
+test_expect_success 'cursor inside a word that matches nothing: nothing' '
+    run_completion_at "flux cancel ƒ1|xyz" &&
+    completion_empty
+'
+test_expect_success 'cursor at the end of a word: completes as before' '
+    run_completion_at "flux cancel ƒ1|" &&
+    completion_is "ƒ111111111"
+'
+test_expect_success 'cursor before a following word: completes as before' '
+    run_completion_at "flux cancel ƒ2| ƒ111111111" &&
+    completion_is "ƒ222222222"
+'
+test_expect_success 'cancel: a jobid being completed is still offered' '
+    run_completion "flux cancel ƒ111111111 ƒ2" &&
+    completion_has "ƒ222222222"
+'
 
 #
 # Queue name completion (stubbed)
@@ -589,9 +668,6 @@ test_expect_success 'shutdown: completes instance jobids only' '
 test_expect_success 'completion coverage: all commands covered or explicitly excluded' '
     # Restore the real __get_flux_subcommands (overridden at top for static tests)
     eval "$_orig_get_flux_subcommands" &&
-    # Populate FLUX_BUILTINS so __get_flux_subcommands enumerates builtin commands
-    eval $(bash "${SHARNESS_TEST_SRCDIR}/../etc/completions/get_builtins.sh" \
-        "${SHARNESS_TEST_SRCDIR}/../src/cmd/builtin") &&
 
     # Commands that have completions but are dispatched without a _flux_<cmd>
     # function (handled inline in _flux_core or via a shared function):
@@ -640,6 +716,1094 @@ test_expect_success 'completion coverage: all commands covered or explicitly exc
     done &&
     test_debug "echo commands with missing completions:${missing:- none}" &&
     test -z "$missing"
+'
+
+# -----------------------------------------------------------------------
+# Automatic completion from --_list_options (RFC 54)
+#
+# These tests run after the coverage test above, which restores the real
+# __get_flux_subcommands, so that the fake commands added here are in the
+# command list.
+# -----------------------------------------------------------------------
+
+# Log compopt calls, which leave no trace in COMPREPLY
+compopt() { echo "$*" >>compopt.log; }
+
+# run_completion_words WORD...
+#
+# Like run_completion, but COMP_WORDS is set to the arguments, so that
+# bash's split of --opt=val into --opt, = and val can be reproduced.
+run_completion_words() {
+    COMP_WORDS=("$@")
+    COMP_CWORD=$(( ${#COMP_WORDS[@]} - 1 ))
+    cur="${COMP_WORDS[$COMP_CWORD]}"
+    prev="${COMP_WORDS[$COMP_CWORD-1]}"
+    COMPREPLY=()
+    _flux_core
+    printf '%s\n' "${COMPREPLY[@]}" > "$COMP_OUT"
+}
+
+# type_result TYPE -- print the result of the RFC 54 type grammar
+type_result() {
+    local -a _flux_tnames _flux_tlits
+    local _flux_tcomma
+    _flux_type_parse "$1"
+    echo "names=${_flux_tnames[*]} literals=${_flux_tlits[*]} comma=$_flux_tcomma"
+}
+
+# spec_parse FILE -- parse a description into this shell's variables
+spec_parse() {
+    _flux_spec=$(cat "$1")
+    _flux_spec_parse
+}
+
+# census_walk ARGS... -- print TYPE<TAB>chain<TAB>option for each option
+# and argument of 'flux ARGS...' and its subcommands whose type includes
+# a type name with a function in the completion file.
+census_walk() {
+    local _flux_spec _flux_snames _flux_snoopts _flux_shidden _flux_tcomma
+    local -a _flux_onames _flux_okind _flux_otype _flux_ohidden
+    local -a _flux_atype _flux_anum _flux_tnames _flux_tlits names
+    local i t sub
+    _flux_spec_get "$@" || return 0
+    _flux_spec_parse
+    for ((i = 0; i < ${#_flux_onames[@]}; i++)); do
+        [[ ${_flux_okind[i]} == noarg ]] && continue
+        _flux_type_parse "${_flux_otype[i]}"
+        read -ra names <<< "${_flux_onames[i]}"
+        for t in "${_flux_tnames[@]}"; do
+            declare -F "_flux_type_$t" >/dev/null || continue
+            printf "%s\t%s\t%s\n" "$t" "$*" "${names[*]}"
+        done
+    done
+    for ((i = 0; i < ${#_flux_atype[@]}; i++)); do
+        _flux_type_parse "${_flux_atype[i]}"
+        for t in "${_flux_tnames[@]}"; do
+            declare -F "_flux_type_$t" >/dev/null || continue
+            printf "%s\t%s\targ%d\n" "$t" "$*" "$i"
+        done
+    done
+    for sub in $_flux_snames; do
+        [[ $_flux_snoopts == *" $sub "* ]] && continue
+        census_walk "$@" "$sub"
+    done
+}
+
+# probe_all ARGS... -- check that 'flux ARGS...' and all its subcommands
+# answer --_list_options. Print the commands that do not.
+probe_all() {
+    local spec sub subs="" noopts="" kind name flags rest
+    spec=$(flux "$@" --_list_options </dev/null 2>/dev/null)
+    if [[ ${spec%%$'\n'*} != $'version\t1' ]]; then
+        echo "$*"
+        return
+    fi
+    while IFS=$'\t' read -r kind name flags rest; do
+        [[ $kind == subcmd ]] || continue
+        [[ ,$flags, == *,noopts,* ]] && continue
+        subs+="$name "
+    done <<< "$spec"
+    for sub in $subs; do
+        probe_all "$@" "$sub"
+    done
+}
+
+# The automatic completion driver requires bash 4 or later
+test "${BASH_VERSINFO[0]}" -ge 4 && test_set_prereq BASH4
+
+test_expect_success 'auto: setup' '
+    eval "$_orig_get_flux_subcommands" &&
+    test -n "$_flux_core_commands" &&
+    mkdir -p autodropin &&
+    touch autodropin/autotest autodropin/noconform \
+        autodropin/kindtest autodropin/untyped &&
+    AUTO_DROPIN=$(pwd)/autodropin &&
+    FLUX_BASH_COMPLETION_PATH=$AUTO_DROPIN &&
+    ORIG_EXEC_PATH=$FLUX_EXEC_PATH &&
+    mkdir -p autobin &&
+    cp "${SHARNESS_TEST_SRCDIR}/completion/flux-autotest.py" autobin/ &&
+    chmod +x autobin/flux-autotest.py &&
+    export FLUX_EXEC_PATH=$(pwd)/autobin:$FLUX_EXEC_PATH &&
+    flux config load <<-EOF &&
+	[queues.batch]
+	[queues.debug]
+	EOF
+    flux kvs namespace create autotest-ns
+'
+
+test_expect_success !BASH4 'auto: driver is disabled before bash 4' '
+    COMP_WORDS=(flux uptime -) &&
+    COMP_CWORD=2 &&
+    cmds="uptime" &&
+    test_must_fail _flux_complete_auto &&
+    unset cmds
+'
+
+#
+# Description parsing and the type grammar, from fixtures
+#
+test_expect_success 'auto: description records are parsed' '
+    printf "%s\n" \
+        "version	1" \
+        "usage	[OPTIONS] COMMAND" \
+        "opt	-h --help	noarg	-	-	Display this message." \
+        "opt	-q --queue	arg	QUEUE,...	-	Limit to queues" \
+        "opt	--color	optarg	always|never|auto	-	Colorize" \
+        "opt	--test-mode	arg	N	future,hidden	-	extra	fields" \
+        "opt	--short	arg	X	-" \
+        "future	record	kind" \
+        "arg	-	one	-	-" \
+        "arg	JOBID	many	stopopts,future	Job IDs	extra" \
+        "arg	X	one	-" \
+        "subcmd	list	-	List things" \
+        "subcmd	exec	noopts	Run a command" \
+        "subcmd	selftest	hidden,future	-" \
+        "subcmd	bad	-" >spec.fixture &&
+    spec_parse spec.fixture &&
+    test ${#_flux_onames[@]} -eq 4 &&
+    test "${_flux_onames[0]}" = " -h --help " &&
+    test "${_flux_okind[0]}" = noarg &&
+    test -z "${_flux_otype[0]}" &&
+    test "${_flux_onames[1]}" = " -q --queue " &&
+    test "${_flux_okind[1]}" = arg &&
+    test "${_flux_otype[1]}" = "QUEUE,..." &&
+    test -z "${_flux_ohidden[1]}" &&
+    test "${_flux_okind[2]}" = optarg &&
+    test "${_flux_otype[2]}" = "always|never|auto" &&
+    test "${_flux_onames[3]}" = " --test-mode " &&
+    test "${_flux_otype[3]}" = N &&
+    test -n "${_flux_ohidden[3]}" &&
+    test ${#_flux_atype[@]} -eq 2 &&
+    test -z "${_flux_atype[0]}" &&
+    test "${_flux_anum[0]}" = one &&
+    test -z "${_flux_astop[0]}" &&
+    test "${_flux_atype[1]}" = JOBID &&
+    test "${_flux_anum[1]}" = many &&
+    test -n "${_flux_astop[1]}" &&
+    test "$_flux_snames" = " list exec selftest " &&
+    test "$_flux_snoopts" = " exec " &&
+    test "$_flux_shidden" = " selftest "
+'
+test_expect_success 'auto: type grammar: QUEUE,...' '
+    test "$(type_result "QUEUE,...")" = "names=QUEUE literals= comma=1"
+'
+test_expect_success 'auto: type grammar: [LEVEL]' '
+    test "$(type_result "[LEVEL]")" = "names=LEVEL literals= comma="
+'
+test_expect_success 'auto: type grammar: on|off' '
+    test "$(type_result "on|off")" = "names= literals=on off comma="
+'
+test_expect_success 'auto: type grammar: STATE|RESULT' '
+    test "$(type_result "STATE|RESULT")" = "names=STATE RESULT literals= comma="
+'
+test_expect_success 'auto: type grammar: PATH|system|security|imp' '
+    test "$(type_result "PATH|system|security|imp")" = \
+        "names=PATH literals=system security imp comma="
+'
+test_expect_success 'auto: type grammar: {IDSET|all}' '
+    test "$(type_result "{IDSET|all}")" = "names=IDSET literals=all comma="
+'
+test_expect_success 'auto: type grammar: [USERNAME|UID]' '
+    test "$(type_result "[USERNAME|UID]")" = "names=USERNAME UID literals= comma="
+'
+test_expect_success 'auto: type grammar: ATTR=VAL, N[KMG], [SIG][@TIME]' '
+    test "$(type_result "ATTR=VAL")" = "names= literals= comma=" &&
+    test "$(type_result "N[KMG]")" = "names= literals= comma=" &&
+    test "$(type_result "[SIG][@TIME]")" = "names= literals= comma="
+'
+test_expect_success 'auto: type grammar: pattern' '
+    test "$(type_result "pattern")" = "names= literals= comma="
+'
+test_expect_success 'auto: type grammar: -, JOBID..., [JOBID...]' '
+    test "$(type_result "-")" = "names= literals= comma=" &&
+    test "$(type_result "JOBID...")" = "names=JOBID literals= comma=" &&
+    test "$(type_result "[JOBID...]")" = "names=JOBID literals= comma="
+'
+test_expect_success 'auto: comma list completes the last element' '
+    _flux_type_TESTQ() { _flux_add_words aa ab bb; } &&
+    _flux_chain=() &&
+    _flux_complete_value "TESTQ,..." "bb,a" &&
+    test "${COMPREPLY[*]}" = "bb,aa bb,ab" &&
+    _flux_complete_value "TESTQ,..." "a" &&
+    test "${COMPREPLY[*]}" = "aa ab" &&
+    _flux_complete_value "TESTQ" "bb,a" &&
+    test ${#COMPREPLY[@]} -eq 0 &&
+    unset -f _flux_type_TESTQ
+'
+
+#
+# Real commands that have no hand-written completion
+#
+test_expect_success BASH4 'auto: uptime: completes options' '
+    run_completion "flux uptime --" &&
+    completion_has "--help"
+'
+test_expect_success BASH4 'auto: event: completes subcommands' '
+    run_completion "flux event " &&
+    completion_has "pub" &&
+    completion_has "sub"
+'
+test_expect_success BASH4 'auto: event pub: completes options' '
+    run_completion "flux event pub --" &&
+    completion_has "--raw" &&
+    completion_has "--synchronous"
+'
+test_expect_success BASH4 'auto: terminus: completes subcommands' '
+    run_completion "flux terminus " &&
+    completion_has "start" &&
+    completion_has "attach" &&
+    completion_has "list"
+'
+test_expect_success BASH4 'auto: terminus attach: completes options' '
+    run_completion "flux terminus attach --" &&
+    completion_has "--rank=" &&
+    completion_has "--pipe" &&
+    completion_lacks "--help="
+'
+test_expect_success BASH4 'auto: env: COMMAND completes command names' '
+    run_completion "flux env flu" &&
+    completion_has "flux"
+'
+test_expect_success BASH4 'auto: env: COMMAND arguments complete file names' '
+    rm -f compopt.log &&
+    run_completion "flux env flux " &&
+    completion_empty &&
+    grep -- "-o default" compopt.log
+'
+
+#
+# A fake command that uses FluxArgumentParser
+#
+test_expect_success BASH4 'auto: fake command completes options' '
+    run_completion "flux autotest -" &&
+    completion_has "-v" &&
+    completion_has "--verbose" &&
+    completion_has "-q" &&
+    completion_has "--queue=" &&
+    completion_has "--mode=" &&
+    completion_has "--testing"
+'
+test_expect_success BASH4 'auto: option names ending in = get nospace' '
+    rm -f compopt.log &&
+    run_completion "flux autotest --qu" &&
+    completion_has "--queue=" &&
+    grep -x -- "-o nospace" compopt.log &&
+    rm -f compopt.log &&
+    run_completion "flux autotest --verb" &&
+    completion_has "--verbose" &&
+    test_must_fail grep nospace compopt.log
+'
+test_expect_success BASH4 'auto: fake command completes subcommands' '
+    run_completion "flux autotest " &&
+    completion_has "list" &&
+    completion_has "show" &&
+    completion_has "db"
+'
+test_expect_success BASH4 'auto: --queue= completes queue names' '
+    run_completion "flux autotest --queue=" &&
+    completion_has "batch" &&
+    completion_has "debug" &&
+    completion_lacks "--queue=batch" &&
+    test $(grep -cx batch "$COMP_OUT") -eq 1
+'
+test_expect_success BASH4 'auto: --queue=PARTIAL completes queue names' '
+    run_completion "flux autotest --queue=ba" &&
+    completion_has "batch" &&
+    completion_lacks "debug"
+'
+test_expect_success 'auto: --queue VALUE completes queue names' '
+    run_completion "flux autotest --queue " &&
+    completion_has "batch" &&
+    completion_has "debug"
+'
+test_expect_success BASH4 'auto: QUEUE,... completes a comma-separated list' '
+    run_completion "flux autotest --queue=batch,d" &&
+    completion_has "batch,debug" &&
+    completion_lacks "debug"
+'
+test_expect_success BASH4 'auto: split words: --queue = "" completes queue names' '
+    run_completion_words flux autotest --queue = "" &&
+    completion_has "batch" &&
+    completion_has "debug"
+'
+test_expect_success BASH4 'auto: split words: --queue = completes queue names' '
+    run_completion_words flux autotest --queue = &&
+    completion_has "batch" &&
+    completion_has "debug"
+'
+test_expect_success BASH4 'auto: split words: --queue = ba completes queue names' '
+    run_completion_words flux autotest --queue = ba &&
+    completion_has "batch" &&
+    completion_lacks "debug"
+'
+test_expect_success BASH4 'auto: split words: --queue = VALUE is skipped by the walk' '
+    run_completion_words flux autotest --queue = batch li &&
+    completion_has "list"
+'
+test_expect_success 'auto: short option completes its value' '
+    run_completion "flux autotest -q " &&
+    completion_has "batch"
+'
+test_expect_success 'auto: short option cluster completes the value' '
+    run_completion "flux autotest -vq " &&
+    completion_has "batch" &&
+    completion_has "debug"
+'
+test_expect_success BASH4 'auto: short option cluster with attached value' '
+    run_completion "flux autotest -vqbatch " &&
+    completion_lacks "batch" &&
+    completion_has "list"
+'
+test_expect_success BASH4 'auto: choices option completes its values' '
+    run_completion "flux autotest --mode " &&
+    completion_has "fast" &&
+    completion_has "slow" &&
+    run_completion "flux autotest --mode=f" &&
+    completion_has "fast" &&
+    completion_lacks "slow"
+'
+test_expect_success BASH4 'auto: optional value completes after =' '
+    run_completion "flux autotest --color=" &&
+    completion_has "always" &&
+    completion_has "never" &&
+    completion_has "auto"
+'
+test_expect_success BASH4 'auto: optnext value may be the next word' '
+    run_completion "flux autotest --color " &&
+    completion_has "always" &&
+    completion_lacks "list" &&
+    run_completion "flux autotest --color always " &&
+    completion_has "list" &&
+    run_completion "flux autotest --color always list -" &&
+    completion_has "--user=" &&
+    run_completion "flux autotest --color -" &&
+    completion_has "--queue="
+'
+test_expect_success BASH4 'auto: optnext with no values completes the positional' '
+    run_completion "flux autotest list --count " &&
+    completion_has "$JOBID_REGULAR" &&
+    run_completion "flux autotest list --level " &&
+    completion_has "high" &&
+    completion_lacks "$JOBID_REGULAR" &&
+    run_completion "flux autotest list --level high " &&
+    completion_has "$JOBID_REGULAR"
+'
+test_expect_success BASH4 'auto: subcommand alias is hidden and completes' '
+    run_completion "flux autotest " &&
+    completion_lacks "ls" &&
+    run_completion "flux autotest l" &&
+    completion_has "list" &&
+    completion_lacks "ls" &&
+    run_completion "flux autotest ls " &&
+    completion_has "$JOBID_REGULAR"
+'
+test_expect_success BASH4 'auto: stopopts: options before COMMAND complete' '
+    run_completion "flux autotest exec -" &&
+    completion_has "--ntasks=" &&
+    run_completion "flux autotest exec -n 2 flu" &&
+    completion_has "flux"
+'
+test_expect_success BASH4 'auto: stopopts: words after COMMAND complete for it' '
+    (
+        _comp_command_offset() {
+            COMPREPLY=("offset=$1:${COMP_WORDS[$1]}")
+        } &&
+        run_completion "flux autotest exec -n 2 hostname -" &&
+        completion_is "offset=5:hostname" &&
+        run_completion "flux autotest exec hostname --ntasks " &&
+        completion_is "offset=3:hostname"
+    )
+'
+test_expect_success 'python: words after python complete for python' '
+    py=python &&
+    if type -P python3 >/dev/null; then py=python3; fi &&
+    (
+        _comp_command_offset() {
+            COMPREPLY=("offset=$1:${COMP_WORDS[$1]}")
+        } &&
+        run_completion "flux python -" &&
+        completion_is "offset=1:$py" &&
+        run_completion "flux python -m json " &&
+        completion_is "offset=1:$py"
+    )
+'
+test_expect_success BASH4 'auto: stopopts: without bash-completion, files' '
+    rm -f compopt.log &&
+    run_completion "flux autotest exec hostname -" &&
+    completion_empty &&
+    grep -- "-o default" compopt.log
+'
+test_expect_success BASH4 'auto: options of the front end are skipped' '
+    run_completion "flux -p autotest list -" &&
+    completion_has "--user=" &&
+    run_completion "flux --parent -v autotest l" &&
+    completion_has "list"
+'
+test_expect_success BASH4 'auto: a front end option value is not the command' '
+    printf "%s\n" \
+        "version	1" \
+        "opt	-p --parent	noarg	-	-	-" \
+        "opt	-S --setattr	arg	ATTR=VAL	-	-" >frontend.fixture &&
+    (
+        flux() {
+            if test "$1" = --_list_options; then
+                cat frontend.fixture
+            else
+                command flux "$@"
+            fi
+        } &&
+        unset _flux_spec_cache &&
+        run_completion "flux -S x=1 autotest list -" &&
+        completion_has "--user=" &&
+        run_completion "flux --setattr x=1 -p autotest list -" &&
+        completion_has "--user="
+    )
+'
+test_expect_success BASH4 'auto: reading stops at an option of unknown kind' '
+    printf "%s\n" \
+        "version	1" \
+        "opt	-a	noarg	-	-	-" \
+        "opt	-m	optnext	-	-	-" \
+        "opt	--future	future	-	-	-" \
+        "opt	--multi	other	X	-	-" \
+        "arg	a1|b1	one	-	-" \
+        "arg	x2|y2	one	-	-" >kindtest.fixture &&
+    (
+        __get_flux_subcommands() { echo kindtest; } &&
+        _flux_spec_get() { _flux_spec=$(cat kindtest.fixture); } &&
+        run_completion "flux kindtest -" &&
+        completion_has "--future" &&
+        run_completion "flux kindtest --future x " &&
+        completion_empty &&
+        run_completion "flux kindtest --multi x " &&
+        completion_empty &&
+        run_completion "flux kindtest -am foo " &&
+        completion_has "a1" &&
+        run_completion "flux kindtest -am foo bar " &&
+        completion_has "x2" &&
+        run_completion "flux kindtest -am -a " &&
+        completion_has "a1"
+    )
+'
+test_expect_success BASH4 'auto: FORMAT completes named formats for --format' '
+    rm -f autotest-format.log &&
+    (
+        _flux_core_commands="$_flux_core_commands autotest" &&
+        FLUX_AUTOTEST_FORMAT_LOG=$(pwd)/autotest-format.log \
+            run_completion "flux autotest --format=" &&
+        test -s autotest-format.log &&
+        completion_has "default" &&
+        completion_has "long" &&
+        run_completion "flux autotest -o l" &&
+        completion_has "long" &&
+        completion_lacks "default"
+    )
+'
+test_expect_success BASH4 'auto: FORMAT does not run a command outside flux-core' '
+    rm -f autotest-format.log &&
+    FLUX_AUTOTEST_FORMAT_LOG=$(pwd)/autotest-format.log \
+        run_completion "flux autotest --format=" &&
+    completion_empty &&
+    test_must_fail test -e autotest-format.log
+'
+test_expect_success 'auto: FORMAT completes nothing for other options' '
+    run_completion "flux autotest --label=" &&
+    completion_empty
+'
+test_expect_success BASH4 'auto: DIR completes directories' '
+    mkdir -p autodir &&
+    touch autofile &&
+    run_completion "flux autotest --dir auto" &&
+    completion_has "autodir" &&
+    completion_lacks "autofile"
+'
+test_expect_success BASH4 'auto: FILE completes files' '
+    run_completion "flux autotest --file=auto" &&
+    completion_has "autodir" &&
+    completion_has "autofile"
+'
+test_expect_success BASH4 'auto: positional JOBID completes active jobids' '
+    run_completion "flux autotest list " &&
+    completion_has "$JOBID_REGULAR" &&
+    completion_has "$JOBID_INSTANCE"
+'
+test_expect_success BASH4 'auto: last positional with count many repeats' '
+    run_completion "flux autotest list $JOBID_REGULAR " &&
+    completion_has "$JOBID_INSTANCE"
+'
+test_expect_success BASH4 'auto: a value given as a positional is not offered' '
+    run_completion "flux autotest list $JOBID_REGULAR " &&
+    completion_lacks "$JOBID_REGULAR" &&
+    run_completion "flux autotest list $JOBID_REGULAR $JOBID_INSTANCE " &&
+    completion_lacks "$JOBID_REGULAR" &&
+    completion_lacks "$JOBID_INSTANCE"
+'
+test_expect_success BASH4 'auto: cursor inside a jobid fills it in' '
+    run_completion_at "flux autotest list ${JOBID_REGULAR:0:3}|${JOBID_REGULAR:4}" &&
+    completion_is "${JOBID_REGULAR:0:4}"
+'
+test_expect_success BASH4 'auto: a value given to an option is still offered' '
+    run_completion "flux autotest list -u $JOBID_REGULAR " &&
+    completion_has "$JOBID_REGULAR"
+'
+test_expect_success BASH4 'auto: USER completes users with active jobs' '
+    run_completion "flux autotest list --user=" &&
+    completion_has "$(id -un)" &&
+    test $(grep -cxF "$(id -un)" "$COMP_OUT") -eq 1
+'
+test_expect_success BASH4 'auto: nested subcommand completes options and values' '
+    run_completion "flux autotest db get --" &&
+    completion_has "--state=" &&
+    completion_lacks "--queue=" &&
+    run_completion "flux autotest db get --state=" &&
+    completion_has "on" &&
+    completion_has "off"
+'
+test_expect_success 'auto: arguments after -- are positional' '
+    run_completion "flux autotest list -- -" &&
+    completion_lacks "--user="
+'
+test_expect_success 'auto: unknown option value gets no candidates' '
+    run_completion "flux autotest --nosuch=" &&
+    completion_empty
+'
+
+for f in /usr/share/bash-completion/bash_completion /etc/bash_completion; do
+    if test -f $f; then
+        BASH_COMPLETION_SCRIPT=$f
+        test_set_prereq BASH_COMPLETION
+        break
+    fi
+done
+test_expect_success BASH4,BASH_COMPLETION 'auto: works with bash-completion loaded' '
+    (
+        . "$BASH_COMPLETION_SCRIPT" &&
+        type _get_comp_words_by_ref >/dev/null &&
+        run_completion_words flux autotest --queue = ba &&
+        completion_has "batch" &&
+        run_completion_words flux autotest --queue = &&
+        completion_has "debug" &&
+        run_completion "flux autotest --queue=batch,d" &&
+        completion_has "batch,debug" &&
+        run_completion "flux autotest list --" &&
+        completion_has "--user="
+    )
+'
+
+#
+# Hidden options and subcommands
+#
+test_expect_success BASH4 'auto: hidden option is not listed' '
+    run_completion "flux autotest --" &&
+    completion_lacks "--test-mode=" &&
+    completion_has "--testing"
+'
+test_expect_success BASH4 'auto: hidden option completes when only it matches' '
+    run_completion "flux autotest --test-m" &&
+    completion_has "--test-mode="
+'
+test_expect_success BASH4 'auto: hidden option is held back if a visible one matches' '
+    run_completion "flux autotest --test" &&
+    completion_has "--testing" &&
+    completion_lacks "--test-mode="
+'
+test_expect_success BASH4 'auto: hidden option value completes by type' '
+    run_completion "flux autotest --test-mode " &&
+    completion_has "batch" &&
+    run_completion "flux autotest --test-mode=d" &&
+    completion_has "debug"
+'
+test_expect_success BASH4 'auto: walk skips a hidden option and its value' '
+    run_completion "flux autotest --test-mode batch list --" &&
+    completion_has "--user="
+'
+test_expect_success BASH4 'auto: hidden subcommand is not listed' '
+    run_completion "flux autotest " &&
+    completion_lacks "secret" &&
+    completion_lacks "ls" &&
+    run_completion "flux autotest s" &&
+    completion_has "show" &&
+    completion_lacks "secret"
+'
+test_expect_success BASH4 'auto: hidden subcommand completes when only it matches' '
+    run_completion "flux autotest se" &&
+    completion_has "secret"
+'
+test_expect_success BASH4 'auto: walk recognizes a hidden subcommand' '
+    run_completion "flux autotest secret --" &&
+    completion_has "--key=" &&
+    run_completion "flux autotest secret --key " &&
+    completion_has "batch"
+'
+
+#
+# File name fallback for positional arguments
+#
+test_expect_success BASH4 'auto: untyped positional falls back to file names' '
+    printf "%s\n" \
+        "version	1" \
+        "opt	-h --help	noarg	-	-	-" \
+        "arg	-	many	-	-" >untyped.fixture &&
+    (
+        __get_flux_subcommands() { echo untyped; } &&
+        _flux_spec_get() {
+            _flux_spec=""
+            test $# -gt 0 && _flux_spec=$(cat untyped.fixture)
+            test -n "$_flux_spec"
+        } &&
+        rm -f compopt.log &&
+        run_completion "flux untyped " &&
+        grep -- "-o default" compopt.log
+    )
+'
+test_expect_success BASH4 'auto: positional of unknown type does not fall back' '
+    rm -f compopt.log &&
+    run_completion "flux autotest show " &&
+    completion_empty &&
+    test_must_fail grep -- "-o default" compopt.log
+'
+test_expect_success BASH4 'auto: empty word lists options at a level with no arguments' '
+    rm -f compopt.log &&
+    run_completion "flux autotest secret " &&
+    completion_has "--key=" &&
+    completion_has "--help" &&
+    test_must_fail grep -- "-o default" compopt.log &&
+    rm -f compopt.log &&
+    run_completion "flux uptime " &&
+    completion_has "--help" &&
+    test_must_fail grep -- "-o default" compopt.log
+'
+test_expect_success BASH4 'auto: other words do not fall back to file names there' '
+    rm -f compopt.log &&
+    run_completion "flux autotest secret x" &&
+    completion_empty &&
+    test_must_fail grep -- "-o default" compopt.log
+'
+test_expect_success BASH4 'auto: empty word does not list options before a positional' '
+    run_completion "flux autotest show " &&
+    completion_lacks "--name=" &&
+    completion_lacks "--help" &&
+    run_completion "flux autotest list " &&
+    completion_lacks "--user=" &&
+    completion_lacks "--help"
+'
+test_expect_success BASH4 'auto: empty word does not list options before a subcommand' '
+    run_completion "flux autotest " &&
+    completion_has "list" &&
+    completion_lacks "--verbose" &&
+    run_completion "flux autotest db " &&
+    completion_has "get" &&
+    completion_lacks "--help"
+'
+test_expect_success BASH4 'auto: untyped option value does not fall back' '
+    rm -f compopt.log &&
+    run_completion "flux autotest show --name " &&
+    completion_empty &&
+    test_must_fail grep -- "-o default" compopt.log
+'
+test_expect_success 'auto: level with subcommands does not fall back' '
+    rm -f compopt.log &&
+    run_completion "flux autotest x" &&
+    completion_empty &&
+    test_must_fail grep -- "-o default" compopt.log
+'
+
+#
+# Type functions with a real instance
+#
+test_expect_success 'auto: INSTANCE type completes instances only' '
+    _flux_cur= &&
+    COMPREPLY=() &&
+    _flux_complete_type INSTANCE &&
+    printf "%s\n" "${COMPREPLY[@]}" >instance.out &&
+    grep -x "$JOBID_INSTANCE" instance.out &&
+    test_must_fail grep -x "$JOBID_REGULAR" instance.out
+'
+test_expect_success 'auto: SIG type completes signal names' '
+    _flux_cur=SIGUS &&
+    COMPREPLY=() &&
+    _flux_complete_type SIG &&
+    test "${COMPREPLY[*]}" = "SIGUSR1 SIGUSR2"
+'
+test_expect_success 'auto: NAMESPACE type completes KVS namespaces' '
+    _flux_cur=auto &&
+    COMPREPLY=() &&
+    _flux_complete_type NAMESPACE &&
+    test "${COMPREPLY[*]}" = "autotest-ns"
+'
+test_expect_success 'auto: ATTR type completes broker attributes' '
+    _flux_cur=ran &&
+    COMPREPLY=() &&
+    _flux_complete_type ATTR &&
+    printf "%s\n" "${COMPREPLY[@]}" | grep -x rank
+'
+test_expect_success 'auto: unknown or invalid type name returns failure' '
+    COMPREPLY=() &&
+    test_must_fail _flux_complete_type NOSUCHTYPE &&
+    test_must_fail _flux_complete_type "../FOO" &&
+    test_must_fail _flux_complete_type lower &&
+    test ${#COMPREPLY[@]} -eq 0
+'
+
+#
+# Commands that do not answer, and commands that are never run
+#
+test_expect_success 'auto: non-conforming command yields nothing' '
+    mkdir -p noconform &&
+    cat >noconform/flux-noconform <<-EOF &&
+	#!/bin/sh
+	echo "this is not a description"
+	EOF
+    chmod +x noconform/flux-noconform &&
+    FLUX_EXEC_PATH=$(pwd)/noconform:$FLUX_EXEC_PATH \
+        run_completion "flux noconform -" >noconform.out 2>&1 &&
+    completion_empty &&
+    test_must_be_empty noconform.out &&
+    FLUX_EXEC_PATH=$(pwd)/noconform:$FLUX_EXEC_PATH \
+        run_completion "flux noconform " >noconform.out 2>&1 &&
+    completion_empty &&
+    test_must_be_empty noconform.out
+'
+test_expect_success 'auto: never-probe commands are never run' '
+    mkdir -p noprobe &&
+    for name in $_flux_noprobe_cmds python3.99; do
+        printf "#!/bin/sh\ntouch %s/probed.%s\n" "$(pwd)" $name \
+            >noprobe/flux-$name &&
+        chmod +x noprobe/flux-$name || return 1
+    done &&
+    for name in $_flux_noprobe_cmds python3.99; do
+        FLUX_EXEC_PATH=$(pwd)/noprobe:$FLUX_EXEC_PATH \
+            run_completion "flux $name -" &&
+        FLUX_EXEC_PATH=$(pwd)/noprobe:$FLUX_EXEC_PATH \
+            run_completion "flux $name x " || return 1
+    done &&
+    test_must_fail ls probed.*
+'
+test_expect_success 'auto: a command without a drop-in file is not run' '
+    mkdir -p gated &&
+    printf "#!/bin/sh\ntouch %s/probed.gated\n" "$(pwd)" >gated/flux-gated &&
+    chmod +x gated/flux-gated &&
+    FLUX_EXEC_PATH=$(pwd)/gated:$FLUX_EXEC_PATH \
+        run_completion "flux gated -" &&
+    FLUX_EXEC_PATH=$(pwd)/gated:$FLUX_EXEC_PATH \
+        run_completion "flux gated x " &&
+    test ! -e probed.gated
+'
+test_expect_success BASH4 'auto: an empty drop-in file lets a command be run' '
+    mkdir -p dropin-gated &&
+    touch dropin-gated/gated &&
+    FLUX_BASH_COMPLETION_PATH=$(pwd)/dropin-gated:$AUTO_DROPIN &&
+    FLUX_EXEC_PATH=$(pwd)/gated:$FLUX_EXEC_PATH \
+        run_completion "flux gated -" &&
+    test -f probed.gated &&
+    FLUX_BASH_COMPLETION_PATH=$AUTO_DROPIN
+'
+test_expect_success BASH4 'auto: a command listed in an auto file is run' '
+    mkdir -p optlist dropin-auto/auto &&
+    printf "#!/bin/sh\ntouch %s/probed.optlist\n" "$(pwd)" \
+        >optlist/flux-optlist &&
+    chmod +x optlist/flux-optlist &&
+    printf "# Commands of a project\n\noptlist\n" \
+        >dropin-auto/auto/project &&
+    FLUX_BASH_COMPLETION_PATH=$(pwd)/dropin-auto:$AUTO_DROPIN &&
+    FLUX_EXEC_PATH=$(pwd)/optlist:$FLUX_EXEC_PATH \
+        run_completion "flux optlist -" &&
+    test -f probed.optlist &&
+    FLUX_BASH_COMPLETION_PATH=$AUTO_DROPIN
+'
+test_expect_success BASH4 'auto: builtins come from the front end description' '
+    run_completion "flux upti" &&
+    completion_has "uptime"
+'
+test_expect_success 'auto: commands not in the command list are not run' '
+    COMP_WORDS=(flux noconform -) &&
+    COMP_CWORD=2 &&
+    cmds="uptime" &&
+    test_must_fail _flux_complete_auto &&
+    unset cmds
+'
+
+#
+# Drop-in files
+#
+test_expect_success BASH4 'auto: types/ drop-in file completes a new type' '
+    mkdir -p dropin-types/types &&
+    cat >dropin-types/types/WIDGET <<-\EOF &&
+	widget_loaded=$((widget_loaded+1))
+	_flux_type_WIDGET() { _flux_add_words gizmo gadget; }
+	EOF
+    FLUX_BASH_COMPLETION_PATH=$(pwd)/dropin-types:$AUTO_DROPIN &&
+    run_completion "flux autotest --widget " &&
+    completion_has "gizmo" &&
+    completion_has "gadget" &&
+    run_completion "flux autotest db get g" &&
+    completion_has "gizmo" &&
+    test "$widget_loaded" -eq 1
+'
+test_expect_success BASH4 'auto: missing types/ file is searched for once' '
+    mkdir -p dropin-types/types &&
+    run_completion "flux autotest --name " &&
+    cat >dropin-types/types/NAME <<-\EOF &&
+	_flux_type_NAME() { COMPREPLY+=(late); }
+	EOF
+    run_completion "flux autotest --name " &&
+    completion_empty &&
+    rm dropin-types/types/NAME &&
+    FLUX_BASH_COMPLETION_PATH=$AUTO_DROPIN &&
+    unset -f _flux_type_WIDGET
+'
+test_expect_success 'auto: drop-in _flux_ext_<cmd> wins over automatic' '
+    mkdir -p dropin-ext &&
+    cat >dropin-ext/autotest <<-\EOF &&
+	_flux_ext_autotest() { COMPREPLY=(from-ext); }
+	EOF
+    FLUX_BASH_COMPLETION_PATH=$(pwd)/dropin-ext:$AUTO_DROPIN &&
+    run_completion "flux autotest -" &&
+    completion_has "from-ext" &&
+    completion_lacks "--queue="
+'
+test_expect_success BASH4 'auto: drop-in may call _flux_complete_auto' '
+    _flux_ext_autotest() { _flux_complete_auto; } &&
+    run_completion "flux autotest --mo" &&
+    completion_has "--mode=" &&
+    run_completion "flux autotest db get --state=" &&
+    completion_has "on" &&
+    unset -f _flux_ext_autotest &&
+    FLUX_BASH_COMPLETION_PATH=$AUTO_DROPIN
+'
+test_expect_success BASH4 'auto: drop-in files are ignored for flux-core commands' '
+    mkdir -p dropin-core &&
+    cat >dropin-core/uptime <<-\EOF &&
+	core_dropin_loaded=1
+	_flux_ext_uptime() { COMPREPLY=(from-ext); }
+	_flux_hook_uptime() { COMPREPLY=(from-hook); }
+	EOF
+    FLUX_BASH_COMPLETION_PATH=$(pwd)/dropin-core:$AUTO_DROPIN &&
+    run_completion "flux uptime -" &&
+    completion_has "--help" &&
+    completion_lacks "from-ext" &&
+    run_completion "flux uptime " &&
+    completion_lacks "from-hook" &&
+    test -z "$core_dropin_loaded" &&
+    FLUX_BASH_COMPLETION_PATH=$AUTO_DROPIN
+'
+test_expect_success 'auto: command list includes every flux-core command' '
+    missing="" &&
+    for cmd in $(FLUX_EXEC_PATH=$ORIG_EXEC_PATH __get_flux_subcommands); do
+        [[ $cmd == python[0-9]* ]] && continue
+        _flux_is_core_cmd $cmd || missing="$missing $cmd"
+    done &&
+    test_debug "echo missing from _flux_core_commands:${missing:- none}" &&
+    test -z "$missing"
+'
+
+#
+# Hooks
+#
+test_expect_success BASH4 'auto: hook replaces the values of one option' '
+    _flux_hook_autotest() {
+        echo "chain=${_flux_chain[*]} opt=$_flux_opt" \
+             "argn=$_flux_argn cur=$_flux_cur" >>hook.log
+        case $_flux_opt in
+        --name)
+            COMPREPLY=(alpha beta)
+            return 0
+            ;;
+        --widget)
+            COMPREPLY=()
+            return 0
+            ;;
+        esac
+        return 1
+    } &&
+    run_completion "flux autotest --name " &&
+    completion_has "alpha" &&
+    completion_has "beta" &&
+    run_completion "flux autotest -n " &&
+    completion_has "alpha"
+'
+test_expect_success BASH4 'auto: hook leaves other completions automatic' '
+    run_completion "flux autotest --mode " &&
+    completion_has "fast" &&
+    run_completion "flux autotest --queue=" &&
+    completion_has "batch" &&
+    run_completion "flux autotest -" &&
+    completion_has "--queue=" &&
+    run_completion "flux autotest " &&
+    completion_has "list" &&
+    run_completion "flux autotest list " &&
+    completion_has "$JOBID_REGULAR"
+'
+test_expect_success BASH4 'auto: hook sees the context of an option value' '
+    rm -f hook.log &&
+    run_completion "flux autotest -v --name=al" &&
+    test "$(cat hook.log)" = "chain=autotest opt=--name argn= cur=al"
+'
+test_expect_success BASH4 'auto: hook sees the context of a positional argument' '
+    rm -f hook.log &&
+    run_completion "flux autotest list -u bob 123 4" &&
+    test "$(cat hook.log)" = "chain=autotest list opt= argn=1 cur=4"
+'
+test_expect_success BASH4 'auto: hook sees the context in a nested subcommand' '
+    rm -f hook.log &&
+    run_completion "flux autotest db get --state o" &&
+    test "$(cat hook.log)" = "chain=autotest db get opt=--state argn= cur=o"
+'
+test_expect_success BASH4 'auto: hook sees the last element of a comma list' '
+    rm -f hook.log &&
+    run_completion "flux autotest -q batch,de" &&
+    test "$(cat hook.log)" = "chain=autotest opt=--queue argn= cur=de" &&
+    completion_has "batch,debug"
+'
+test_expect_success BASH4 'auto: hook returning 0 with no candidates offers nothing' '
+    FLUX_BASH_COMPLETION_PATH=$(pwd)/dropin-types:$AUTO_DROPIN &&
+    rm -f compopt.log &&
+    run_completion "flux autotest --widget " &&
+    completion_empty &&
+    test_must_fail grep -- "-o default" compopt.log &&
+    FLUX_BASH_COMPLETION_PATH=$AUTO_DROPIN
+'
+test_expect_success 'auto: hook is not called for option or subcommand names' '
+    rm -f hook.log &&
+    run_completion "flux autotest -" &&
+    run_completion "flux autotest --na" &&
+    run_completion "flux autotest list --" &&
+    run_completion "flux autotest d" &&
+    test ! -e hook.log
+'
+test_expect_success BASH4 'auto: new option completes with no change to the hook' '
+    sed -i "s/^args = parser.parse_args()/parser.add_argument(\"--extra\", metavar=\"QUEUE\")\n&/" \
+        autobin/flux-autotest.py &&
+    unset _flux_spec_cache &&
+    run_completion "flux autotest --ex" &&
+    completion_has "--extra=" &&
+    run_completion "flux autotest --extra=" &&
+    completion_has "batch" &&
+    run_completion "flux autotest --name " &&
+    completion_has "alpha"
+'
+test_expect_success BASH4 'auto: hook defined in a drop-in file is found' '
+    unset -f _flux_hook_autotest &&
+    mkdir -p dropin-hook &&
+    cat >dropin-hook/autotest <<-\EOF &&
+	_flux_hook_autotest() {
+	    [[ $_flux_opt == --name ]] || return 1
+	    COMPREPLY=(from-dropin-hook)
+	}
+	EOF
+    FLUX_BASH_COMPLETION_PATH=$(pwd)/dropin-hook:$AUTO_DROPIN &&
+    run_completion "flux autotest --name " &&
+    completion_has "from-dropin-hook" &&
+    run_completion "flux autotest --mode " &&
+    completion_has "fast" &&
+    unset -f _flux_hook_autotest &&
+    FLUX_BASH_COMPLETION_PATH=$AUTO_DROPIN
+'
+
+#
+# Cost: descriptions are cached for the life of the shell
+#
+test_expect_success BASH4 'auto: cold cache runs one probe per level' '
+    test_when_finished "unset -f flux" &&
+    flux() { echo "$*" >>flux-calls.log; command flux "$@"; } &&
+    unset _flux_spec_cache &&
+    rm -f flux-calls.log &&
+    run_completion "flux autotest db get --" &&
+    test_debug "cat flux-calls.log" &&
+    test $(wc -l <flux-calls.log) -eq 4 &&
+    grep -x -- "--_list_options" flux-calls.log &&
+    grep -x "autotest --_list_options" flux-calls.log &&
+    grep -x "autotest db --_list_options" flux-calls.log &&
+    grep -x "autotest db get --_list_options" flux-calls.log
+'
+test_expect_success BASH4 'auto: warm cache runs no command for names' '
+    test_when_finished "unset -f flux" &&
+    flux() { echo "$*" >>flux-calls.log; command flux "$@"; } &&
+    rm -f flux-calls.log &&
+    run_completion "flux autotest db get --" &&
+    completion_has "--state=" &&
+    run_completion "flux autotest db " &&
+    completion_has "get" &&
+    run_completion "flux autotest --" &&
+    completion_has "--queue=" &&
+    test ! -e flux-calls.log
+'
+test_expect_success BASH4 'auto: a missing description is cached too' '
+    test_when_finished "unset -f flux" &&
+    flux() { echo "$*" >>flux-calls.log; command flux "$@"; } &&
+    rm -f flux-calls.log &&
+    FLUX_EXEC_PATH=$(pwd)/noconform:$FLUX_EXEC_PATH \
+        run_completion "flux noconform -" &&
+    FLUX_EXEC_PATH=$(pwd)/noconform:$FLUX_EXEC_PATH \
+        run_completion "flux noconform -" &&
+    test $(grep -c "^noconform " flux-calls.log) -eq 1
+'
+test_expect_success BASH4 'auto: an unset FLUX_EXEC_PATH is found once' '
+    test_when_finished "unset -f flux" &&
+    flux() { echo "$*" >>flux-calls.log; command flux "$@"; } &&
+    rm -f flux-calls.log &&
+    (
+        export FLUX_EXEC_PATH_PREPEND=$FLUX_EXEC_PATH &&
+        unset FLUX_EXEC_PATH _flux_spec_cache _flux_xpath_key &&
+        run_completion "flux autotest --" &&
+        completion_has "--queue=" &&
+        run_completion "flux autotest --" &&
+        completion_has "--queue="
+    ) &&
+    test_debug "cat flux-calls.log" &&
+    test $(grep -c "^env printenv FLUX_EXEC_PATH" flux-calls.log) -eq 1 &&
+    test $(grep -cx -- "--_list_options" flux-calls.log) -eq 1
+'
+test_expect_success BASH4 'auto: flux commands do not retry a connection' '
+    test_when_finished "unset -f flux" &&
+    flux() {
+        echo "${FLUX_LOCAL_CONNECTOR_RETRY_COUNT-unset} $*" >>flux-calls.log
+        command flux "$@"
+    } &&
+    rm -f flux-calls.log &&
+    run_completion "flux autotest --queue=" &&
+    test_debug "cat flux-calls.log" &&
+    grep "^0 queue list" flux-calls.log &&
+    test -z "${FLUX_LOCAL_CONNECTOR_RETRY_COUNT+set}"
+'
+
+#
+# Census of registered type names. If this fails, check that each new
+# line uses the type name with the meaning that its type function
+# offers, then update completion/type-census.expected.
+#
+test_expect_success 'auto: type census matches the reviewed list' '
+    builtins=$(flux --_list_options | awk -F"\t" "\$1 == \"subcmd\" {print \$2}") &&
+    for cmd in $_flux_core_commands $builtins; do
+        _flux_is_noprobe_cmd $cmd && continue
+        census_walk $cmd || return 1
+    done | LC_ALL=C sort >type-census.out &&
+    test_cmp "${SHARNESS_TEST_SRCDIR}/completion/type-census.expected" \
+        type-census.out
+'
+
+#
+# Conformance: every command answers --_list_options, at every level
+#
+test_expect_success 'auto: every command answers or is never probed' '
+    for cmd in $(FLUX_EXEC_PATH=$ORIG_EXEC_PATH __get_flux_subcommands); do
+        _flux_is_noprobe_cmd $cmd && continue
+        FLUX_EXEC_PATH=$ORIG_EXEC_PATH probe_all $cmd || return 1
+    done >noanswer.out &&
+    test_debug "cat noanswer.out" &&
+    test_must_be_empty noanswer.out
+'
+test_expect_success 'auto: every command answers without a broker' '
+    for cmd in $(FLUX_EXEC_PATH=$ORIG_EXEC_PATH __get_flux_subcommands); do
+        _flux_is_noprobe_cmd $cmd && continue
+        FLUX_URI=local:///nonexistent/local FLUX_EXEC_PATH=$ORIG_EXEC_PATH \
+            probe_all $cmd || return 1
+    done >noanswer-nobroker.out &&
+    test_debug "cat noanswer-nobroker.out" &&
+    test_must_be_empty noanswer-nobroker.out
+'
+test_expect_success 'auto: cleanup' '
+    export FLUX_EXEC_PATH=$ORIG_EXEC_PATH
 '
 
 test_expect_success 'cleanup: cancel test jobs' '

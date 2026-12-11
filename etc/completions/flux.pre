@@ -87,15 +87,14 @@ _flux_complete_format_name() {
     COMPREPLY=( $(compgen -W "$formats" -- "$cur") )
 }
 
-#  Get the list of subcommands from FLUX_EXEC_PATH and hard-coded builtins
+#  Get the list of subcommands from the flux exec path, and the builtins
+#  that the description of the flux front end lists, except hidden ones
 __get_flux_subcommands() {
-    local subcommands
-    if [ -z "$FLUX_EXEC_PATH" ]; then
-        FLUX_EXEC_PATH=`flux env printenv FLUX_EXEC_PATH`
-    fi
+    local subcommands _flux_spec _flux_k _flux_n _flux_f _flux_x _flux_xpath
+    _flux_xpath_get
 
     local IFS=":"
-    for dir in $FLUX_EXEC_PATH; do
+    for dir in $_flux_xpath; do
         for op in $dir/flux-*; do
             if [[ -x $op  ]]; then
                 op="${op##*flux-}"
@@ -110,9 +109,13 @@ __get_flux_subcommands() {
         done
     done
 
-    for builtin in $FLUX_BUILTINS; do
-        subcommands+="$builtin "
-    done
+    if _flux_spec_get; then
+        while IFS=$'\t' read -r _flux_k _flux_n _flux_f _flux_x; do
+            if [[ $_flux_k == subcmd && ,$_flux_f, != *,hidden,* ]]; then
+                subcommands+="$_flux_n "
+            fi
+        done <<< "$_flux_spec"
+    fi
 
     echo "$subcommands"
 }
@@ -126,6 +129,31 @@ _flux_id_fmt()
         fmt="{id.f58plain}"
     fi
     echo "${fmt}"
+}
+
+# Remove from COMPREPLY each candidate equal to one of the arguments, so
+# that a value already on the command line is not offered again. A job ID
+# may be written with a leading f instead of ƒ (see _flux_id_fmt): the two
+# forms are equal here.
+_flux_drop_words()
+{
+    local -a keep
+    local c w
+    (($# > 0)) || return 0
+    for c in ${COMPREPLY[@]+"${COMPREPLY[@]}"}; do
+        for w in "$@"; do
+            [[ ${c/#ƒ/f} == "${w/#ƒ/f}" ]] && continue 2
+        done
+        keep+=("$c")
+    done
+    COMPREPLY=(${keep[@]+"${keep[@]}"})
+}
+
+# Drop candidates equal to a word before the current one
+_flux_drop_given()
+{
+    ((COMP_CWORD > 1)) || return 0
+    _flux_drop_words "${COMP_WORDS[@]:1:COMP_CWORD-1}"
 }
 
 _flux_active_instances()
@@ -187,6 +215,7 @@ _flux_cancel()
         #  Attempt to substitute an active jobid
         active_jobs=$(flux jobs -no $(_flux_id_fmt $cur))
         COMPREPLY=( $(compgen -W "${active_jobs}" -- "$cur") )
+        _flux_drop_given
         return 0
     fi
     COMPREPLY=( $(compgen -W "${OPTS} -h --help" -- "$cur") )
@@ -210,6 +239,7 @@ _flux_update()
         #  Attempt to substitute an active jobid
         active_jobs="$(flux jobs -no $(_flux_id_fmt $cur))"
         COMPREPLY=( $(compgen -W "${active_jobs}" -- "$cur") )
+        _flux_drop_given
         return 0
     fi
     COMPREPLY=( $(compgen -W "${OPTS} -h --help" -- "$cur") )
@@ -254,6 +284,7 @@ _flux_hostlist()
         jobs="$(flux jobs -ano $(_flux_id_fmt $cur))"
         sources="local instance avail stdin $jobs"
         COMPREPLY=( $(compgen -W "$sources $jobs" -- "$cur") )
+        _flux_drop_given
         return 0
     fi
     COMPREPLY=( $(compgen -W "${OPTS} -h --help" -- "$cur") )
@@ -867,6 +898,7 @@ _flux_job()
                 #  These commands take active jobids by default:
                 active_jobs=$(flux jobs -no $(_flux_id_fmt $cur))
                 COMPREPLY=( $(compgen -W "${active_jobs}" -- "$cur") )
+                _flux_drop_given
                 return 0
             fi
         fi
@@ -1667,6 +1699,7 @@ _flux_pstree()
     if [[ $cur != -* ]]; then
         active_jobs=$(flux jobs -no $(_flux_id_fmt $cur))
         COMPREPLY=( $(compgen -W "${active_jobs}" -- "$cur") )
+        _flux_drop_given
         return 0
     fi
     COMPREPLY=( $(compgen -W "${OPTS} -h --help" -- "$cur") )
@@ -1697,6 +1730,7 @@ _flux_watch()
         #  Attempt to substitute an active jobid
         active_jobs=$(flux jobs -no $(_flux_id_fmt $cur))
         COMPREPLY=( $(compgen -W "${active_jobs}" -- "$cur") )
+        _flux_drop_given
         return 0
     fi
 
@@ -2353,6 +2387,7 @@ _flux_uri()
         #  Attempt to substitute an active jobid
         active_jobs=$(flux jobs -no $(_flux_id_fmt $cur))
         COMPREPLY=( $(compgen -W "${active_jobs}" -- "$cur") )
+        _flux_drop_given
         return 0
     fi
 
@@ -2616,7 +2651,7 @@ _flux_complete_ext()
 
     fn="_flux_ext_${cmd//[-.]/_}"
     if ! declare -F "$fn" >/dev/null; then
-        path="$FLUX_BASH_COMPLETION_PATH:@fluxbashcompletiondir@"
+        path="${FLUX_BASH_COMPLETION_PATH-}:@fluxbashcompletiondir@"
         IFS=: read -ra dirs <<< "$path"
         for dir in "${dirs[@]}"; do
             if [[ -n $dir && -f $dir/$cmd && -r $dir/$cmd ]]; then
@@ -2629,10 +2664,867 @@ _flux_complete_ext()
     "$fn" "$cmd" "$cur" "$prev"
 }
 
+#
+# Automatic completion
+#
+# Commands that are not completed above are completed from a description
+# of their options, arguments and subcommands, which each command writes
+# when it is run with --_list_options (RFC 54). Only flux-core commands,
+# and commands that a drop-in file or an auto file declares, are run.
+# The functions below read only COMP_WORDS and COMP_CWORD. They fork
+# nothing while they read a description.
+#
+
+# Top-level commands that must never be run with --_list_options, because
+# they do not parse options or they act on any argument. Commands that
+# match python[0-9]* are never run either.
+_flux_noprobe_cmds="run-prolog run-epilog run-housekeeping module-exec \
+module-python-exec imp_exec_helper python python-version"
+
+# Characters used in the patterns of the RFC 54 type grammar. Bracket
+# ranges such as [A-Z] depend on the locale, so list the characters.
+_flux_upper=ABCDEFGHIJKLMNOPQRSTUVWXYZ
+_flux_lower=abcdefghijklmnopqrstuvwxyz
+
+# Return success if $1 is a builtin command of the flux front end, as
+# listed in its description.
+_flux_is_builtin_cmd()
+{
+    local _flux_spec
+
+    _flux_spec_get && [[ $'\n'$_flux_spec == *$'\nsubcmd\t'"$1"$'\t'* ]]
+}
+
+# Return success if top-level command $1 is part of flux-core.
+# _flux_core_commands lists the commands that are not builtins. It is
+# generated when flux-core is built.
+_flux_is_core_cmd()
+{
+    [[ " ${_flux_core_commands-} " == *" $1 "* ]] || _flux_is_builtin_cmd "$1"
+}
+
+# Return success if top-level command $1 is listed in a file in the auto
+# subdirectory of a drop-in directory, one command name per line. Lines
+# that start with # are ignored. The files are read once per shell.
+_flux_is_auto_cmd()
+{
+    local _flux_p="${FLUX_BASH_COMPLETION_PATH-}:@fluxbashcompletiondir@"
+    local _flux_d _flux_f _flux_w _flux_x _flux_dirs
+
+    if [[ ${_flux_auto_path-} != "$_flux_p" ]]; then
+        _flux_auto_path=$_flux_p
+        _flux_auto_cmds=" "
+        IFS=: read -ra _flux_dirs <<< "$_flux_p"
+        for _flux_d in "${_flux_dirs[@]}"; do
+            [[ -n $_flux_d ]] || continue
+            for _flux_f in "$_flux_d"/auto/*; do
+                [[ -f $_flux_f && -r $_flux_f ]] || continue
+                while read -r _flux_w _flux_x; do
+                    [[ -n $_flux_w && $_flux_w != \#* ]] || continue
+                    _flux_auto_cmds+="$_flux_w "
+                done < "$_flux_f"
+            done
+        done
+    fi
+    [[ $_flux_auto_cmds == *" $1 "* ]]
+}
+
+# Return success if top-level command $1 must not be probed.
+_flux_is_noprobe_cmd()
+{
+    [[ $1 == python[0-9]* || " $_flux_noprobe_cmds " == *" $1 "* ]]
+}
+
+# Source the drop-in file for top-level command $1 the first time it is
+# needed, unless its completion function or hook is already defined. The
+# search is done once per shell for each command, whether a file is found
+# or not. Return success if the command has a drop-in file, completion
+# function or hook.
+_flux_dropin_load()
+{
+    local _flux_f=${1//[-.]/_} _flux_d _flux_dirs
+    local _flux_p="${FLUX_BASH_COMPLETION_PATH-}:@fluxbashcompletiondir@"
+
+    # Refuse names that could escape the search path when used as a file name
+    [[ $1 =~ ^[[:alnum:]][[:alnum:]._-]*$ ]] || return 1
+
+    if [[ ${_flux_dropin_path-} != "$_flux_p" ]]; then
+        _flux_dropin_path=$_flux_p
+        _flux_dropin_seen=" "
+        _flux_dropin_found=" "
+    fi
+    declare -F "_flux_ext_$_flux_f" >/dev/null && return 0
+    declare -F "_flux_hook_$_flux_f" >/dev/null && return 0
+    if [[ $_flux_dropin_seen == *" $1 "* ]]; then
+        [[ $_flux_dropin_found == *" $1 "* ]]
+        return
+    fi
+    _flux_dropin_seen+="$1 "
+
+    IFS=: read -ra _flux_dirs <<< "$_flux_p"
+    for _flux_d in "${_flux_dirs[@]}"; do
+        if [[ -n $_flux_d && -f $_flux_d/$1 && -r $_flux_d/$1 ]]; then
+            _flux_dropin_found+="$1 "
+            . "$_flux_d/$1"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# Set _flux_spec_flux to the path of the flux command on PATH
+_flux_which()
+{
+    if [[ ${_flux_spec_path-} != "$PATH" ]]; then
+        _flux_spec_path=$PATH
+        _flux_spec_flux=$(type -P flux)
+    fi
+}
+
+# Set _flux_xpath to the directories where flux finds its commands:
+# FLUX_EXEC_PATH if it is set, else the value that flux gives it. flux is
+# asked once for each flux command and FLUX_EXEC_PATH_PREPEND. Call this
+# outside a subshell first, so the answer is kept.
+_flux_xpath_get()
+{
+    local key
+    if [[ -n ${FLUX_EXEC_PATH-} ]]; then
+        _flux_xpath=$FLUX_EXEC_PATH
+        return
+    fi
+    _flux_which
+    key="$_flux_spec_flux"$'\t'"${FLUX_EXEC_PATH_PREPEND-}"
+    if [[ ${_flux_xpath_key-} != "$key" ]]; then
+        _flux_xpath_key=$key
+        _flux_xpath_default=$(flux env printenv FLUX_EXEC_PATH 2>/dev/null)
+    fi
+    _flux_xpath=$_flux_xpath_default
+}
+
+# Set _flux_spec to the description of 'flux ARGS...'. Each command is
+# run at most once per shell. Its description, or the lack of one, is
+# kept in _flux_spec_cache, keyed by the path of flux, FLUX_EXEC_PATH,
+# FLUX_EXEC_PATH_PREPEND and ARGS. Run 'unset _flux_spec_cache' to forget
+# all descriptions.
+# Return 1 if the command has no description.
+_flux_spec_get()
+{
+    local IFS=' ' key i n
+
+    _flux_which
+    key="$_flux_spec_flux"$'\t'"${FLUX_EXEC_PATH-}"$'\t'
+    key+="${FLUX_EXEC_PATH_PREPEND-}"$'\t'"$*"
+    n=${#_flux_spec_cache[@]}
+    for ((i = 0; i < n; i += 2)); do
+        if [[ ${_flux_spec_cache[i]} == "$key" ]]; then
+            _flux_spec=${_flux_spec_cache[i+1]}
+            [[ -n $_flux_spec ]]
+            return
+        fi
+    done
+    _flux_spec=$(flux "$@" --_list_options </dev/null 2>/dev/null)
+    [[ ${_flux_spec%%$'\n'*} == $'version\t1' ]] || _flux_spec=""
+    _flux_spec_cache+=("$key" "$_flux_spec")
+    [[ -n $_flux_spec ]]
+}
+
+# Read description _flux_spec into these variables of the caller:
+#   _flux_onames[i]  option strings of opt record i, as " -q --queue "
+#   _flux_okind[i]   noarg, arg, optarg, optnext, or a kind not known
+#   _flux_otype[i]   value description, or empty
+#   _flux_ohidden[i] non-empty if the option is hidden
+#   _flux_atype[i]   value description of arg record i, or empty
+#   _flux_anum[i]    one, optional or many
+#   _flux_astop[i]   non-empty if options end at arg record i
+#   _flux_snames     subcommand names, as " a b "
+#   _flux_snoopts    subcommands that must not be probed, as " a b "
+#   _flux_shidden    hidden subcommands, as " a b "
+# Records with too few fields are ignored, as are unknown record kinds,
+# extra fields and unknown flags.
+_flux_spec_parse()
+{
+    local kind f1 f2 f3 f4 f5 rest
+
+    _flux_onames=() _flux_okind=() _flux_otype=() _flux_ohidden=()
+    _flux_atype=() _flux_anum=() _flux_astop=()
+    _flux_snames=" " _flux_snoopts=" " _flux_shidden=" "
+    while IFS=$'\t' read -r kind f1 f2 f3 f4 f5 rest; do
+        case $kind in
+        opt)
+            [[ -n $f5 ]] || continue
+            [[ $f3 == - ]] && f3=""
+            _flux_onames+=(" $f1 ")
+            _flux_okind+=("$f2")
+            _flux_otype+=("$f3")
+            if [[ ,$f4, == *,hidden,* ]]; then
+                _flux_ohidden+=(1)
+            else
+                _flux_ohidden+=("")
+            fi
+            ;;
+        arg)
+            [[ -n $f4 ]] || continue
+            [[ $f1 == - ]] && f1=""
+            _flux_atype+=("$f1")
+            _flux_anum+=("$f2")
+            if [[ ,$f3, == *,stopopts,* ]]; then
+                _flux_astop+=(1)
+            else
+                _flux_astop+=("")
+            fi
+            ;;
+        subcmd)
+            [[ -n $f3 ]] || continue
+            _flux_snames+="$f1 "
+            [[ ,$f2, == *,noopts,* ]] && _flux_snoopts+="$f1 "
+            [[ ,$f2, == *,hidden,* ]] && _flux_shidden+="$f1 "
+            ;;
+        esac
+    done <<< "$_flux_spec"
+}
+
+# Set _flux_oi to the index of the option with option string $1.
+_flux_opt_find()
+{
+    local i n=${#_flux_onames[@]}
+    for ((i = 0; i < n; i++)); do
+        if [[ ${_flux_onames[i]} == *" $1 "* ]]; then
+            _flux_oi=$i
+            return 0
+        fi
+    done
+    return 1
+}
+
+# Read the group of short options $1, such as -vq. Return 0 if no option
+# in it takes the next word. Else set _flux_oi to the option that does,
+# and return 1 if it takes the next word as its value, 2 if it takes the
+# next word only if that word is not an option (KIND optnext), or 3 if
+# its KIND is not known, so that the command line cannot be read further.
+_flux_opt_cluster()
+{
+    local i n=${#1}
+    for ((i = 1; i < n; i++)); do
+        _flux_opt_find "-${1:i:1}" || continue
+        case ${_flux_okind[_flux_oi]} in
+        noarg)
+            ;;
+        arg|optarg|optnext)
+            # The rest of the word, if any, is the value
+            ((i + 1 < n)) && return 0
+            case ${_flux_okind[_flux_oi]} in
+            arg) return 1 ;;
+            optnext) return 2 ;;
+            esac
+            return 0
+            ;;
+        *)
+            return 3
+            ;;
+        esac
+    done
+    return 0
+}
+
+# Read the long option $1, given without a value. Return as
+# _flux_opt_cluster does.
+_flux_opt_long()
+{
+    _flux_opt_find "$1" || return 0
+    case ${_flux_okind[_flux_oi]} in
+    noarg|optarg) return 0 ;;
+    arg) return 1 ;;
+    optnext) return 2 ;;
+    esac
+    return 3
+}
+
+# Set _flux_opt to the name of option _flux_oi used by hooks: its long
+# option string if there is one, else its short one.
+_flux_set_opt()
+{
+    local -a names
+    local o
+    read -ra names <<< "${_flux_onames[_flux_oi]}"
+    _flux_opt=${names[0]}
+    for o in "${names[@]}"; do
+        [[ $o == --* ]] && _flux_opt=$o && break
+    done
+}
+
+# Set _flux_r to the index of the arg record that positional word $1
+# (counted from 0) matches, or to empty if none does.
+_flux_arg_record()
+{
+    local n=${#_flux_atype[@]}
+    _flux_r=""
+    if (($1 < n)); then
+        _flux_r=$1
+    elif ((n > 0)) && [[ ${_flux_anum[n-1]} == many ]]; then
+        _flux_r=$((n - 1))
+    fi
+}
+
+# Complete the words from index $1 of COMP_WORDS as a command line of
+# their own, with the completion of the command named there.
+_flux_command_offset()
+{
+    if declare -F _comp_command_offset >/dev/null; then
+        _comp_command_offset "$1"
+    elif declare -F _command_offset >/dev/null; then
+        _command_offset "$1"
+    else
+        COMPREPLY=()
+        compopt -o default -o bashdefault 2>/dev/null
+    fi
+}
+
+# Apply the RFC 54 type grammar to value description $1. Set these
+# variables of the caller:
+#   _flux_tnames  array of type names
+#   _flux_tlits   array of literal words
+#   _flux_tcomma  non-empty if the value is a comma-separated list
+_flux_type_parse()
+{
+    local t=$1 a
+    local -a alts
+
+    _flux_tnames=() _flux_tlits=() _flux_tcomma=""
+    [[ -z $t || $t == - ]] && return
+    case $t in
+    \[*\]|\{*\})
+        t=${t:1:${#t}-2}
+        ;;
+    esac
+    if [[ $t == *,... ]]; then
+        t=${t%,...}
+        _flux_tcomma=1
+    elif [[ $t == *... ]]; then
+        t=${t%...}
+    fi
+    IFS='|' read -ra alts <<< "$t"
+    for a in "${alts[@]}"; do
+        if [[ $a == [$_flux_upper]* &&
+              $a != *[!${_flux_upper}0123456789_]* ]]; then
+            _flux_tnames+=("$a")
+        elif ((${#alts[@]} > 1)) &&
+             [[ $a == [${_flux_lower}0123456789]* &&
+                $a != *[!${_flux_lower}0123456789._-]* ]]; then
+            _flux_tlits+=("$a")
+        fi
+    done
+}
+
+# Append each argument that starts with _flux_cur to COMPREPLY.
+_flux_add_words()
+{
+    local w
+    for w in "$@"; do
+        [[ $w == "$_flux_cur"* ]] && COMPREPLY+=("$w")
+    done
+}
+
+# Append each line of standard input that starts with _flux_cur to
+# COMPREPLY.
+_flux_add_lines()
+{
+    local w
+    while IFS= read -r w; do
+        [[ -n $w && $w == "$_flux_cur"* ]] && COMPREPLY+=("$w")
+    done
+}
+
+#
+# Types: _flux_type_NAME appends the values of type name NAME that start
+# with _flux_cur to COMPREPLY.
+#
+
+# The user's active jobs
+_flux_type_JOBID()
+{
+    _flux_add_words $(flux jobs -no "$(_flux_id_fmt "$_flux_cur")" 2>/dev/null)
+}
+_flux_type_JOBIDS() { _flux_type_JOBID; }
+
+# The user's active jobs that are Flux instances
+_flux_type_INSTANCE()
+{
+    _flux_add_words $(_flux_active_instances "$_flux_cur" 2>/dev/null)
+}
+
+_flux_type_QUEUE()
+{
+    _flux_add_lines <<< "$(flux queue list -no {queue} 2>/dev/null)"
+}
+
+# Users with active jobs
+_flux_type_USER()
+{
+    _flux_add_lines <<< "$(flux jobs -Ano {username} 2>/dev/null | sort -u)"
+}
+_flux_type_USERNAME() { _flux_type_USER; }
+
+_flux_type_FILE()
+{
+    compopt -o filenames 2>/dev/null
+    _flux_add_lines <<< "$(compgen -f -- "$_flux_cur")"
+}
+_flux_type_FILENAME() { _flux_type_FILE; }
+_flux_type_INFILE() { _flux_type_FILE; }
+_flux_type_OUTFILE() { _flux_type_FILE; }
+_flux_type_PATH() { _flux_type_FILE; }
+
+_flux_type_DIR()
+{
+    compopt -o filenames 2>/dev/null
+    _flux_add_lines <<< "$(compgen -d -- "$_flux_cur")"
+}
+_flux_type_DIRECTORY() { _flux_type_DIR; }
+
+# Command names, then files, for the first word of a positional argument
+# only. Later words of the same argument are its arguments: files.
+_flux_type_COMMAND()
+{
+    [[ -z $_flux_opt ]] || return 0
+    compopt -o default -o bashdefault 2>/dev/null
+    [[ -n $_flux_arg_repeat ]] && return 0
+    _flux_add_lines <<< "$(compgen -c -- "$_flux_cur")"
+}
+
+_flux_type_SIG()
+{
+    _flux_add_lines <<< "$(compgen -A signal -- "$_flux_cur")"
+}
+_flux_type_SIGNAL() { _flux_type_SIG; }
+
+_flux_type_NAMESPACE()
+{
+    local ns rest
+    _flux_add_lines <<< "$(
+        while read -r ns rest; do
+            [[ $ns == NAMESPACE ]] || echo "$ns"
+        done <<< "$(flux kvs namespace list 2>/dev/null)"
+    )"
+}
+
+_flux_type_ATTR()
+{
+    _flux_add_lines <<< "$(flux lsattr 2>/dev/null)"
+}
+
+# Named output formats, for an option named --format only. They are
+# listed by running the command with --format=help, which is a flux-core
+# convention, so do this for flux-core commands only: another command
+# could do its normal work when run that way.
+_flux_type_FORMAT()
+{
+    local name rest
+    [[ $_flux_opt == --format ]] || return 0
+    _flux_is_core_cmd "${_flux_chain[0]}" || return 0
+    _flux_add_lines <<< "$(
+        while read -r name rest; do
+            [[ -n $name && $name != Conf* ]] && echo "$name"
+        done <<< "$(flux "${_flux_chain[@]}" --format=help 2>/dev/null)"
+    )"
+}
+
+# Source the file types/NAME for type name $1 from the first directory in
+# FLUX_BASH_COMPLETION_PATH or the flux-core bash completion directory that
+# has one. The search is done once per shell for each type name, whether
+# a file is found or not. Return 1 if _flux_type_NAME is not defined.
+_flux_type_load()
+{
+    local _flux_d _flux_dirs
+    local _flux_p="${FLUX_BASH_COMPLETION_PATH-}:@fluxbashcompletiondir@"
+
+    if [[ ${_flux_types_path-} != "$_flux_p" ]]; then
+        _flux_types_path=$_flux_p
+        _flux_types_seen=" "
+    fi
+    [[ $_flux_types_seen == *" $1 "* ]] && return 1
+    _flux_types_seen+="$1 "
+
+    IFS=: read -ra _flux_dirs <<< "$_flux_p"
+    for _flux_d in "${_flux_dirs[@]}"; do
+        if [[ -n $_flux_d && -f $_flux_d/types/$1 && -r $_flux_d/types/$1 ]]
+        then
+            . "$_flux_d/types/$1"
+            break
+        fi
+    done
+    declare -F "_flux_type_$1" >/dev/null
+}
+
+# Append the values of type name $1 that start with _flux_cur to
+# COMPREPLY. Return 1 if the type name is not known.
+_flux_complete_type()
+{
+    [[ $1 == [$_flux_upper]* && $1 != *[!${_flux_upper}0123456789_]* ]] ||
+        return 1
+    declare -F "_flux_type_$1" >/dev/null || _flux_type_load "$1" || return 1
+    "_flux_type_$1"
+    return 0
+}
+
+# Call _flux_hook_CMD, the hook of top-level command CMD, if it is defined.
+# A hook is called with no arguments before the value of an option or a
+# positional argument is completed, with these variables set:
+#   _flux_chain  array of the command words after flux, e.g. (resource list)
+#   _flux_opt    the option whose value is completed, or empty
+#   _flux_argn   the index of the positional argument, or empty
+#   _flux_cur    the partial value
+# A hook returns 0 after setting COMPREPLY, or 1 to let automatic
+# completion continue. Return 1 if there is no hook or it returned 1.
+_flux_call_hook()
+{
+    local _flux_f=_flux_hook_${_flux_chain[0]//[-.]/_}
+
+    declare -F "$_flux_f" >/dev/null || return 1
+    "$_flux_f" && return 0
+    COMPREPLY=()
+    return 1
+}
+
+# Set COMPREPLY to the values of an option or positional argument, whose
+# value description is $1, that start with $2. Call the hook of the
+# top-level command first. Return 1 if there is no way to find values.
+_flux_complete_value()
+{
+    local -a _flux_tnames _flux_tlits
+    local _flux_tcomma _flux_pfx="" _flux_rc=1 _flux_w _flux_i
+
+    _flux_type_parse "$1"
+    _flux_cur=$2
+    if [[ -n $_flux_tcomma && $2 == *,* ]]; then
+        _flux_pfx=${2%,*},
+        _flux_cur=${2##*,}
+    fi
+    COMPREPLY=()
+    if _flux_call_hook; then
+        _flux_rc=0
+    else
+        if ((${#_flux_tlits[@]} > 0)); then
+            _flux_add_words "${_flux_tlits[@]}"
+            _flux_rc=0
+        fi
+        for _flux_w in "${_flux_tnames[@]}"; do
+            _flux_complete_type "$_flux_w" && _flux_rc=0
+        done
+    fi
+    if [[ -n $_flux_pfx ]]; then
+        for ((_flux_i = 0; _flux_i < ${#COMPREPLY[@]}; _flux_i++)); do
+            COMPREPLY[_flux_i]=$_flux_pfx${COMPREPLY[_flux_i]}
+        done
+    fi
+    return $_flux_rc
+}
+
+# Set COMPREPLY to the option strings that start with $1. Hidden options
+# are offered only when no visible option matches.
+_flux_complete_optnames()
+{
+    local i j n=${#_flux_onames[@]} w
+    local -a names vis hid
+
+    for ((i = 0; i < n; i++)); do
+        read -ra names <<< "${_flux_onames[i]}"
+        for w in "${names[@]}"; do
+            [[ $w == --* && ${_flux_okind[i]} == @(arg|optarg|optnext) ]] &&
+                w+="="
+            [[ $w == "$1"* ]] || continue
+            if [[ -n ${_flux_ohidden[i]} ]]; then
+                hid+=("$w")
+            else
+                vis+=("$w")
+            fi
+        done
+    done
+    if ((${#vis[@]} > 0)); then
+        COMPREPLY=("${vis[@]}")
+    else
+        COMPREPLY=("${hid[@]}")
+    fi
+    ((${#COMPREPLY[@]} > 0)) || return 0
+    for w in "${COMPREPLY[@]}"; do
+        [[ $w == *= ]] || return 0
+    done
+    compopt -o nospace 2>/dev/null
+}
+
+# Append to array _flux_sc of the caller the subcommand names that start
+# with $1. Hidden subcommands are offered only when no visible subcommand
+# matches.
+_flux_complete_subcmds()
+{
+    local w
+    local -a hid
+
+    for w in $_flux_snames; do
+        [[ $w == "$1"* ]] || continue
+        if [[ $_flux_shidden == *" $w "* ]]; then
+            hid+=("$w")
+        else
+            _flux_sc+=("$w")
+        fi
+    done
+    ((${#_flux_sc[@]} > 0)) || _flux_sc=("${hid[@]}")
+}
+
+# Complete the current word from the descriptions of the command and its
+# subcommands. Return 1 without changing COMPREPLY if that is not
+# possible, for example if the command has no description.
+_flux_complete_auto()
+{
+    ((BASH_VERSINFO[0] >= 4)) || return 1
+
+    local IFS=$' \t\n'
+    local -a _flux_words _flux_chain _flux_sc
+    local -a _flux_onames _flux_okind _flux_otype _flux_ohidden
+    local -a _flux_atype _flux_anum _flux_astop _flux_given _flux_widx
+    local _flux_snames _flux_snoopts _flux_shidden _flux_spec _flux_oi
+    local _flux_opt="" _flux_argn="" _flux_cur="" _flux_arg_repeat=""
+    local _flux_cmds=${cmds-$(__get_flux_subcommands)}
+    local _flux_posonly="" _flux_npos=0 _flux_valopt="" _flux_last
+    local _flux_maybeopt="" _flux_cmdword="" _flux_r
+    local _flux_w _flux_i _flux_n _flux_t _flux_rest
+
+    # Copy the words up to the current one, and their indexes in COMP_WORDS
+    # to _flux_widx. bash may split --opt=val into the three words --opt, =
+    # and val: join them again.
+    for ((_flux_i = 0; _flux_i <= COMP_CWORD; _flux_i++)); do
+        _flux_w=${COMP_WORDS[_flux_i]}
+        _flux_n=${#_flux_words[@]}
+        if [[ $_flux_w == = ]] && ((_flux_n > 1)) &&
+           [[ ${_flux_words[_flux_n-1]} == -* ]]; then
+            _flux_words[_flux_n-1]+="="
+            if ((_flux_i < COMP_CWORD)); then
+                _flux_i=$((_flux_i + 1))
+                _flux_words[_flux_n-1]+=${COMP_WORDS[_flux_i]}
+            fi
+            continue
+        fi
+        _flux_words+=("$_flux_w")
+        _flux_widx+=("$_flux_i")
+    done
+    _flux_last=$((${#_flux_words[@]} - 1))
+
+    # The command is the first positional word after the options of the
+    # flux front end, read with the description of the front end. Without
+    # one, it is the first word that does not start with a dash.
+    _flux_i=1
+    if _flux_spec_get; then
+        _flux_spec_parse
+        while ((_flux_i < _flux_last)); do
+            _flux_w=${_flux_words[_flux_i]}
+            [[ $_flux_w == -?* ]] || break
+            if [[ $_flux_w == -- ]]; then
+                _flux_i=$((_flux_i + 1))
+                break
+            fi
+            case $_flux_w in
+            --*=*) _flux_t=0 ;;
+            --*)   _flux_opt_long "$_flux_w"; _flux_t=$? ;;
+            *)     _flux_opt_cluster "$_flux_w"; _flux_t=$? ;;
+            esac
+            case $_flux_t in
+            1)
+                _flux_i=$((_flux_i + 1))
+                ;;
+            2)
+                if ((_flux_i + 1 < _flux_last)) &&
+                   [[ ${_flux_words[_flux_i+1]} != -?* ]]; then
+                    _flux_i=$((_flux_i + 1))
+                fi
+                ;;
+            3)
+                return 1
+                ;;
+            esac
+            _flux_i=$((_flux_i + 1))
+        done
+    else
+        while ((_flux_i < _flux_last)) &&
+              [[ ${_flux_words[_flux_i]} == -* ]]; do
+            _flux_i=$((_flux_i + 1))
+        done
+    fi
+    ((_flux_i < _flux_last)) || return 1
+    _flux_w=${_flux_words[_flux_i]}
+    _flux_is_noprobe_cmd "$_flux_w" && return 1
+    [[ " ${_flux_cmds//[$'\t\n']/ } " == *" $_flux_w "* ]] ||
+        _flux_is_builtin_cmd "$_flux_w" || return 1
+    # A command that is not a producer may do its normal work when it is
+    # probed (RFC 54). Probe only flux-core commands, and commands that
+    # declare themselves producers with a drop-in file or an auto file.
+    if ! _flux_is_core_cmd "$_flux_w"; then
+        _flux_dropin_load "$_flux_w" || _flux_is_auto_cmd "$_flux_w" ||
+            return 1
+    fi
+    _flux_chain=("$_flux_w")
+    _flux_spec_get "${_flux_chain[@]}" || return 1
+    _flux_spec_parse
+
+    # Walk the words before the current one.
+    for ((_flux_i++; _flux_i < _flux_last; _flux_i++)); do
+        _flux_w=${_flux_words[_flux_i]}
+        if [[ -z $_flux_posonly ]]; then
+            case $_flux_w in
+            --)
+                _flux_posonly=1
+                continue
+                ;;
+            --*=*)
+                continue
+                ;;
+            -?*)
+                if [[ $_flux_w == --* ]]; then
+                    _flux_opt_long "$_flux_w"
+                else
+                    _flux_opt_cluster "$_flux_w"
+                fi
+                case $? in
+                1)
+                    # The next word is the value
+                    _flux_i=$((_flux_i + 1))
+                    ((_flux_i == _flux_last)) && _flux_valopt=$_flux_oi
+                    ;;
+                2)
+                    # The next word is the value if it is not an option
+                    if ((_flux_i + 1 == _flux_last)); then
+                        _flux_maybeopt=$_flux_oi
+                    elif [[ ${_flux_words[_flux_i+1]} != -?* ]]; then
+                        _flux_i=$((_flux_i + 1))
+                    fi
+                    ;;
+                3)
+                    # An option of an unknown kind: stop reading
+                    COMPREPLY=()
+                    return 0
+                    ;;
+                esac
+                continue
+                ;;
+            esac
+            if ((_flux_npos == 0)) && [[ $_flux_snames == *" $_flux_w "* ]]
+            then
+                _flux_chain+=("$_flux_w")
+                if [[ $_flux_snoopts == *" $_flux_w "* ]] ||
+                   ! _flux_spec_get "${_flux_chain[@]}"; then
+                    COMPREPLY=()
+                    return 0
+                fi
+                _flux_spec_parse
+                continue
+            fi
+        fi
+        # The arg record that the word matches. If it has the stopopts
+        # flag, all later words are positional. If its type is COMMAND,
+        # the later words are the command line of that command.
+        _flux_arg_record "$_flux_npos"
+        if [[ -n $_flux_r && -n ${_flux_astop[_flux_r]} ]]; then
+            _flux_posonly=1
+            if [[ -z $_flux_cmdword && ${_flux_atype[_flux_r]} == COMMAND ]]
+            then
+                _flux_cmdword=$_flux_i
+            fi
+        fi
+        _flux_npos=$((_flux_npos + 1))
+        _flux_given+=("$_flux_w")
+    done
+    _flux_w=${_flux_words[_flux_last]}
+    # Complete the part of the word before the cursor
+    _flux_after_cursor
+    _flux_w=${_flux_w%"$_flux_rest"}
+
+    # The value of an option
+    if [[ -z $_flux_posonly && $_flux_w == --*=* ]]; then
+        _flux_valopt=""
+        if _flux_opt_find "${_flux_w%%=*}" &&
+           [[ ${_flux_okind[_flux_oi]} != noarg ]]; then
+            _flux_valopt=$_flux_oi
+        fi
+        _flux_w=${_flux_w#*=}
+        if [[ -z $_flux_valopt ]]; then
+            COMPREPLY=()
+            return 0
+        fi
+    fi
+    if [[ -n $_flux_valopt ]]; then
+        _flux_oi=$_flux_valopt
+        _flux_set_opt
+        _flux_complete_value "${_flux_otype[_flux_valopt]}" "$_flux_w"
+        return 0
+    fi
+
+    # The arguments of a command named by a COMMAND argument
+    if [[ -n $_flux_cmdword ]]; then
+        _flux_command_offset "${_flux_widx[_flux_cmdword]}"
+        return 0
+    fi
+
+    # The word after an optnext option is its value if it is not an
+    # option. Offer the values of the option if there are any, else
+    # complete the word as a positional argument.
+    if [[ -n $_flux_maybeopt && $_flux_w != -?* ]]; then
+        _flux_oi=$_flux_maybeopt
+        _flux_set_opt
+        _flux_complete_value "${_flux_otype[_flux_maybeopt]}" "$_flux_w"
+        ((${#COMPREPLY[@]} > 0)) && return 0
+        _flux_opt=""
+        COMPREPLY=()
+    fi
+
+    # Option names. At a level that takes no positional arguments and has
+    # no subcommands, any word is completed as an option name, so that an
+    # empty word lists the options.
+    if [[ -z $_flux_posonly ]] &&
+       [[ $_flux_w == -* ||
+          ( ${#_flux_atype[@]} -eq 0 && $_flux_snames == " " ) ]]; then
+        _flux_complete_optnames "$_flux_w"
+        return 0
+    fi
+
+    # Subcommand names and the positional argument
+    if [[ -z $_flux_posonly ]] && ((_flux_npos == 0)); then
+        _flux_complete_subcmds "$_flux_w"
+    fi
+    if [[ $_flux_snames != " " ]] && ((${#_flux_atype[@]} == 0)); then
+        # The word can only be a subcommand name
+        COMPREPLY=("${_flux_sc[@]}")
+        return 0
+    fi
+    _flux_argn=$_flux_npos
+    _flux_n=${#_flux_atype[@]}
+    _flux_t=""
+    _flux_arg_record "$_flux_npos"
+    if [[ -n $_flux_r ]]; then
+        _flux_t=${_flux_atype[_flux_r]}
+        ((_flux_r < _flux_npos)) && _flux_arg_repeat=1
+    fi
+    if ! _flux_complete_value "$_flux_t" "$_flux_w" &&
+       [[ -n $_flux_r && -z $_flux_t && $_flux_snames == " " ]]; then
+        # The argument has no value description, so it may be anything:
+        # let readline complete file names, as for a command with no
+        # completion
+        compopt -o default -o bashdefault 2>/dev/null
+    fi
+    # Do not offer a value already given as a positional argument
+    _flux_drop_words ${_flux_given[@]+"${_flux_given[@]}"}
+    COMPREPLY+=("${_flux_sc[@]}")
+    return 0
+}
+
 _flux_core()
 {
     FLUX_OPTS="-v --verbose -V --version -p --parent -r --root"
-    local cur prev cmd subcmd matched
+    local cur prev cmd subcmd matched _flux_spec _flux_xpath
+    # A flux command run for completion fails at once if no broker is
+    # listening, instead of retrying for about 0.5s
+    local -x FLUX_LOCAL_CONNECTOR_RETRY_COUNT=0
+    # Read the description of the front end and find the exec path here,
+    # not in a subshell, so that they are kept for the next completion
+    _flux_spec_get
+    _flux_xpath_get
     local cmds=$(__get_flux_subcommands)
     cmd=$(_flux_get_cmd)
     subcmd=$(_flux_get_subcmd $cmd)
@@ -2769,9 +3661,24 @@ _flux_core()
         _flux_broker $subcmd
         ;;
     python)
-        # reset to defaults and let readline take over
-        compopt -o default
-        COMPREPLY=()
+        # flux python runs python: complete the words after it as a
+        # python command line
+        local i
+        for ((i = 1; i < COMP_CWORD; i++)); do
+            [[ ${COMP_WORDS[i]} == python ]] && break
+        done
+        if ((i < COMP_CWORD)); then
+            # Complete for python3, which is on PATH more often than python.
+            # Copy COMP_WORDS first: bash 4.3 to 5.0 cannot initialize a
+            # local array from the global array of the same name.
+            local -a _flux_cw=("${COMP_WORDS[@]}")
+            local -a COMP_WORDS=("${_flux_cw[@]}")
+            type -P python3 >/dev/null && COMP_WORDS[i]=python3
+            _flux_command_offset "$i"
+        else
+            compopt -o default
+            COMPREPLY=()
+        fi
         ;;
     python[0-9]*.[0-9]*|python-version)
         _flux_python3 $subcmd
@@ -2795,11 +3702,20 @@ _flux_core()
         COMPREPLY=( $(compgen -W "${cmds}" -- "$cur") )
         ;;
     *)
-        # try a drop-in completion for commands not handled above.
+        # try a drop-in completion, then automatic completion, for
+        # commands not handled above. A drop-in file cannot replace the
+        # completion of a flux-core command.
         # $cur = $cmd means the command name is still being typed, so
         # fall through and complete the command name instead.
-        if [[ -n $cmd && $cur != "$cmd" ]] && _flux_complete_ext "$cmd"; then
-            return 0
+        if [[ -n $cmd && $cur != "$cmd" ]]; then
+            if ! _flux_is_core_cmd "$cmd"; then
+                _flux_dropin_load "$cmd"
+                if declare -F "_flux_ext_${cmd//[-.]/_}" >/dev/null &&
+                   _flux_complete_ext "$cmd"; then
+                    return 0
+                fi
+            fi
+            _flux_complete_auto && return 0
         fi
 
         # return with no suggestions for unknown subcommands:
@@ -2820,6 +3736,45 @@ _flux_core()
     return 0
 }
 
-complete -F _flux_core flux
+# Set _flux_rest to the part of the current word after the cursor.
+# COMP_POINT counts characters, not bytes, since bash 4.3.
+_flux_after_cursor()
+{
+    _flux_rest=""
+    [[ -n ${COMP_LINE-} && -n ${COMP_POINT-} ]] || return 0
+    _flux_rest=${COMP_LINE:COMP_POINT}
+    _flux_rest=${_flux_rest%%[[:space:]]*}
+}
+
+# Readline replaces only the text before the cursor, so a candidate
+# completed with the cursor inside a word would be inserted before the
+# rest of the word. When the cursor is inside a word, keep only the
+# candidates that end with the rest of the word, without it, and add no
+# space, so that completion fills in the middle of the word. Offer
+# nothing if no candidate ends with the rest of the word.
+_flux_complete_midword()
+{
+    local _flux_rest c
+    local -a keep
+    _flux_after_cursor
+    [[ -n $_flux_rest ]] || return 0
+    for c in ${COMPREPLY[@]+"${COMPREPLY[@]}"}; do
+        [[ $c == *"$_flux_rest" ]] && keep+=("${c%"$_flux_rest"}")
+    done
+    COMPREPLY=(${keep[@]+"${keep[@]}"})
+    compopt -o nospace 2>/dev/null
+    if ((${#COMPREPLY[@]} == 0)); then
+        compopt +o default +o bashdefault 2>/dev/null
+    fi
+    return 0
+}
+
+_flux_complete()
+{
+    _flux_core "$@"
+    _flux_complete_midword
+}
+
+complete -F _flux_complete flux
 
 # vi: ts=4 sw=4 expandtab
