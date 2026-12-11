@@ -3230,10 +3230,23 @@ _flux_complete_value()
     local _flux_tcomma _flux_pfx="" _flux_rc=1 _flux_w _flux_i
 
     _flux_type_parse "$1"
+    # readline completes only the text after the last word break. Only a
+    # file path may follow one, as in NAME=PATH.
     _flux_cur=$2
-    if [[ -n $_flux_tcomma && $2 == *,* ]]; then
-        _flux_pfx=${2%,*},
-        _flux_cur=${2##*,}
+    [[ $COMP_WORDBREAKS == *=* ]] && _flux_cur=${_flux_cur##*=}
+    [[ $COMP_WORDBREAKS == *:* ]] && _flux_cur=${_flux_cur##*:}
+    if [[ $_flux_cur != "$2" ]]; then
+        _flux_tlits=()
+        for _flux_i in "${!_flux_tnames[@]}"; do
+            case ${_flux_tnames[_flux_i]} in
+            FILE|FILENAME|INFILE|OUTFILE|PATH|DIR|DIRECTORY) ;;
+            *) unset "_flux_tnames[_flux_i]" ;;
+            esac
+        done
+    fi
+    if [[ -n $_flux_tcomma && $_flux_cur == *,* ]]; then
+        _flux_pfx=${_flux_cur%,*},
+        _flux_cur=${_flux_cur##*,}
     fi
     COMPREPLY=()
     if _flux_call_hook; then
@@ -3325,14 +3338,15 @@ _flux_complete_auto()
     local _flux_w _flux_i _flux_n _flux_t _flux_rest
 
     # Copy the words up to the current one, and their indexes in COMP_WORDS
-    # to _flux_widx. bash may split --opt=val into the three words --opt, =
-    # and val: join them again.
+    # to _flux_widx. bash splits words at the = and : of COMP_WORDBREAKS,
+    # for example --opt=val into the three words --opt, = and val: join
+    # them again.
     for ((_flux_i = 0; _flux_i <= COMP_CWORD; _flux_i++)); do
         _flux_w=${COMP_WORDS[_flux_i]}
         _flux_n=${#_flux_words[@]}
-        if [[ $_flux_w == = ]] && ((_flux_n > 1)) &&
-           [[ ${_flux_words[_flux_n-1]} == -* ]]; then
-            _flux_words[_flux_n-1]+="="
+        if [[ $_flux_w == [=:] && $COMP_WORDBREAKS == *"$_flux_w"* ]] &&
+           ((_flux_n > 1)); then
+            _flux_words[_flux_n-1]+=$_flux_w
             if ((_flux_i < COMP_CWORD)); then
                 _flux_i=$((_flux_i + 1))
                 _flux_words[_flux_n-1]+=${COMP_WORDS[_flux_i]}
