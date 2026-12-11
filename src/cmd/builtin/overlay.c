@@ -1607,8 +1607,13 @@ int subcommand_overlay_register (optparse_t *p)
     if (e != OPTPARSE_SUCCESS)
         return -1;
 
-    e = optparse_reg_subcommands (optparse_get_subcommand (p, "overlay"),
-                                  overlay_subcmds);
+    p = optparse_get_subcommand (p, "overlay");
+    e = optparse_reg_subcommands (p, overlay_subcmds);
+    if (e != OPTPARSE_SUCCESS)
+        return -1;
+    e = optparse_set_option_values (optparse_get_subcommand (p, "status"),
+                                    "wait",
+                                    "full|partial|degraded|lost|offline");
     return (e == OPTPARSE_SUCCESS ? 0 : -1);
 }
 

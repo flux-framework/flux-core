@@ -1,3 +1,5 @@
+ATTR	getattr	arg0
+ATTR	setattr	arg0
 COMMAND	admin cleanup-push	arg0
 COMMAND	alloc	arg0
 COMMAND	broker	arg0
@@ -7,9 +9,9 @@ COMMAND	cron event	arg1
 COMMAND	cron interval	arg1
 COMMAND	env	arg0
 COMMAND	exec	arg0
-COMMAND	help	arg0
 COMMAND	proxy	arg1
 COMMAND	run	arg0
+COMMAND	start	arg0
 COMMAND	submit	arg0
 COMMAND	terminus start	arg0
 DIR	archive create	-C --directory
@@ -67,11 +69,6 @@ FILENAME	submit	--error
 FILENAME	submit	--input
 FILENAME	submit	--output
 FORMAT	housekeeping list	-o --format
-FORMAT	job eventlog	-T --time-format
-FORMAT	job eventlog	-f --format
-FORMAT	job taskmap	--to
-FORMAT	job wait-event	-T --time-format
-FORMAT	job wait-event	-f --format
 FORMAT	jobs	-o --format
 FORMAT	pgrep	-o --format
 FORMAT	queue list	-o --format
@@ -79,17 +76,35 @@ FORMAT	resource drain	-o --format
 FORMAT	resource list	-o --format
 FORMAT	resource status	-o --format
 INFILE	restore	arg0
+INSTANCE	proxy	arg0
+INSTANCE	shutdown	arg0
+INSTANCE	top	arg0
 JOBID	cancel	arg0
 JOBID	exec	-j --jobid
 JOBID	housekeeping kill	-j --jobid
+JOBID	job attach	arg0
+JOBID	job eventlog	arg0
 JOBID	job hostpids	arg0
+JOBID	job id	arg0
+JOBID	job info	arg0
+JOBID	job kill	arg0
+JOBID	job list-ids	arg0
+JOBID	job list-ids	arg1
+JOBID	job memo	arg0
+JOBID	job namespace	arg0
+JOBID	job purge	arg0
+JOBID	job raise	arg0
+JOBID	job status	arg0
+JOBID	job status	arg1
 JOBID	job taskmap	arg0
 JOBID	job timeleft	arg0
+JOBID	job urgency	arg0
+JOBID	job wait	arg0
+JOBID	job wait-event	arg0
 JOBID	job-exec-override finish	arg0
 JOBID	job-exec-override start	arg0
 JOBID	jobs	arg0
 JOBID	post-job-event	arg0
-JOBID	proxy	arg0
 JOBID	pstree	arg0
 JOBID	update	arg0
 JOBID	watch	arg0
@@ -149,6 +164,7 @@ QUEUE	resource list	-q --queue
 QUEUE	resource status	-q --queue
 QUEUE	run	-q --queue
 QUEUE	submit	-q --queue
+QUEUE	top	-q --queue
 SIG	job kill	-s --signal
 SIG	job killall	-s --signal
 USER	cancel	-u --user

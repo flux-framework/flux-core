@@ -561,8 +561,20 @@ int subcommand_config_register (optparse_t *p)
     if (e != OPTPARSE_SUCCESS)
         return (-1);
 
-    e = optparse_reg_subcommands (optparse_get_subcommand (p, "config"),
-                                  config_subcmds);
+    p = optparse_get_subcommand (p, "config");
+    e = optparse_reg_subcommands (p, config_subcmds);
+    if (e != OPTPARSE_SUCCESS)
+        return (-1);
+    e = optparse_set_option_values (optparse_get_subcommand (p, "get"),
+                                    "type",
+                                    "any|string|integer|real|boolean|object"
+                                    "|array|fsd|fsd-integer|fsd-real");
+    if (e != OPTPARSE_SUCCESS)
+        return (-1);
+    e = optparse_set_option_values (optparse_get_subcommand (p, "set"),
+                                    "type",
+                                    "string|integer|real|boolean|object"
+                                    "|array|fsd");
     return (e == OPTPARSE_SUCCESS ? 0 : -1);
 }
 
