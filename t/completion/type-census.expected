@@ -96,6 +96,9 @@ JOBID	watch	arg0
 NAMESPACE	kvs copy	-D --dst-namespace
 NAMESPACE	kvs copy	-S --src-namespace
 NAMESPACE	kvs dir	-N --namespace
+NAMESPACE	kvs eventlog append	-N --namespace
+NAMESPACE	kvs eventlog get	-N --namespace
+NAMESPACE	kvs eventlog wait-event	-N --namespace
 NAMESPACE	kvs get	-N --namespace
 NAMESPACE	kvs getroot	-N --namespace
 NAMESPACE	kvs link	-N --namespace
