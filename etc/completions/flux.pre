@@ -3036,6 +3036,20 @@ _flux_add_lines()
     done
 }
 
+# Add the first word of each line of the output of COMMAND ARGS..., except
+# a header line whose first word is HEADER.
+# Usage: _flux_add_first_words HEADER COMMAND [ARGS...]
+_flux_add_first_words()
+{
+    local header=$1 first rest
+    shift
+    _flux_add_lines <<< "$(
+        while read -r first rest; do
+            [[ $first == "$header" ]] || echo "$first"
+        done <<< "$("$@" 2>/dev/null)"
+    )"
+}
+
 #
 # Types: _flux_type_NAME appends the values of type name NAME that start
 # with _flux_cur to COMPREPLY.
@@ -3101,17 +3115,37 @@ _flux_type_SIGNAL() { _flux_type_SIG; }
 
 _flux_type_NAMESPACE()
 {
-    local ns rest
-    _flux_add_lines <<< "$(
-        while read -r ns rest; do
-            [[ $ns == NAMESPACE ]] || echo "$ns"
-        done <<< "$(flux kvs namespace list 2>/dev/null)"
-    )"
+    _flux_add_first_words NAMESPACE flux kvs namespace list
 }
 
 _flux_type_ATTR()
 {
     _flux_add_lines <<< "$(flux lsattr 2>/dev/null)"
+}
+
+# A flux command name
+_flux_type_SUBCOMMAND()
+{
+    _flux_add_words $(__get_flux_subcommands)
+}
+
+# Loaded broker modules. flux module load takes a module path, and flux
+# modprobe takes the module names of its own configuration, except remove.
+_flux_type_MODULE()
+{
+    case "${_flux_chain[*]}" in
+    "module load")
+        _flux_type_FILE
+        return
+        ;;
+    "modprobe remove")
+        _flux_add_words all
+        ;;
+    modprobe\ *)
+        return
+        ;;
+    esac
+    _flux_add_first_words Module flux module list
 }
 
 # Named output formats, for an option named --format only. They are

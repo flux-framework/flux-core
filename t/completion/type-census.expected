@@ -110,6 +110,17 @@ JOBID	post-job-event	arg0
 JOBID	pstree	arg0
 JOBID	update	arg0
 JOBID	watch	arg0
+MODULE	modprobe list-dependencies	arg0
+MODULE	modprobe load	arg0
+MODULE	modprobe remove	arg0
+MODULE	modprobe show	arg0
+MODULE	module debug	arg0
+MODULE	module load	arg0
+MODULE	module reload	arg0
+MODULE	module remove	arg0
+MODULE	module stats	arg0
+MODULE	module trace	arg0
+MODULE	module unload	arg0
 NAMESPACE	kvs copy	-D --dst-namespace
 NAMESPACE	kvs copy	-S --src-namespace
 NAMESPACE	kvs dir	-N --namespace
@@ -174,6 +185,7 @@ QUEUE	submit	-q --queue
 QUEUE	top	-q --queue
 SIG	job kill	-s --signal
 SIG	job killall	-s --signal
+SUBCOMMAND	help	arg0
 USER	cancel	-u --user
 USER	job killall	-u --user
 USER	job list	-u --user
