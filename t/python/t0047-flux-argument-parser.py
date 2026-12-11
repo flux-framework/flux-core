@@ -609,6 +609,16 @@ class TestListOptions(unittest.TestCase):
         p = FluxArgumentParser(prog="test")
         self.assertEqual(self._records(p, "usage"), [])
 
+    def test_usage_record_prog(self):
+        """%(prog)s in usage is expanded, also in a subcommand"""
+        p = FluxArgumentParser(prog="flux-demo", usage="%(prog)s [OPTIONS]")
+        self.assertEqual(self._records(p, "usage"), ["usage\tflux-demo [OPTIONS]"])
+        subs = p.add_subparsers()
+        sub = subs.add_parser("list", usage="%(prog)s [JOBID...]")
+        self.assertEqual(
+            self._records(sub, "usage"), ["usage\t%s [JOBID...]" % sub.prog]
+        )
+
     def test_subcommands(self):
         """Subcommands are listed, aliases as hidden, with no arg record"""
         p = FluxArgumentParser(prog="flux-demo")
