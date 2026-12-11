@@ -1758,6 +1758,17 @@ test_expect_success BASH4 'auto: an unset FLUX_EXEC_PATH is found once' '
     test $(grep -c "^env printenv FLUX_EXEC_PATH" flux-calls.log) -eq 1 &&
     test $(grep -cx -- "--_list_options" flux-calls.log) -eq 1
 '
+test_expect_success BASH4 'auto: completion works with set -u' '
+    (
+        export FLUX_EXEC_PATH_PREPEND=$FLUX_EXEC_PATH &&
+        unset FLUX_EXEC_PATH FLUX_BASH_COMPLETION_PATH &&
+        set -u &&
+        run_completion "flux jobs --st" &&
+        completion_has "--stats" &&
+        run_completion "flux nosuchcmd -" &&
+        completion_empty
+    )
+'
 test_expect_success BASH4 'auto: flux commands do not retry a connection' '
     test_when_finished "unset -f flux" &&
     flux() {
