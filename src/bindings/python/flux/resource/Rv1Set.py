@@ -28,39 +28,6 @@ from flux.idset import IDSET_FLAG_BRACKETS, IDSET_FLAG_RANGE, IDset
 from flux.resource.ResourceSetImplementation import ResourceSetImplementation
 
 # ---------------------------------------------------------------------------
-# Internal helpers
-# ---------------------------------------------------------------------------
-
-
-def _idset_str(ints) -> str:
-    """Return an RFC 22 idset string for the given integers.
-
-    Delegates to :class:`~flux.idset.IDset` so output format matches the
-    C library (e.g. ``"0-3"`` rather than ``"[0-3]"``).
-    """
-    ids = sorted(set(ints))
-    if not ids:
-        return ""
-    return str(IDset(",".join(str(i) for i in ids)))
-
-
-def _display_idset(ints) -> str:
-    """Return a bracketed idset string for human-readable display.
-
-    Single element: ``"3"``; multiple: ``"[0-2]"`` or ``"[0,2,4]"``.
-    This matches the C Rlist dumps() format used in test expectations.
-    Uses :data:`IDSET_FLAG_BRACKETS` so the C library decides when brackets
-    are appropriate.
-    """
-    ids = sorted(set(ints))
-    if not ids:
-        return ""
-    return IDset(",".join(str(i) for i in ids)).encode(
-        flags=IDSET_FLAG_RANGE | IDSET_FLAG_BRACKETS
-    )
-
-
-# ---------------------------------------------------------------------------
 # Rv1Set
 # ---------------------------------------------------------------------------
 
@@ -105,6 +72,10 @@ class Rv1Set(ResourceSetImplementation):
         self._ranks: Dict[int, dict] = {}
         self._properties: Dict[str, Set[int]] = {}
         self._scheduling = None
+        # RFC 20 task slots by rank, set only by Rv1Pool for an allocation,
+        # each a tuple of (label, count, core, gpu) groups with idset
+        # strings. Slots in R are otherwise ignored.
+        self._slots = None
 
         if arg is None:
             return
@@ -189,15 +160,14 @@ class Rv1Set(ResourceSetImplementation):
         # Sort groups by the smallest rank in each group to match the C
         # rlist_dumps() ordering (rank-ascending), then join with a space
         # separator to match the C library's output format.
+        flags = IDSET_FLAG_RANGE | IDSET_FLAG_BRACKETS
         parts = []
         for (cores, gpus), ranks in sorted(
             by_resources.items(), key=lambda item: min(item[1])
         ):
-            rank_str = "rank" + _display_idset(ranks)
-            core_str = "core" + _display_idset(cores)
-            s = f"{rank_str}/{core_str}"
+            s = f"rank{IDset(ranks).encode(flags)}/core{IDset(cores).encode(flags)}"
             if gpus:
-                s += ",gpu" + _display_idset(gpus)
+                s += f",gpu{IDset(gpus).encode(flags)}"
             parts.append(s)
         return " ".join(parts)
 
@@ -212,9 +182,7 @@ class Rv1Set(ResourceSetImplementation):
 
     def ranks(self) -> IDset:
         """Return the rank integers as a :class:`~flux.idset.IDset`."""
-        if not self._ranks:
-            return IDset()
-        return IDset(",".join(str(r) for r in sorted(self._ranks.keys())))
+        return IDset(self._ranks)
 
     def nnodes(self) -> int:
         """Return the number of nodes (ranks) in this set."""
@@ -384,7 +352,7 @@ class Rv1Set(ResourceSetImplementation):
             target = set(ids)
             invalid = target - set(self._ranks.keys())
             if invalid:
-                raise ValueError(f"ranks {_idset_str(invalid)} not in resource set")
+                raise ValueError(f"ranks {IDset(invalid)} not in resource set")
 
         if name not in self._properties:
             self._properties[name] = set()
@@ -394,9 +362,7 @@ class Rv1Set(ResourceSetImplementation):
     def get_properties(self) -> str:
         """Return an RFC 20 properties JSON object string."""
         result = {
-            prop: _idset_str(sorted(ranks))
-            for prop, ranks in self._properties.items()
-            if ranks
+            prop: str(IDset(ranks)) for prop, ranks in self._properties.items() if ranks
         }
         return json.dumps(result)
 
@@ -456,24 +422,37 @@ class Rv1Set(ResourceSetImplementation):
 
     def _build_dict(self) -> dict:
         """Build the Rv1 R JSON dict from internal state."""
+        # Slots describe one allocation, so a rank added to the set after
+        # it was allocated, e.g. by append(), has none.
+        slots = getattr(self, "_slots", None) or {}
         by_resources: Dict[tuple, List[int]] = {}
         for rank, info in self._ranks.items():
-            key = (frozenset(info["cores"]), frozenset(info["gpus"]))
+            key = (
+                frozenset(info["cores"]),
+                frozenset(info["gpus"]),
+                slots.get(rank),
+            )
             by_resources.setdefault(key, []).append(rank)
 
         R_lite = []
-        for (cores, gpus), ranks in sorted(
+        for (cores, gpus, rank_slots), ranks in sorted(
             by_resources.items(), key=lambda item: min(item[1])
         ):
-            children: dict = {"core": _idset_str(cores)}
+            children: dict = {"core": str(IDset(cores))}
             if gpus:
-                children["gpu"] = _idset_str(gpus)
-            R_lite.append(
-                {
-                    "rank": _idset_str(ranks),
-                    "children": children,
-                }
-            )
+                children["gpu"] = str(IDset(gpus))
+            entry = {
+                "rank": str(IDset(ranks)),
+                "children": children,
+            }
+            if rank_slots is not None:
+                entry["slots"] = []
+                for label, count, core, gpu in rank_slots:
+                    group = {"label": label, "count": count, "core": core}
+                    if gpu:
+                        group["gpu"] = gpu
+                    entry["slots"].append(group)
+            R_lite.append(entry)
 
         execution: dict = {
             "R_lite": R_lite,
@@ -489,7 +468,7 @@ class Rv1Set(ResourceSetImplementation):
 
         if self._properties:
             execution["properties"] = {
-                prop: _idset_str(sorted(ranks))
+                prop: str(IDset(ranks))
                 for prop, ranks in sorted(self._properties.items())
                 if ranks
             }

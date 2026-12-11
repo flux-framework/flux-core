@@ -88,7 +88,23 @@ Each shell proceeds through the following lifecycle phases:
    (See :man7:`flux-shell-options` for override options)
  * Load user initrc if specified via ``userrc`` option
  * Compute task mapping from jobspec and R (call ``taskmap.SCHEME`` if
-   non-default taskmap selected by user)
+   non-default taskmap selected by user). Tasks are assigned to task
+   slots. If the scheduler assigned RFC 20 task slots in R, those slots
+   are used, and only the resources of slot groups are used. The job
+   fails if the label of a slot group is not the slot label of a jobspec
+   task, or if a rank has no task slots.
+   Otherwise, or if the ``per-resource`` shell option is used, slots are
+   created from all resources in R, by dividing the cores evenly or per
+   resource.
+   Tasks are then assigned to slots round-robin, nodes with the most
+   slots first.
+ * If the jobspec has multiple tasks, e.g. one per label of "or" slots,
+   each task runs the command of the jobspec task bound to the label of
+   its slot, and each jobspec task runs its ``per_slot`` count of tasks
+   in each slot with its label. Labels the scheduler did not assign are
+   unused.
+   If jobspec tasks use more than one slot label and R has no slots,
+   the job fails, since only R says which label each node received.
  * Call ``shell.init`` plugin callbacks
  * Change working directory to job's cwd
  * Enter initialization barrier (wait for all shells)

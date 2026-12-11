@@ -494,7 +494,7 @@ in :func:`mod_main` and are forwarded to ``__init__``:
 
    $ flux module load my-sched.py queue-depth=8 log-level=debug
 
-The base class automatically handles four built-in arguments:
+The base class automatically handles five built-in arguments:
 
 queue-depth=N|unlimited
     Maximum number of concurrent outstanding alloc requests (default 8, or
@@ -514,6 +514,16 @@ pool-class=URI
     set ``PYTHONPATH`` as needed.  Equivalent to setting
     :attr:`~Scheduler.pool_class` on the subclass, but applied at load time
     without subclassing.  See `Pool class hook (pool_class)`_.
+
+slots
+    Add RFC 20 task slots to each allocated R by setting the ``slots``
+    pool option.  :class:`~flux.resource.Rv1Pool.Rv1Pool` assigns slot
+    groups with the jobspec slot label that hold all resources allocated
+    on each execution target, using two groups if the cores do not divide
+    evenly among the slots.  The job shell uses these slots
+    to place tasks. RFC 20 lets a scheduler omit slots if the jobspec has
+    a single slot label, so this option is off by default. It exists to
+    test the job shell with slots in R.
 
 Any argument not consumed by the subclass or the base class is rejected
 with an error at load time, so a typo like ``log_level=debug`` (underscore

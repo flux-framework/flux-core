@@ -22,6 +22,7 @@
 #include <stdio.h>
 #include <errno.h>
 #include <string.h>
+#include <jansson.h>
 #include <flux/core.h>
 #include <flux/shell.h>
 #include <flux/idset.h>
@@ -37,6 +38,8 @@ struct gpu_affinity {
     int ntasks;
     int ngpus;
     struct idset *gpus;
+    struct idset *rank_gpus;    /* GPU ids visible under containment */
+    bool constrained;
     hwloc_cpuset_t *gpusets;
     const char *envvar;
 };
@@ -150,10 +153,41 @@ static const struct gpu_env *gpu_env_get (flux_shell_t *shell)
 }
 
 
+/*  Return the index of `id` in `ids`, or -1 if `id` is not in `ids`.
+ */
+static int idset_index (const struct idset *ids, unsigned int id)
+{
+    int index = 0;
+    unsigned int i = idset_first (ids);
+    while (i != IDSET_INVALID_ID) {
+        if (i == id)
+            return index;
+        index++;
+        i = idset_next (ids, i);
+    }
+    return -1;
+}
+
+/*  Return the GPU id to set in the GPU visibility variable for `id` from
+ *  R. Under device containment, this is the position of `id` among the
+ *  GPUs of the rank, which the cgroup allows. Otherwise, it is `id`.
+ */
+static int gpu_remap (struct gpu_affinity *ctx, unsigned int id)
+{
+    int index;
+
+    if (!ctx->constrained)
+        return id;
+    if ((index = idset_index (ctx->rank_gpus, id)) < 0)
+        shell_log_error ("gpu %u not allocated to this rank", id);
+    return index;
+}
+
 static void gpu_affinity_destroy (struct gpu_affinity *ctx)
 {
     if (ctx) {
         idset_destroy (ctx->gpus);
+        idset_destroy (ctx->rank_gpus);
         cpuset_array_destroy (ctx->gpusets, ctx->ntasks);
         free (ctx);
     }
@@ -161,22 +195,24 @@ static void gpu_affinity_destroy (struct gpu_affinity *ctx)
 
 static struct gpu_affinity *gpu_affinity_create (flux_shell_t *shell)
 {
-    const char *gpu_list = NULL;
+    const char *rank_gpus = NULL;
+    char *gpu_list = NULL;
     struct gpu_affinity *ctx = calloc (1, sizeof (*ctx));
 
     if (!ctx)
         return NULL;
+    /*  Use the GPUs of the slot groups of this shell, which are all of its
+     *  GPUs unless the scheduler assigned RFC 20 slots in R.
+     */
     if (flux_shell_rank_info_unpack (shell,
                                      -1,
                                      "{s:i s:{s?s}}",
                                      "ntasks", &ctx->ntasks,
                                      "resources",
-                                       "gpus", &gpu_list) < 0) {
-        shell_log_errno ("flux_shell_rank_info_unpack");
-        goto error;
-    }
-    if (!(ctx->gpus = idset_decode (gpu_list ? gpu_list : ""))) {
-        shell_log_errno ("idset_encode (%s)", gpu_list);
+                                       "gpus", &rank_gpus) < 0
+        || !(gpu_list = shell_slots_ids (shell, "gpus"))
+        || !(ctx->gpus = idset_decode (gpu_list))) {
+        shell_log_errno ("failed to get shell gpus");
         goto error;
     }
     ctx->ngpus = idset_count (ctx->gpus);
@@ -186,6 +222,11 @@ static struct gpu_affinity *gpu_affinity_create (flux_shell_t *shell)
      *  the devices they can open, indexing them from zero. Verified with
      *  ROCm and CUDA on AMD MI300X and NVIDIA H100 systems.
      *  (see flux-framework/flux-core#7790).
+     *
+     *  The cgroup allows all GPUs of the rank, which with RFC 20 slots
+     *  may include GPUs that are not in any slot group, and thus not in
+     *  ctx->gpus. Remap each GPU to its position among the GPUs of the
+     *  rank.
      */
     if (ctx->ngpus > 0) {
         int constrained = 0;
@@ -199,26 +240,40 @@ static struct gpu_affinity *gpu_affinity_create (flux_shell_t *shell)
         }
         if (constrained) {
             struct idset *rel;
+            char *s;
 
+            ctx->constrained = true;
+            if (!(ctx->rank_gpus = idset_decode (rank_gpus ? rank_gpus : ""))) {
+                shell_log_errno ("idset_decode (%s)", rank_gpus);
+                goto error;
+            }
             if (!(rel = idset_create (0, IDSET_FLAG_AUTOGROW))) {
                 shell_log_errno ("idset_create");
                 goto error;
             }
-            if (idset_range_set (rel, 0, ctx->ngpus - 1) < 0) {
-                shell_log_errno ("idset_range_set");
-                idset_destroy (rel);
-                goto error;
+            for (unsigned int id = idset_first (ctx->gpus);
+                 id != IDSET_INVALID_ID;
+                 id = idset_next (ctx->gpus, id)) {
+                int index = gpu_remap (ctx, id);
+                if (index < 0 || idset_set (rel, index) < 0) {
+                    idset_destroy (rel);
+                    goto error;
+                }
             }
-            shell_debug ("device containment active: remap gpus: %s to %d-%d",
-                         gpu_list,
-                         0,
-                         ctx->ngpus - 1);
+            if ((s = idset_encode (rel, IDSET_FLAG_RANGE))) {
+                shell_debug ("device containment active: remap gpus: %s to %s",
+                             gpu_list,
+                             s);
+                free (s);
+            }
             idset_destroy (ctx->gpus);
             ctx->gpus = rel;
         }
     }
+    free (gpu_list);
     return ctx;
 error:
+    free (gpu_list);
     gpu_affinity_destroy (ctx);
     return NULL;
 }
@@ -303,20 +358,79 @@ static int gpubind_task_init (flux_plugin_t *p,
     return 0;
 }
 
-static hwloc_cpuset_t *distribute_gpus (struct gpu_affinity *ctx)
+/*  Set the GPUs in `gpuids`, an RFC 22 idset string of GPU ids from R,
+ *   in `gpuset`. Under device containment, set the position of each GPU
+ *   among the GPUs of the rank instead (see gpu_remap()).
+ */
+static int gpuset_set_slot_gpus (struct gpu_affinity *ctx,
+                                 hwloc_cpuset_t gpuset,
+                                 const char *gpuids,
+                                 int ntasks,
+                                 int task_index)
 {
-    int ngpus_per_task = ctx->ngpus / ctx->ntasks;
-    hwloc_cpuset_t *gpusets = cpuset_array_create (ctx->ntasks);
-    for (int i = 0; i < ctx->ntasks; i++) {
-        for (int j = 0; j < ngpus_per_task; j++) {
-            unsigned id = idset_first (ctx->gpus);
-            if (id == IDSET_INVALID_ID
-                || idset_clear (ctx->gpus, id) < 0) {
-                shell_log_errno ("Failed to get GPU id for task %d", id);
-                goto error;
-            }
-            hwloc_bitmap_set (gpusets[i], id);
-        }
+    struct idset *ids;
+    unsigned int id;
+    int per_task;
+    int n = 0;
+    int rc = -1;
+
+    if (!(ids = idset_decode (gpuids))) {
+        shell_log_error ("invalid slot gpus %s", gpuids);
+        return -1;
+    }
+    /* Give each task of the group an equal share of its gpus. If there
+     * are more tasks than gpus, a task gets none.
+     */
+    per_task = idset_count (ids) / ntasks;
+    for (id = idset_first (ids);
+         id != IDSET_INVALID_ID && per_task > 0;
+         id = idset_next (ids, id)) {
+        int gpu;
+        if (n++ / per_task != task_index)
+            continue;
+        if ((gpu = gpu_remap (ctx, id)) < 0)
+            goto out;
+        hwloc_bitmap_set (gpuset, gpu);
+    }
+    rc = 0;
+out:
+    idset_destroy (ids);
+    return rc;
+}
+
+/*  Return a per-task gpuset array that divides the GPUs of each slot
+ *   group among the tasks of the group.
+ */
+static hwloc_cpuset_t *slot_gpusets (flux_shell_t *shell,
+                                     struct gpu_affinity *ctx)
+{
+    hwloc_cpuset_t *gpusets;
+    flux_shell_task_t *task;
+
+    if (!(gpusets = cpuset_array_create (ctx->ntasks)))
+        return NULL;
+    for (task = flux_shell_task_first (shell);
+         task != NULL;
+         task = flux_shell_task_next (shell)) {
+        int localid;
+        const char *gpuids;
+        int ntasks;
+        int task_index;
+
+        if (shell_task_slot (task,
+                             ctx->ntasks,
+                             "gpus",
+                             &localid,
+                             &gpuids,
+                             &ntasks,
+                             &task_index) < 0)
+            goto error;
+        if (gpuset_set_slot_gpus (ctx,
+                                     gpusets[localid],
+                                     gpuids,
+                                     ntasks,
+                                     task_index) < 0)
+            goto error;
     }
     return gpusets;
 error:
@@ -384,10 +498,12 @@ static int gpubind_init (flux_plugin_t *p,
 
     flux_shell_setenvf (shell, 0, "CUDA_DEVICE_ORDER", "PCI_BUS_ID");
 
+    /*  If gpu-affinity=per-task, then divide the GPUs of each slot group
+     *   among the tasks of the group.
+     */
     if (streq (opt, "per-task")) {
-        if (!(ctx->gpusets = distribute_gpus (ctx)))
-            return shell_log_errno ("failed to distribute %d gpus",
-                                    ctx->ngpus);
+        if (!(ctx->gpusets = slot_gpusets (shell, ctx)))
+            return shell_log_errno ("failed to assign slot gpus");
     }
     else if (strstarts (opt, "map:")) {
         if (!(ctx->gpusets = parse_cpuset_list (opt+4, ctx->ntasks)))

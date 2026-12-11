@@ -14,7 +14,7 @@
 #include <flux/core.h>
 #include <jansson.h>
 
-#include "rcalc.h"
+#include "slotmap.h"
 
 struct jobspec {
     json_t *jobspec;
@@ -32,10 +32,21 @@ struct jobspec {
     json_t *options;            // attributes.system.shell.options, if any
     const char *per_resource;   // per-resource option, if set
     int per_resource_count;     // per-resource count if per_resource non-NULL
+    json_t *tasks;              // tasks array (borrowed from jobspec)
+    const char **labels;        // slot label of each task, NULL terminated
+    int *per_slot;              // per_slot count of each task, 0 if total
 };
 
-struct jobspec *jobspec_parse (const char *jobspec, rcalc_t *r, json_error_t *error);
+struct jobspec *jobspec_parse (const char *jobspec,
+                               struct slotmap *sm,
+                               json_error_t *error);
 void jobspec_destroy (struct jobspec *job);
+
+/* Return the command of the first task bound to slot `label`. If `label`
+ * is NULL, return the command of the first task. Return NULL with errno
+ * set to ENOENT if no task is bound to `label`.
+ */
+json_t *jobspec_task_command (struct jobspec *job, const char *label);
 
 #endif /* !_SHELL_JOBSPEC_H */
 

@@ -11,12 +11,13 @@
 #if HAVE_CONFIG_H
 #include "config.h"
 #endif
+#include <limits.h>
 #include <flux/core.h>
 #include <jansson.h>
 #include "ccan/str/str.h"
 
 #include "jobspec.h"
-#include "rcalc.h"
+#include "slotmap.h"
 
 static void set_error (json_error_t *error, const char *fmt, ...)
 {
@@ -36,6 +37,8 @@ void jobspec_destroy (struct jobspec *job)
         json_decref (job->environment);
         json_decref (job->options);
         json_decref (job->jobspec);
+        free (job->labels);
+        free (job->per_slot);
         free (job);
     }
 }
@@ -168,13 +171,95 @@ static int get_per_resource_option (const struct jobspec *jobspec,
     return 0;
 }
 
+/* Parse the tasks array. The first task provides the default command.
+ * Other tasks may bind commands to other slot labels, e.g. one per label
+ * of RFC 14 "or" slots, of which the scheduler assigns only some. Collect
+ * the slot label of each task, using the default label for a task without
+ * one, and its per_slot count, or 0 for a total count. Since the scheduler
+ * decides how many slots get each label, a total count is only allowed
+ * with one task.
+ */
+static int parse_tasks (struct jobspec *job, json_error_t *error)
+{
+    size_t ntasks = json_array_size (job->tasks);
+    size_t index;
+    json_t *task;
+
+    if (!json_is_array (job->tasks) || ntasks == 0) {
+        set_error (error, "tasks must be a non-empty array");
+        return -1;
+    }
+    if (!(job->labels = calloc (ntasks + 1, sizeof (*job->labels)))
+        || !(job->per_slot = calloc (ntasks, sizeof (*job->per_slot)))) {
+        set_error (error, "Out of memory");
+        return -1;
+    }
+    json_array_foreach (job->tasks, index, task) {
+        json_t *command;
+        json_t *count;
+        const char *label = NULL;
+
+        if (json_unpack_ex (task,
+                            error,
+                            0,
+                            "{s:o s:o s?s}",
+                            "command", &command,
+                            "count", &count,
+                            "slot", &label) < 0)
+            return -1;
+        if (!json_is_array (command)) {
+            set_error (error, "Malformed command entry");
+            return -1;
+        }
+        if (json_object_size (count) != 1) {
+            set_error (error, "tasks count must have exactly one key set");
+            return -1;
+        }
+        if (json_unpack (count, "{s:i}", "total", &job->task_count) == 0) {
+            if (ntasks > 1) {
+                set_error (error,
+                           "tasks[%zu]: count must be per_slot with multiple"
+                           " tasks",
+                           index);
+                return -1;
+            }
+        }
+        else if (json_unpack (count,
+                              "{s:i}",
+                              "per_slot", &job->per_slot[index]) < 0
+                 || job->per_slot[index] <= 0) {
+            set_error (error, "Unable to parse tasks count");
+            return -1;
+        }
+        if (index == 0)
+            job->command = command;
+        job->labels[index] = label ? label : SLOTMAP_DEFAULT_LABEL;
+    }
+    return 0;
+}
+
+json_t *jobspec_task_command (struct jobspec *job, const char *label)
+{
+    if (!job) {
+        errno = EINVAL;
+        return NULL;
+    }
+    if (!label)
+        return job->command;
+    for (int i = 0; job->labels[i]; i++) {
+        if (streq (job->labels[i], label))
+            return json_object_get (json_array_get (job->tasks, i), "command");
+    }
+    errno = ENOENT;
+    return NULL;
+}
+
 struct jobspec *jobspec_parse (const char *jobspec,
-                               rcalc_t *r,
+                               struct slotmap *sm,
                                json_error_t *error)
 {
     struct jobspec *job;
     json_t *resources;
-    json_t *count;
     bool is_node_specified;
     const char *type;
 
@@ -198,12 +283,10 @@ struct jobspec *jobspec_parse (const char *jobspec,
     if (json_unpack_ex (job->jobspec,
                         error,
                         0,
-                        "{s:i s:o s:[{s:o s:o}] s:{s?{s?s s?O s?{s?O}}}}",
+                        "{s:i s:o s:o s:{s?{s?s s?O s?{s?O}}}}",
                         "version", &job->version,
                         "resources", &resources,
-                        "tasks",
-                            "command", &job->command,
-                            "count", &count,
+                        "tasks", &job->tasks,
                         "attributes",
                             "system",
                                 "cwd", &job->cwd,
@@ -215,6 +298,8 @@ struct jobspec *jobspec_parse (const char *jobspec,
         set_error (error, "attributes.system.environment is not object type");
         goto error;
     }
+    if (parse_tasks (job, error) < 0)
+        goto error;
     /* Ensure that shell options and environment are never NULL, so a shell
      * component or plugin may set a new option or environment var.
      */
@@ -224,17 +309,17 @@ struct jobspec *jobspec_parse (const char *jobspec,
         goto error;
     }
 
-    if (r != NULL && rcalc_total_slots (r) > 0) {
-        job->slot_count = rcalc_total_slots (r);
-        job->cores_per_slot = rcalc_total_cores (r) / job->slot_count;
-        job->gpus_per_slot = rcalc_total_gpus (r) / job->slot_count;
+    if (sm != NULL && slotmap_total_slots (sm) > 0) {
+        job->slot_count = slotmap_total_slots (sm);
+        job->cores_per_slot = slotmap_total_cores (sm) / job->slot_count;
+        job->gpus_per_slot = slotmap_total_gpus (sm) / job->slot_count;
         /* Check whether nodes were explicitly specified in jobspec
          */
         if (json_unpack_ex (resources, error, 0, "[{s:s}]", "type", &type) < 0) {
             goto error;
         }
         if (streq (type, "node")) {
-            job->node_count = rcalc_total_nodes (r);
+            job->node_count = slotmap_total_nodes (sm);
             job->slots_per_node = job->slot_count / job->node_count;
         }
         else {
@@ -251,43 +336,46 @@ struct jobspec *jobspec_parse (const char *jobspec,
             goto error;
         }
         if (is_node_specified) {
-            job->node_count = rcalc_total_nodes (r);
+            job->node_count = slotmap_total_nodes (sm);
             job->slots_per_node = job->slot_count;
             job->slot_count *= job->node_count;
         } else {
             job->node_count = -1;
             job->slots_per_node = -1;
         }
-        job->cores_per_slot = rcalc_total_cores (r) / job->slot_count;
-        job->gpus_per_slot = rcalc_total_gpus (r) / job->slot_count;
+        job->cores_per_slot = slotmap_total_cores (sm) / job->slot_count;
+        job->gpus_per_slot = slotmap_total_gpus (sm) / job->slot_count;
     }
     /* Set job->node_exclusive
      */
     job->node_exclusive = is_node_exclusive (resources);
 
-    /* Set job->task_count
+    /* Set job->task_count from per_slot counts, unless a total count was
+     * given. Without slots in R, only one task per slot is supported. With
+     * slots in R, each task runs per_slot tasks in each slot with its label.
      */
-    if (json_object_size (count) != 1) {
-        set_error (error, "tasks count must have exactly one key set");
-        goto error;
-    }
-    if (json_unpack (count, "{s:i}", "total", &job->task_count) < 0) {
-        int per_slot;
-        if (json_unpack (count, "{s:i}", "per_slot", &per_slot) < 0) {
-            set_error (error, "Unable to parse tasks count");
-            goto error;
+    if (job->per_slot[0] > 0) {
+        if (!slotmap_has_slots (sm)) {
+            if (job->per_slot[0] != 1) {
+                set_error (error,
+                           "per_slot count: expected 1 got %d",
+                           job->per_slot[0]);
+                goto error;
+            }
+            job->task_count = job->slot_count;
         }
-        if (per_slot != 1) {
-            set_error (error, "per_slot count: expected 1 got %d", per_slot);
-            goto error;
+        else {
+            job->task_count = 0;
+            for (int i = 0; job->labels[i]; i++) {
+                int n = slotmap_count_slots (sm, job->labels[i]);
+                if (n > 0 && job->per_slot[i] > (INT_MAX - job->task_count) / n) {
+                    set_error (error, "per_slot count %d is too large",
+                               job->per_slot[i]);
+                    goto error;
+                }
+                job->task_count += job->per_slot[i] * n;
+            }
         }
-        job->task_count = job->slot_count;
-    }
-    /* Check command
-     */
-    if (!json_is_array (job->command)) {
-        set_error (error, "Malformed command entry");
-        goto error;
     }
     /* Check for per-resource jobspec section
      */

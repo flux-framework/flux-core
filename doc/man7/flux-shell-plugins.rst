@@ -726,6 +726,14 @@ Task-related callbacks can access task information via
       return 0;
   }
 
+Task info has a ``slot`` key that describes the task slot group to which
+the task is assigned, and rank info has a ``slots`` key that lists the
+slot groups on a shell rank. The groups are the RFC 20 task slots assigned
+by the scheduler in *R*, or created by the shell if *R* has none. Plugins
+that bind tasks to resources, such as the builtin ``cpu-affinity`` and
+``gpu-affinity`` plugins, should use these keys. See
+:man3:`flux_shell_task_get_info` and :man3:`flux_shell_get_info`.
+
 Storing Plugin State
 --------------------
 
