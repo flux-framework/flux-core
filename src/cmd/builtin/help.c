@@ -73,7 +73,7 @@ int subcommand_help_register (optparse_t *p)
     e = optparse_reg_subcommand (p,
         "help",
         cmd_help,
-        "[OPTIONS...] [COMMAND...]",
+        "[OPTIONS] [SUBCOMMAND]",
         "Display help information for flux commands",
         0, NULL);
     return (e == OPTPARSE_SUCCESS ? 0 : -1);

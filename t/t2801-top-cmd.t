@@ -30,7 +30,7 @@ test_expect_success 'set high heartbeat period' '
 '
 test_expect_success 'flux-top -h prints custom usage' '
 	flux top -h 2>usage &&
-	grep "Usage:.*TARGET" usage
+	grep "Usage:.*INSTANCE|URI" usage
 '
 test_expect_success 'flux-top fails on unknown option' '
 	test_must_fail flux top --notopt 2>notopt.err &&

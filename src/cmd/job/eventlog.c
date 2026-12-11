@@ -31,7 +31,7 @@ struct optparse_option eventlog_opts[] =  {
       .usage = "Specify output format: text, json",
     },
     { .name = "time-format", .key = 'T', .has_arg = 1, .arginfo = "FORMAT",
-      .usage = "Specify time format: raw, iso, offset",
+      .usage = "Specify time format: raw, iso, offset, human",
     },
     { .name = "human", .key = 'H', .has_arg = 0,
       .usage = "Display human-readable output. See also --color, --format, "
@@ -57,7 +57,7 @@ struct optparse_option wait_event_opts[] =  {
       .usage = "Specify output format: text, json",
     },
     { .name = "time-format", .key = 'T', .has_arg = 1, .arginfo = "FORMAT",
-      .usage = "Specify time format: raw, iso, offset",
+      .usage = "Specify time format: raw, iso, offset, human",
     },
     { .name = "human", .key = 'H', .has_arg = 0,
       .usage = "Display human-readable output. See also --color, --format, "
