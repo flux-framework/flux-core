@@ -223,6 +223,17 @@ test_expect_success 'flux batch: supports directives in script' '
 	flux batch --dry-run directives.sh > directives.json &&
 	jq -e ".attributes.system.job.name == \"test-name\"" < directives.json
 '
+test_expect_success 'flux batch: directive can bundle short options' '
+	cat <<-EOF >directives-bundle.sh &&
+	#!/bin/sh
+	# flux: -xN 2
+	flux resource list
+	EOF
+	flux batch --dry-run directives-bundle.sh >directives-bundle.json &&
+	jq -e ".resources[0].type == \"node\"" directives-bundle.json &&
+	jq -e ".resources[0].count == 2" directives-bundle.json &&
+	jq -e ".resources[0].exclusive == true" directives-bundle.json
+'
 test_expect_success 'flux batch: cmdline overrides directives' '
 	cat <<-EOF >directives2.sh &&
 	#!/bin/sh

@@ -244,9 +244,6 @@ class FluxArgumentParser(argparse.ArgumentParser):
             tokens after the job command must not be consumed as Flux options.
             posix=True requires exactly one trailing positional with
             nargs=argparse.REMAINDER and supports no other positionals.
-            Clustered short options whose last option takes a separate value
-            (e.g. ``-vn 4``) are not supported in posix mode and will error;
-            use ``-vn4`` or ``-v -n 4`` instead.
 
     add_argument() accepts an extra keyword argument:
         hidden_aliases (tuple): option strings recognized by the parser but
@@ -336,6 +333,18 @@ class FluxArgumentParser(argparse.ArgumentParser):
             return count
         return 0  # store_true/false, REMAINDER: no separate value args
 
+    def _last_bundled_action(self, arg):
+        """Return the action of the last option in a short option bundle
+        (e.g. -N in -vN), or None if the bundle embeds a value (e.g. -vN2).
+        arg must be a short option word at least two characters long; the
+        caller checks this.
+        """
+        for pos, char in enumerate(arg[1:], 2):
+            action = self._option_string_actions.get(arg[0] + char)
+            if action is None or action.nargs != 0:
+                break
+        return action if pos == len(arg) else None
+
     def _split_posix(self, arg_strings):
         """Split arg_strings at the first non-option into (options, positionals).
 
@@ -370,9 +379,11 @@ class FluxArgumentParser(argparse.ArgumentParser):
                 return arg_strings[:i], arg_strings[i:]
             i += 1
             is_long = arg[1] in self.prefix_chars
-            if (is_long and "=" in arg) or (not is_long and len(arg) > 2):
+            if is_long and "=" in arg:
                 continue  # value embedded in this token, no next arg consumed
             action = self._option_string_actions.get(arg)
+            if action is None and not is_long:
+                action = self._last_bundled_action(arg)
             if action is not None:
                 i += self._count_option_args(action, arg_strings[i:])
         return arg_strings, []
