@@ -442,6 +442,7 @@ class MiniCmd:
             + "necessary, permissions may be specified via NAME:PERMS. "
             + "(multiple use OK)",
             metavar="[NAME=]PATH",
+            values="PATH",
         )
         parser.add_argument(
             "--dependency",
@@ -557,6 +558,7 @@ class MiniCmd:
             help="Set comma separated list of job submission flags. Possible "
             + "flags:  debug, waitable, novalidate",
             metavar="FLAGS",
+            values="debug|waitable|novalidate,...",
         )
         parser.add_argument(
             "--signal",

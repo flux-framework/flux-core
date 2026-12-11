@@ -79,8 +79,10 @@ INFILE	restore	arg0
 INSTANCE	proxy	arg0
 INSTANCE	shutdown	arg0
 INSTANCE	top	arg0
+INSTANCE	uri	arg0
 JOBID	cancel	arg0
 JOBID	exec	-j --jobid
+JOBID	hostlist	arg0
 JOBID	housekeeping kill	-j --jobid
 JOBID	job attach	arg0
 JOBID	job eventlog	arg0
@@ -129,8 +131,11 @@ NAMESPACE	kvs version	-N --namespace
 NAMESPACE	kvs wait	-N --namespace
 OUTFILE	dump	arg0
 PATH	R parse-config	arg0
+PATH	alloc	--add-file
 PATH	archive create	arg0
+PATH	batch	--add-file
 PATH	broker	-c --config-path
+PATH	bulksubmit	--add-file
 PATH	config get	-c --config-path
 PATH	config load	arg0
 PATH	exec	-d --dir
@@ -138,8 +143,10 @@ PATH	keygen	arg0
 PATH	module load	--loader
 PATH	module reload	--loader
 PATH	resource reload	arg0
+PATH	run	--add-file
 PATH	shutdown	--dump
 PATH	start	-c --config-path
+PATH	submit	--add-file
 QUEUE	alloc	-q --queue
 QUEUE	batch	-q --queue
 QUEUE	bulksubmit	-q --queue
