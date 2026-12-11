@@ -104,14 +104,16 @@ __get_flux_subcommands() {
                     *.in) continue ;;
                     *.py) op="${op%.py}" ;;
                 esac
-                subcommands+="$op "
+                # A command may be in more than one directory
+                [[ " $subcommands" == *" $op "* ]] || subcommands+="$op "
             fi
         done
     done
 
     if _flux_spec_get; then
         while IFS=$'\t' read -r _flux_k _flux_n _flux_f _flux_x; do
-            if [[ $_flux_k == subcmd && ,$_flux_f, != *,hidden,* ]]; then
+            if [[ $_flux_k == subcmd && ,$_flux_f, != *,hidden,* &&
+                  " $subcommands" != *" $_flux_n "* ]]; then
                 subcommands+="$_flux_n "
             fi
         done <<< "$_flux_spec"
