@@ -1150,6 +1150,8 @@ def main():
         "--states",
         hidden_aliases=("--state",),
         metavar="STATE,...",
+        values="all|online|avail|offline|exclude|drain|draining|drained|"
+        + "torpid|allocated|housekeeping,...",
         help="Output resources in given states",
     )
     status_parser.add_argument(
@@ -1201,6 +1203,7 @@ def main():
         "--states",
         hidden_aliases=("--state",),
         metavar="STATE,...",
+        values="up|down|allocated|free|all,...",
         default="free,allocated,down",
         help="Output resources in given states",
     )
@@ -1247,6 +1250,7 @@ def main():
         "--states",
         hidden_aliases=("--state",),
         metavar="STATE,...",
+        values="up|down|allocated|free|all,...",
         help="Show output only for resources in given states",
     )
     info_parser.add_argument(
@@ -1306,6 +1310,7 @@ def main():
         "--states",
         hidden_aliases=("--state",),
         metavar="STATE,...",
+        values="up|down|allocated|free|all,...",
         default="all",
         help="Emit R for resources in given states",
     )

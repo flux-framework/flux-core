@@ -57,6 +57,7 @@ def parse_args():
         "--states",
         hidden_aliases=("--state",),
         action="append",
+        values="depend|priority|sched|run|pending|running|active,...",
         help="List of job states to target (default=active)",
     )
     parser.add_argument(

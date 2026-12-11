@@ -33,7 +33,7 @@ def main():
 
     parser = FluxArgumentParser(
         prog="flux-uri",
-        description="Resolve TARGET to a Flux URI",
+        description="Resolve an instance job ID or URI to a Flux URI",
         epilog=plugin_list,
         raw_description=True,
     )
@@ -55,7 +55,7 @@ def main():
     )
     parser.add_argument(
         "uri",
-        metavar="TARGET",
+        metavar="INSTANCE|URI",
         help="A Flux jobid or URI in scheme:argument form (e.g. jobid:f1234)",
     )
 
