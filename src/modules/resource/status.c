@@ -95,7 +95,10 @@ static json_t *prepare_status_payload (struct status *status)
     if (rutil_set_json_idset (o, "online", monitor_get_up (ctx->monitor)) < 0
         || rutil_set_json_idset (o, "offline", down) < 0
         || rutil_set_json_idset (o, "exclude", exclude) < 0
-        || rutil_set_json_idset (o, "torpid", torpid) < 0)
+        || rutil_set_json_idset (o, "torpid", torpid) < 0
+        || rutil_set_json_idset (o,
+                                 "dirty",
+                                 monitor_get_dirty (ctx->monitor)) < 0)
         goto error;
     json_decref (R_cpy);
     json_decref (drain_info);

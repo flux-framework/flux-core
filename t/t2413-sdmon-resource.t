@@ -98,6 +98,16 @@ test_expect_success 'clear dmesg, then reload sdmon, resource, sched-simple' '
 	flux module load resource &&
 	flux module load sched-simple
 '
+test_expect_success 'flux resource status reports the node dirty' '
+	test_wait_until -i 300 \
+	    "test \"\$(flux resource status -s dirty -no {ranks})\" = 0"
+'
+test_expect_success 'a dirty node is not reported offline' '
+	test -z "$(flux resource status -s offline -no {ranks})" &&
+	flux resource status -s dirty -no "{state} {up.ascii}" >dirty-up.out &&
+	test_debug "cat dirty-up.out" &&
+	test "$(cat dirty-up.out)" = "dirty y"
+'
 test_expect_success 'stop test unit' '
 	stop_test_unit shell-${testname}
 '
@@ -106,6 +116,19 @@ test_expect_success 'wait for module stats to show nothing' '
 '
 test_expect_success 'wait for online resource event' '
 	run_timeout 30 flux resource eventlog --wait=online
+'
+test_expect_success 'the node is no longer dirty' '
+	test -z "$(flux resource status -s dirty -no {ranks})"
+'
+test_expect_success 'unloading sdmon makes the node dirty' '
+	flux module remove sdmon &&
+	test_wait_until -i 300 \
+	    "test \"\$(flux resource status -s dirty -no {ranks})\" = 0"
+'
+test_expect_success 'reloading sdmon clears dirty' '
+	flux module load sdmon usr_glob="*shell-${testname}*" &&
+	test_wait_until -i 300 \
+	    "test -z \"\$(flux resource status -s dirty -no {ranks})\""
 '
 test_expect_success 'unit cleanup was logged' '
 	flux dmesg -H >dmesg.out &&

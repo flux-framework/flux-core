@@ -279,6 +279,22 @@ test_expect_success 'flux-resource status: all torpid ranks shown without drain 
 	EOF
 	test_cmp torpid-only.expected torpid-only.out
 '
+test_expect_success 'flux-resource status: all dirty ranks shown without drain states' '
+	INPUT=${INPUTDIR}/dirty-overlap.json &&
+	flux resource status -s dirty --from-stdin \
+		-no "{state} {nnodes} {ranks}" < $INPUT >dirty-only.out 2>&1 &&
+	cat <<-EOF >dirty-only.expected &&
+	dirty 3 1-3
+	EOF
+	test_cmp dirty-only.expected dirty-only.out
+'
+test_expect_success 'flux-resource status: dirty ranks are not duplicated' '
+	INPUT=${INPUTDIR}/dirty-overlap.json &&
+	flux resource status --from-stdin \
+		-no "{nnodes} {ranks}" < $INPUT >dirty-combined.out 2>&1 &&
+	echo "4 0-3" >dirty-combined.expected &&
+	test_cmp dirty-combined.expected dirty-combined.out
+'
 test_expect_success 'flux-resource status: can sort by nnodes (issue #7517)' '
 	INPUT=${INPUTDIR}/drain.json &&
 	flux resource status --from-stdin -o "sort:nnodes {nnodes} {state}" \

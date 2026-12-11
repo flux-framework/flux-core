@@ -37,11 +37,14 @@ class ResourceStatus:
     Attributes:
         nodelist (Hostlist): rank ordered set of hostnames
         all (IDset): idset of all known ranks
-        avail (IDset): idset of ranks not excluded, drained, or torpid
+        avail (IDset): idset of ranks not excluded, drained, torpid, or dirty
         offline (IDset): idset of ranks currently offline
         online (IDset): idset of ranks currently online
         exclude (IDset): idset of ranks excluded by configuration
         torpid (IDset): idset of torpid ranks
+        dirty (IDset): idset of ranks whose broker is online but which are
+            held back until verified free of work left over from a previous
+            broker
         housekeeping (IDset): idset of ranks in housekeeping
         allocated (IDset): idset of ranks with one or more jobs
         drained (IDset): idset of ranks drained and not allocated
@@ -58,6 +61,7 @@ class ResourceStatus:
                 online="",
                 exclude="",
                 torpid="",
+                dirty="",
                 housekeeping="",
                 drain={},
             )
@@ -116,6 +120,14 @@ class ResourceStatus:
             # May be an older Flux version response missing "torpid" idset
             self.torpid = IDset()
 
+        # dirty: broker online but not yet verified clean.  The resource
+        # module reports these ranks offline since they can't be scheduled,
+        # but like torpid ranks their brokers are up, so report them online
+        # and let the dirty state explain why they are unavailable.
+        self.dirty = IDset(self.rstatus.get("dirty", ""))
+        self.offline -= self.dirty
+        self.online += self.dirty
+
         # allocated: online and allocated by scheduler
         self.allocated = self.allocated_ranks
 
@@ -133,6 +145,7 @@ class ResourceStatus:
                 "allocated",
                 "torpid",
                 "housekeeping",
+                "dirty",
             ):
                 result = getattr(self, name).intersect(include_ranks)
                 setattr(self, name, result)
@@ -161,9 +174,9 @@ class ResourceStatus:
         self.drained -= self.draining
 
         # available: all ranks not excluded, drained/draining, or currently
-        # marked as torpid
+        # marked as torpid or dirty
         self.avail = self.all - self.get_idset(
-            "exclude", "drained", "draining", "torpid"
+            "exclude", "drained", "draining", "torpid", "dirty"
         )
 
     def __getitem__(self, state):

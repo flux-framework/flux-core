@@ -351,7 +351,7 @@ def statuslines(rstatus, states, formatter, include_online=True, include_offline
         combine=lambda line, arg: line.update(arg.ranks),
     )
     states = set(states)
-    for state in ["avail", "exclude", "allocated", "torpid", "housekeeping"]:
+    for state in ["avail", "exclude", "allocated", "torpid", "dirty", "housekeeping"]:
         if not states & {state, "all"}:
             continue
         for online in (True, False):
@@ -431,10 +431,11 @@ def status(args):
         "draining",
         "drained",
         "torpid",
+        "dirty",
         "allocated",
         "housekeeping",
     ]
-    default_states = "avail,exclude,draining,drained,torpid,housekeeping"
+    default_states = "avail,exclude,draining,drained,torpid,dirty,housekeeping"
 
     headings = {
         "state": "STATE",
@@ -511,11 +512,12 @@ def status(args):
     include_online = "online" in states or "offline" not in states
     include_offline = "offline" in states or "online" not in states
 
-    #  Remove drained/draining ranks from torpid set if these
+    #  Remove drained/draining ranks from torpid and dirty sets if these
     #  are in the list of displayed states
     for drain_state in ("draining", "drained"):
         if "all" in states or drain_state in states:
             rstatus.torpid -= rstatus.get_idset(drain_state)
+            rstatus.dirty -= rstatus.get_idset(drain_state)
 
     lines = []
     for line in statuslines(
