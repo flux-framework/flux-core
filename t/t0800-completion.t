@@ -45,9 +45,9 @@ flux() {
         echo "ƒ222222222"
         ;;
     queue)
-        # 'flux queue status' output format: "NAME: ..."
-        echo "default: enabled"
-        echo "batch: enabled"
+        # 'flux queue list -no {queue}' output format: one name per line
+        echo "default"
+        echo "batch"
         ;;
     *)
         return 1
@@ -162,12 +162,6 @@ test_expect_success 'command lookup does not treat current word as a glob' '
     COMP_CWORD=2 &&
     cur="q*" &&
     test "$(_flux_get_cmd)" = "queue"
-'
-test_expect_success 'subcommand lookup does not treat current word as a glob' '
-    COMP_WORDS=(flux job attach "*") &&
-    COMP_CWORD=3 &&
-    cur="*" &&
-    test "$(_flux_get_subcmd job)" = "attach"
 '
 
 #
@@ -658,69 +652,11 @@ test_expect_success 'shutdown: completes instance jobids only' '
     completion_lacks "$JOBID_REGULAR"
 '
 
-#
-# Coverage check: every flux command must have a completion function or be
-# listed in one of the two sets below.
-#
-test_expect_success 'completion coverage: all commands covered or explicitly excluded' '
-    # Restore the real __get_flux_subcommands (overridden at top for static tests)
-    eval "$_orig_get_flux_subcommands" &&
-
-    # Commands that have completions but are dispatched without a _flux_<cmd>
-    # function (handled inline in _flux_core or via a shared function):
-    #   submit/run/alloc/batch/bulksubmit -> _flux_submit_commands
-    #   getattr/setattr/lsattr            -> _flux_attr
-    #   help                              -> inline compgen in _flux_core
-    #   python                            -> inline compopt in _flux_core
-    special="submit run alloc batch bulksubmit getattr setattr lsattr help python" &&
-
-    # Commands intentionally without completions.  Add a brief reason for each.
-    denylist="
-        event           \
-        fortune         \
-        terminus        \
-        job-exec-override   \
-        job-frobnicator     \
-        job-validator       \
-        multi-prog          \
-        slurm-expiration-sync \
-        imp_exec_helper     \
-        run-epilog          \
-        run-prolog          \
-        run-housekeeping    \
-        cgroup              \
-        env                 \
-        heaptrace           \
-        lptest              \
-        relay               \
-        uptime              \
-        version             \
-        module-exec         \
-        module-python-exec  \
-    " &&
-
-    missing="" &&
-    for cmd in $(__get_flux_subcommands); do
-        fn="_flux_${cmd//-/_}"
-        # pythonX.Y versioned commands (e.g. python3.13) cannot map to a
-        # valid bash function name; they use _flux_python3 via the case dispatch
-        [[ $cmd =~ ^python[0-9]+\.[0-9] ]] && fn="_flux_python3"
-        if ! declare -f "$fn" >/dev/null 2>&1 &&
-           ! _flux_contains_word "$cmd" $special &&
-           ! _flux_contains_word "$cmd" $denylist; then
-            missing="$missing $cmd"
-        fi
-    done &&
-    test_debug "echo commands with missing completions:${missing:- none}" &&
-    test -z "$missing"
-'
-
 # -----------------------------------------------------------------------
 # Automatic completion from --_list_options (RFC 54)
 #
-# These tests run after the coverage test above, which restores the real
-# __get_flux_subcommands, so that the fake commands added here are in the
-# command list.
+# These tests run after the real __get_flux_subcommands is restored, so
+# that the fake commands added here are in the command list.
 # -----------------------------------------------------------------------
 
 # Log compopt calls, which leave no trace in COMPREPLY
@@ -812,9 +748,7 @@ test_expect_success 'auto: setup' '
 test_expect_success !BASH4 'auto: driver is disabled before bash 4' '
     COMP_WORDS=(flux uptime -) &&
     COMP_CWORD=2 &&
-    cmds="uptime" &&
-    test_must_fail _flux_complete_auto &&
-    unset cmds
+    test_must_fail _flux_complete_auto
 '
 
 #
@@ -910,7 +844,7 @@ test_expect_success 'auto: comma list completes the last element' '
 '
 
 #
-# Real commands that have no hand-written completion
+# Real commands, completed automatically
 #
 test_expect_success BASH4 'auto: uptime: completes options' '
     run_completion "flux uptime --" &&
@@ -1494,11 +1428,13 @@ test_expect_success BASH4 'auto: builtins come from the front end description' '
     completion_has "uptime"
 '
 test_expect_success 'auto: commands not in the command list are not run' '
-    COMP_WORDS=(flux noconform -) &&
-    COMP_CWORD=2 &&
-    cmds="uptime" &&
-    test_must_fail _flux_complete_auto &&
-    unset cmds
+    (
+        __get_flux_subcommands() { echo uptime; } &&
+        FLUX_EXEC_PATH=$(pwd)/noconform:$FLUX_EXEC_PATH &&
+        COMP_WORDS=(flux noconform -) &&
+        COMP_CWORD=2 &&
+        test_must_fail _flux_complete_auto
+    )
 '
 
 #

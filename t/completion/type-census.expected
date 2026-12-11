@@ -14,6 +14,10 @@ COMMAND	run	arg0
 COMMAND	start	arg0
 COMMAND	submit	arg0
 COMMAND	terminus start	arg0
+CRONID	cron delete	arg0
+CRONID	cron dump	arg0
+CRONID	cron start	arg0
+CRONID	cron stop	arg0
 DIR	archive create	-C --directory
 DIR	archive extract	-C --directory
 DIR	cron at	-d --working-dir
