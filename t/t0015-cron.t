@@ -274,6 +274,42 @@ test_expect_success 'flux-cron can set stop-on-failure' '
     cron_entry_check ${id} stopped true
 '
 
+test_expect_success 'flux-cron tab reads FILE and skips comment lines' '
+    cat >crontab.in <<-EOF &&
+	# minute hour mday month weekday command
+
+	  # indented comment
+	10 * * * * true #x
+	EOF
+    flux cron tab crontab.in >tab.out &&
+    test_debug "cat tab.out" &&
+    test $(wc -l <tab.out) -eq 1 &&
+    id=$(sed "s/^.*cron-\([0-9][0-9]*\).*/\1/" tab.out) &&
+    cron_entry_check ${id} command "true #x" &&
+    flux cron delete ${id}
+'
+test_expect_success 'flux-cron interval drops -- before COMMAND' '
+    flux cron interval 1h -- true -- x >dashdash.out &&
+    id=$(sed "s/^.*cron-\([0-9][0-9]*\).*/\1/" dashdash.out) &&
+    cron_entry_check ${id} command "true -- x" &&
+    cron_entry_check ${id} name true &&
+    flux cron delete ${id}
+'
+test_expect_success 'flux-cron rejects an infinite duration' '
+    test_must_fail flux cron interval inf true 2>inf.err &&
+    grep "Invalid duration" inf.err &&
+    test_must_fail flux cron sync --epsilon=inf 2>inf2.err &&
+    grep "Invalid duration" inf2.err
+'
+test_expect_success 'flux-cron tab fails on invalid line' '
+    echo "bad line" >badtab.in &&
+    test_must_fail flux cron tab badtab.in 2>badtab.err &&
+    grep "Failed to process crontab line: bad line" badtab.err
+'
+test_expect_success 'flux-cron --_list_options works without broker' '
+    (unset FLUX_URI && flux cron tab --_list_options) >list-opts.out &&
+    grep "working-dir" list-opts.out
+'
 ##  Reload cron module with sync enabled
 test_expect_success 'module reload with sync' '
     flux module reload cron sync=cron.sync sync_epsilon=0.025
