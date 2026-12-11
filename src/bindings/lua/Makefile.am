@@ -18,8 +18,7 @@ nobase_dist_lua_DATA = \
 	flux/timer.lua \
 	flux/alt_getopt.lua \
 	flux/posix.lua \
-	flux/shell.lua \
-	flux/Subcommander.lua
+	flux/shell.lua
 
 nobase_dist_fluxometer_DATA = \
 	Test/Builder/NoOutput.lua \
