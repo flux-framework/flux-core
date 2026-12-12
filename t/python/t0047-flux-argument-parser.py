@@ -11,6 +11,7 @@
 
 import argparse
 import contextlib
+import enum
 import io
 import unittest
 
@@ -558,6 +559,41 @@ class TestListOptions(unittest.TestCase):
         lines = self._list_options(p)
         self.assertIn("opt\t--mode\targ\ta|b\t-\t-", lines)
         self.assertIn("arg\tx|y\tone\t-\t-", lines)
+
+    def test_choices_not_literal_words(self):
+        """Choices that are not literal words are not listed"""
+
+        class Color(enum.Enum):
+            RED = "red"
+            BLUE = "blue"
+
+        p = FluxArgumentParser(prog="test")
+        p.add_argument("--level", choices=["DEBUG", "INFO"])
+        p.add_argument("--sep", choices=["a b", "c|d", "a\n"], metavar="SEP")
+        p.add_argument("--color", type=Color, choices=list(Color))
+        p.add_argument("--num", type=int, choices=range(1, 4))
+        lines = self._list_options(p)
+        self.assertIn("opt\t--level\targ\tLEVEL\t-\t-", lines)
+        self.assertIn("opt\t--sep\targ\tSEP\t-\t-", lines)
+        self.assertIn("opt\t--color\targ\tCOLOR\t-\t-", lines)
+        self.assertIn("opt\t--num\targ\t1|2|3\t-\t-", lines)
+
+    def test_choices_fewer_than_two(self):
+        """Fewer than two choices are not listed, since RFC 54 reads a
+        lone lowercase word as a placeholder
+        """
+        p = FluxArgumentParser(prog="test")
+        p.add_argument("--mode", choices=["fast"], metavar="MODE")
+        p.add_argument("--speed", choices=["fast"])
+        p.add_argument("--none", choices=[])
+        p.add_argument("--two", choices=["fast", "slow"])
+        p.add_argument("kind", choices=["one"])
+        lines = self._list_options(p)
+        self.assertIn("opt\t--mode\targ\tMODE\t-\t-", lines)
+        self.assertIn("opt\t--speed\targ\tSPEED\t-\t-", lines)
+        self.assertIn("opt\t--none\targ\tNONE\t-\t-", lines)
+        self.assertIn("opt\t--two\targ\tfast|slow\t-\t-", lines)
+        self.assertIn("arg\tKIND\tone\t-\t-", lines)
 
     def test_values_set_type(self):
         """values sets TYPE, and --help still shows the metavar"""
