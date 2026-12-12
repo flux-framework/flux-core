@@ -382,7 +382,9 @@ def add_command(parser, name, helpstr, **kwargs):
 
 
 def add_ids(parser):
-    parser.add_argument("ids", metavar="ID", type=int, nargs="+", help="cron entry ID")
+    parser.add_argument(
+        "ids", metavar="ID", values="CRONID", type=int, nargs="+", help="cron entry ID"
+    )
 
 
 def create_parser():
@@ -471,7 +473,9 @@ def create_parser():
     dump_parser.add_argument(
         "-k", "--key", metavar="KEY", help="Print only KEY from the entry"
     )
-    dump_parser.add_argument("id", metavar="ID", type=int, help="cron entry ID")
+    dump_parser.add_argument(
+        "id", metavar="ID", values="CRONID", type=int, help="cron entry ID"
+    )
 
     delete_parser = add_parser("delete", "Delete flux cron entries", delete)
     delete_parser.add_argument(

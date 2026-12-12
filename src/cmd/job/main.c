@@ -17,6 +17,7 @@
 #include <locale.h>
 #include <flux/optparse.h>
 
+#include "ccan/array_size/array_size.h"
 #include "src/common/libutil/log.h"
 
 /* Externally built subcommands */
@@ -109,21 +110,21 @@ static struct optparse_subcommand subcommands[] = {
       list_inactive_opts
     },
     { "list-ids",
-      "[OPTIONS] ID [ID ...]",
+      "[OPTIONS] JOBID [JOBID ...]",
       "List job(s) by id",
       cmd_list_ids,
       OPTPARSE_SUBCMD_HIDDEN,
       list_ids_opts,
     },
     { "urgency",
-      "[OPTIONS] id urgency",
+      "[OPTIONS] JOBID urgency",
       "Set job urgency (0-31, HOLD, EXPEDITE, DEFAULT)",
       cmd_urgency,
       0,
       urgency_opts,
     },
     { "raise",
-      "[OPTIONS] ids... [--] [message ...]",
+      "[OPTIONS] JOBID... [--] [message ...]",
       "Raise exception on one or more jobs",
       cmd_raise,
       0,
@@ -137,7 +138,7 @@ static struct optparse_subcommand subcommands[] = {
       raiseall_opts,
     },
     { "kill",
-      "[OPTIONS] ids...",
+      "[OPTIONS] JOBID...",
       "Send signal to one or more running jobs",
       cmd_kill,
       0,
@@ -151,14 +152,14 @@ static struct optparse_subcommand subcommands[] = {
       killall_opts,
     },
     { "attach",
-      "[OPTIONS] id",
+      "[OPTIONS] JOBID",
       "Interactively attach to job",
       cmd_attach,
       0,
       attach_opts,
     },
     { "status",
-      "id [id...]",
+      "JOBID [JOBID...]",
       "Wait for job(s) to complete and exit with largest exit code",
       cmd_status,
       0,
@@ -172,28 +173,28 @@ static struct optparse_subcommand subcommands[] = {
       submit_opts
     },
     { "id",
-      "[OPTIONS] [id ...]",
+      "[OPTIONS] [JOBID ...]",
       "Convert jobid(s) to another form",
       cmd_id,
       0,
       id_opts
     },
     { "eventlog",
-      "[OPTIONS] id",
+      "[OPTIONS] JOBID",
       "Display eventlog for a job",
       cmd_eventlog,
       0,
       eventlog_opts
     },
     { "wait-event",
-      "[OPTIONS] id event",
+      "[OPTIONS] JOBID event",
       "Wait for an event ",
       cmd_wait_event,
       0,
       wait_event_opts
     },
     { "info",
-      "id key",
+      "JOBID key",
       "Display info for a job",
       cmd_info,
       0,
@@ -207,21 +208,21 @@ static struct optparse_subcommand subcommands[] = {
       NULL
     },
     { "namespace",
-      "[id ...]",
+      "[JOBID ...]",
       "Convert job ids to job guest kvs namespace names",
       cmd_namespace,
       0,
       NULL
     },
     { "wait",
-      "[--all] [id]",
+      "[--all] [JOBID]",
       "Wait for job(s) to complete.",
       cmd_wait,
       0,
       wait_opts,
     },
     { "memo",
-      "[--volatile] id key=value [key=value, ...]",
+      "[--volatile] JOBID key=value [key=value, ...]",
       "Post an RFC 21 memo to a job",
       cmd_memo,
       0,
@@ -256,7 +257,7 @@ static struct optparse_subcommand subcommands[] = {
       NULL,
     },
     { "purge",
-      "[--age-limit=FSD] [--num-limit=N] [--batch=COUNT] [--force] [ID ...]",
+      "[--age-limit=FSD] [--num-limit=N] [--batch=COUNT] [--force] [JOBID ...]",
       "Purge the oldest inactive jobs",
       cmd_purge,
       0,
@@ -278,6 +279,38 @@ int usage (optparse_t *p, struct optparse_option *o, const char *optarg)
         s++;
     }
     exit (1);
+}
+
+/* Values of options that take a fixed set, for shell completion.
+ * --help shows the arginfo instead.
+ */
+static void set_option_values (optparse_t *p)
+{
+    static const struct {
+        const char *cmd;
+        const char *name;
+        const char *values;
+    } options[] = {
+        { "submit", "flags", "debug|waitable|novalidate,..." },
+        { "eventlog", "format", "text|json" },
+        { "eventlog", "time-format", "raw|iso|offset|human" },
+        { "eventlog", "path", "exec|output|input|NAME" },
+        { "wait-event", "format", "text|json" },
+        { "wait-event", "time-format", "raw|iso|offset|human" },
+        { "wait-event", "path", "exec|output|input|NAME" },
+        { "taskmap", "to", "raw|pmi|multiline|hosts" },
+    };
+
+    for (int i = 0; i < ARRAY_SIZE (options); i++) {
+        optparse_t *sp = optparse_get_subcommand (p, options[i].cmd);
+        optparse_err_t e;
+
+        e = optparse_set_option_values (sp, options[i].name, options[i].values);
+        if (e != OPTPARSE_SUCCESS)
+            log_msg_exit ("optparse_set_option_values (%s --%s)",
+                          options[i].cmd,
+                          options[i].name);
+    }
 }
 
 int main (int argc, char *argv[])
@@ -313,6 +346,7 @@ int main (int argc, char *argv[])
 
     if (optparse_reg_subcommands (p, subcommands) != OPTPARSE_SUCCESS)
         log_msg_exit ("optparse_reg_subcommands");
+    set_option_values (p);
 
     if ((optindex = optparse_parse_args (p, argc, argv)) < 0)
         exit (1);

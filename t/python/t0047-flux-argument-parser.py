@@ -559,6 +559,30 @@ class TestListOptions(unittest.TestCase):
         self.assertIn("opt\t--mode\targ\ta|b\t-\t-", lines)
         self.assertIn("arg\tx|y\tone\t-\t-", lines)
 
+    def test_values_set_type(self):
+        """values sets TYPE, and --help still shows the metavar"""
+        p = FluxArgumentParser(prog="test")
+        p.add_argument("--state", metavar="STATE,...", values="up|down,...")
+        p.add_argument("--mode", choices=["a", "b"], values="a|b|c")
+        p.add_argument("source", metavar="SOURCE", values="local|JOBID")
+        group = p.add_argument_group("group")
+        group.add_argument("--grouped", metavar="G", values="x|y")
+        mutex = p.add_mutually_exclusive_group()
+        mutex.add_argument("--either", metavar="E", values="PATH")
+        mutex = group.add_mutually_exclusive_group()
+        mutex.add_argument("--nested", metavar="N", values="DIR")
+        lines = self._list_options(p)
+        self.assertIn("opt\t--state\targ\tup|down,...\t-\t-", lines)
+        self.assertIn("opt\t--mode\targ\ta|b|c\t-\t-", lines)
+        self.assertIn("arg\tlocal|JOBID\tone\t-\t-", lines)
+        self.assertIn("opt\t--grouped\targ\tx|y\t-\t-", lines)
+        self.assertIn("opt\t--either\targ\tPATH\t-\t-", lines)
+        self.assertIn("opt\t--nested\targ\tDIR\t-\t-", lines)
+        buf = io.StringIO()
+        p.print_help(buf)
+        self.assertIn("--state=STATE,...", buf.getvalue())
+        self.assertNotIn("up|down", buf.getvalue())
+
     def test_type_fallbacks(self):
         """Without metavar or choices, TYPE is DEST, as in --help output"""
         p = FluxArgumentParser(prog="test")

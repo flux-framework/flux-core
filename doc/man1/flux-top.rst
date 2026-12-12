@@ -37,7 +37,7 @@ OPTIONS
 
   .. include:: common/color.rst
 
-.. option:: -q, --queue=NAME
+.. option:: -q, --queue=QUEUE
 
    Limit status and jobs to specific queue.
 

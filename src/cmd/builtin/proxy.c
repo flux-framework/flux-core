@@ -494,7 +494,7 @@ int subcommand_proxy_register (optparse_t *p)
     optparse_err_t e;
 
     e = optparse_reg_subcommand (p, "proxy", cmd_proxy,
-        "[OPTIONS] JOBID|URI [COMMAND...]",
+        "[OPTIONS] INSTANCE|URI [COMMAND...]",
         "Route messages to/from Flux instance",
         0,
         proxy_opts);

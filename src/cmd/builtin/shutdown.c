@@ -287,7 +287,7 @@ int subcommand_shutdown_register (optparse_t *p)
     e = optparse_reg_subcommand (p,
         "shutdown",
         subcmd,
-        "[OPTIONS] [TARGET]",
+        "[OPTIONS] [INSTANCE|URI]",
         "Shut down the Flux instance",
         0,
         opts);

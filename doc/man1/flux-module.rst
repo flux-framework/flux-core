@@ -6,8 +6,8 @@ flux-module(1)
 SYNOPSIS
 ========
 
-| **flux** **module** **load** [*--name=NAME*] [*--exec*] *module* [*args...*]
-| **flux** **module** **reload** [*--name=NAME*] [*--exec*] [*--force*] *module* [*args...*]
+| **flux** **module** **load** [*--name=NAME*] [*--exec*] *MODULE* [*args...*]
+| **flux** **module** **reload** [*--name=NAME*] [*--exec*] [*--force*] *MODULE* [*args...*]
 | **flux** **module** **remove** [*--force*] *name*
 | **flux** **module** **list** [*-l*]
 | **flux** **module** **stats** [*-R*] [*--clear*] *name*
@@ -75,7 +75,7 @@ load
 
 .. program:: flux module load
 
-Load *module*, which may be the path to a shared object file (including the
+Load *MODULE*, which may be the path to a shared object file (including the
 ``.so`` suffix), the path to a Python file (including the ``.py`` suffix),
 or the basename of either on the :envvar:`FLUX_MODULE_PATH`, without the
 suffix.
@@ -94,7 +94,7 @@ entered the running state (see LIST OUTPUT below).
 .. option:: --loader=PATH
 
   Specify a module loader path.  This option implies
-  :option:`--exec` and only works when *module* is a path.
+  :option:`--exec` and only works when *MODULE* is a path.
 
 reload
 ------
@@ -106,7 +106,7 @@ Reload module *name*. This is equivalent to running
 
 .. option:: -f, --force
 
-  Suppress failure if *module* is not loaded and proceed with loading.
+  Suppress failure if *MODULE* is not loaded and proceed with loading.
 
 .. option:: --cancel
 
@@ -124,7 +124,7 @@ Reload module *name*. This is equivalent to running
 .. option:: --loader=PATH
 
   Specify a module loader path.  This option implies
-  :option:`--exec` and only works when *module* is a path.
+  :option:`--exec` and only works when *MODULE* is a path.
 
 
 remove

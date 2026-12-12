@@ -150,7 +150,7 @@ def parse_args():
     )
     parser.add_argument(
         "sources",
-        metavar="SOURCES",
+        metavar="local|instance|avail|stdin|JOBID|HOSTS",
         nargs="*",
         help="(optional) One or more hostlist sources",
     )

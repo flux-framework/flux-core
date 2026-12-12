@@ -6,8 +6,8 @@ flux-getattr(1)
 SYNOPSIS
 ========
 
-| **flux** **getattr** *name*
-| **flux** **setattr** [*--force*] *name* *value*
+| **flux** **getattr** *ATTR*
+| **flux** **setattr** [*--force*] *ATTR* *value*
 | **flux** **lsattr** [*--values*]
 
 

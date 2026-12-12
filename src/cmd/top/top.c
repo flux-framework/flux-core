@@ -328,13 +328,13 @@ static struct optparse_option cmdopts[] = {
     { .name = "color", .has_arg = 2, .arginfo = "WHEN",
       .usage = "Colorize output when supported; WHEN can be 'always' "
                "(default if omitted), 'never', or 'auto' (default)." },
-    { .name = "queue", .key = 'q', .has_arg = 1, .arginfo = "NAME",
+    { .name = "queue", .key = 'q', .has_arg = 1, .arginfo = "QUEUE",
       .usage = "Limit to jobs belonging to a specific queue",
     },
     OPTPARSE_TABLE_END,
 };
 
-static const char *usage_msg = "[OPTIONS] [TARGET]";
+static const char *usage_msg = "[OPTIONS] [INSTANCE|URI]";
 
 int main (int argc, char *argv[])
 {
