@@ -1248,10 +1248,27 @@ test_expect_success BASH4 'auto: a value given to an option is still offered' '
     run_completion "flux autotest list -u $JOBID_REGULAR " &&
     completion_has "$JOBID_REGULAR"
 '
-test_expect_success BASH4 'auto: USER completes users with active jobs' '
+test_expect_success BASH4 'auto: USER completes listed and active users' '
     run_completion "flux autotest list --user=" &&
     completion_has "$(id -un)" &&
+    completion_has root &&
     test $(grep -cxF "$(id -un)" "$COMP_OUT") -eq 1
+'
+test_expect_success BASH4 'auto: USER completes active users that are not listed' '
+    (
+        # Simulate a system that does not list its users
+        compgen() { [[ $1 == -u ]] || builtin compgen "$@"; } &&
+        run_completion "flux autotest list --user="
+    ) &&
+    completion_is "$(id -un)"
+'
+test_expect_success BASH4 'auto: ACTIVE_USER completes only users with active jobs' '
+    run_completion "flux cancel --user=" &&
+    completion_has "$(id -un)" &&
+    completion_has all &&
+    if test "$(id -un)" != root; then
+        completion_lacks root
+    fi
 '
 test_expect_success BASH4 'auto: nested subcommand completes options and values' '
     run_completion "flux autotest db get --" &&
