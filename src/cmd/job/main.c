@@ -281,8 +281,8 @@ int usage (optparse_t *p, struct optparse_option *o, const char *optarg)
     exit (1);
 }
 
-/* Values of options that take a fixed set, for shell completion.
- * --help shows the arginfo instead.
+/* Values of options for shell completion, where --help shows the
+ * arginfo instead.
  */
 static void set_option_values (optparse_t *p)
 {
@@ -299,6 +299,8 @@ static void set_option_values (optparse_t *p)
         { "wait-event", "time-format", "raw|iso|offset|human" },
         { "wait-event", "path", "exec|output|input|NAME" },
         { "taskmap", "to", "raw|pmi|multiline|hosts" },
+        { "raiseall", "user", "ACTIVE_USER|all" },
+        { "killall", "user", "ACTIVE_USER|all" },
     };
 
     for (int i = 0; i < ARRAY_SIZE (options); i++) {

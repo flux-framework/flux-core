@@ -155,6 +155,8 @@ def parse_args():
         "--user",
         type=str,
         metavar="USER|all",
+        # pkill targets only active jobs, but pgrep -a targets all jobs
+        values="ACTIVE_USER|all" if PROGRAM == "flux-pkill" else None,
         default=str(os.getuid()),
         help="Limit output to specific username or userid "
         '(Specify "all" for all users)',

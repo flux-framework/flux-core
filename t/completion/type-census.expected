@@ -1,3 +1,7 @@
+ACTIVE_USER	cancel	-u --user
+ACTIVE_USER	job killall	-u --user
+ACTIVE_USER	job raiseall	-u --user
+ACTIVE_USER	pkill	-u --user
 ATTR	getattr	arg0
 ATTR	setattr	arg0
 COMMAND	admin cleanup-push	arg0
@@ -190,10 +194,6 @@ QUEUE	top	-q --queue
 SIG	job kill	-s --signal
 SIG	job killall	-s --signal
 SUBCOMMAND	help	arg0
-USER	cancel	-u --user
-USER	job killall	-u --user
 USER	job list	-u --user
-USER	job raiseall	-u --user
 USER	jobs	-u --user
 USER	pgrep	-u --user
-USER	pkill	-u --user

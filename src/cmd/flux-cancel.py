@@ -50,6 +50,7 @@ def parse_args():
         "--user",
         type=str,
         metavar="USER|all",
+        values="ACTIVE_USER|all",
         help="Set target user or 'all' (instance owner only)",
     )
     parser.add_argument(

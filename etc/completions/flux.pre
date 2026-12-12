@@ -562,10 +562,25 @@ _flux_type_CRONID()
     _flux_add_first_words ID flux cron list
 }
 
-# Users with active jobs
+# Print users with active jobs
+_flux_active_users()
+{
+    flux jobs -Ano {username} 2>/dev/null
+}
+
+_flux_type_ACTIVE_USER()
+{
+    _flux_add_lines <<< "$(_flux_active_users | sort -u)"
+}
+
+# Users the system lists, and users with active jobs, who might not be
+# listed, for example when user accounts are in a directory service
 _flux_type_USER()
 {
-    _flux_add_lines <<< "$(flux jobs -Ano {username} 2>/dev/null | sort -u)"
+    _flux_add_lines <<< "$({
+        compgen -u -- "$_flux_cur"
+        _flux_active_users
+    } | sort -u)"
 }
 _flux_type_USERNAME() { _flux_type_USER; }
 
