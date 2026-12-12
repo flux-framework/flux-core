@@ -9,6 +9,7 @@
 ##############################################################
 
 import argparse
+import re
 import sys
 
 from flux.util import help_formatter, visible_option_strings
@@ -47,16 +48,37 @@ def _list_options_record(*fields):
     return "\t".join(_list_options_field(f) for f in fields) + "\n"
 
 
+# A literal word of the RFC 54 type grammar
+_LITERAL_WORD = re.compile(r"[a-z0-9][a-z0-9._-]*")
+
+
+def _list_options_choices(choices):
+    """Return choices joined with "|", or None if a choice is not a
+    literal word, which RFC 54 cannot list. Return None also if there
+    are fewer than two, since RFC 54 reads a lone lowercase word as a
+    placeholder, not a literal.
+    """
+    words = [str(c) for c in choices]
+    if len(words) < 2:
+        return None
+    if not all(_LITERAL_WORD.fullmatch(w) for w in words):
+        return None
+    return "|".join(words)
+
+
 def _list_options_type(action):
     """Return the TYPE field for an action: its values, else choices
-    joined with "|", else the metavar (first element if a tuple), else
-    the uppercase dest, as in --help output.
+    joined with "|" if they are two or more literal words, else the
+    metavar (first element if a tuple), else the uppercase dest, as in
+    --help output.
     """
     values = getattr(action, "list_options_values", None)
     if values is not None:
         return values
     if action.choices:
-        return "|".join(str(c) for c in action.choices)
+        choices = _list_options_choices(action.choices)
+        if choices is not None:
+            return choices
     metavar = action.metavar
     if isinstance(metavar, tuple):
         metavar = metavar[0] if metavar else None
