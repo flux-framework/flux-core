@@ -76,11 +76,22 @@ To get the best completion:
 - Give each option value and positional argument a value description that
   says what it is, such as a type name from `TYPES`_ or a list of choices. In
   Python, this is the ``choices``, or else the ``metavar``, which defaults to
-  the destination name in uppercase. In C, it is the ``arginfo`` of the
-  option. RFC 54 defines the grammar of value descriptions.
+  the destination name in uppercase. The ``choices`` are used only if there
+  are at least two and at most 1024, and each is a word of lowercase
+  letters, digits, ``.``, ``_`` and ``-`` that starts with a letter or
+  digit. In C, it is the ``arginfo`` of the option.
+  RFC 54 defines the grammar of value descriptions.
+
+- To describe a value for completion differently than in ``--help``, for
+  example ``ACTIVE_USER`` for an option that ``--help`` shows as ``USER``,
+  pass ``values=`` to ``add_argument()`` of ``FluxArgumentParser`` in Python,
+  or call ``optparse_set_option_values()`` in C.
 
 - Use ``FILE`` or ``PATH`` for a file path. Completion offers file names for
-  no other value description.
+  no other value description. In Python, an argument with type
+  ``argparse.FileType`` or ``pathlib.Path`` and no ``metavar`` is described
+  as ``FILE``, or as ``DIR`` or ``DIRECTORY`` if that is its destination name
+  in uppercase.
 
 - If an argument holds a command line to run, give it the value description
   ``COMMAND`` and end the options there. In Python, use
@@ -124,6 +135,8 @@ Completion finds the values of type name ``NAME`` with the shell function
   * - ``QUEUE``
     - Queue names
   * - ``USER``, ``USERNAME``
+    - Users that the system lists, and users with active jobs
+  * - ``ACTIVE_USER``
     - Users with active jobs
   * - ``FILE``, ``FILENAME``, ``INFILE``, ``OUTFILE``, ``PATH``
     - File names
