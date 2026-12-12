@@ -13,6 +13,7 @@ import argparse
 import contextlib
 import enum
 import io
+import pathlib
 import unittest
 
 import subflux  # noqa: F401 - To set up PYTHONPATH
@@ -614,6 +615,23 @@ class TestListOptions(unittest.TestCase):
         self.assertIn("opt\t--over\targ\tN\t-\t-", lines)
         self.assertIn("opt\t--huge\targ\tN\t-\t-", lines)
 
+    def test_file_type(self):
+        """A file or path type without a metavar is FILE"""
+        p = FluxArgumentParser(prog="test")
+        p.add_argument("--out", type=argparse.FileType("w"))
+        p.add_argument("--conf", type=pathlib.Path)
+        p.add_argument("--log", type=pathlib.Path, metavar="LOGFILE")
+        p.add_argument("--dir", type=pathlib.Path)
+        p.add_argument("--one", type=pathlib.Path, choices=[pathlib.Path("a")])
+        p.add_argument("script", type=pathlib.PurePosixPath)
+        lines = self._list_options(p)
+        self.assertIn("opt\t--out\targ\tFILE\t-\t-", lines)
+        self.assertIn("opt\t--conf\targ\tFILE\t-\t-", lines)
+        self.assertIn("opt\t--log\targ\tLOGFILE\t-\t-", lines)
+        self.assertIn("opt\t--dir\targ\tDIR\t-\t-", lines)
+        # A single choice is not listed, so the type decides
+        self.assertIn("opt\t--one\targ\tFILE\t-\t-", lines)
+        self.assertIn("arg\tFILE\tone\t-\t-", lines)
 
     def test_values_set_type(self):
         """values sets TYPE, and --help still shows the metavar"""
