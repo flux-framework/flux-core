@@ -10,6 +10,7 @@
 
 import argparse
 import itertools
+import pathlib
 import re
 import sys
 
@@ -76,10 +77,18 @@ def _list_options_choices(choices):
     return "|".join(words)
 
 
+def _is_file_type(type_func):
+    """Return True if the argparse type function makes a file or path."""
+    return isinstance(type_func, argparse.FileType) or (
+        isinstance(type_func, type) and issubclass(type_func, pathlib.PurePath)
+    )
+
+
 def _list_options_type(action):
     """Return the TYPE field for an action: its values, else choices
     joined with "|" if they are two or more literal words, else the
-    metavar (first element if a tuple), else the uppercase dest, as in
+    metavar (first element if a tuple), else FILE for a file type whose
+    dest does not name a directory, else the uppercase dest, as in
     --help output.
     """
     values = getattr(action, "list_options_values", None)
@@ -94,7 +103,11 @@ def _list_options_type(action):
         metavar = metavar[0] if metavar else None
     if metavar is not None:
         return metavar
-    return action.dest.upper()
+    dest = action.dest.upper()
+    # A path named as a directory is still described as one
+    if _is_file_type(action.type) and dest not in ("DIR", "DIRECTORY"):
+        return "FILE"
+    return dest
 
 
 def _list_options_help(parser, action):
