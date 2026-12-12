@@ -654,6 +654,23 @@ class TestListOptions(unittest.TestCase):
         self.assertIn("opt\t--requires\targ\tCONS\t-\t-", lines)
         self.assertIn("opt\t--require\targ\tCONS\thidden\t-", lines)
 
+    def test_non_rfc54_option_strings_omitted(self):
+        """Option strings other than -x and --name are not written"""
+        p = FluxArgumentParser(prog="flux-demo")
+        p.add_argument("-msn", "--max-nodes", type=int, metavar="N")
+        p.add_argument("-xyz", type=int, metavar="N")
+        p.add_argument(
+            "--cores", hidden_aliases=("-mc",), type=int, metavar="N", help="cores"
+        )
+        lines = self._records(p, "opt")
+        self.assertIn("opt\t--max-nodes\targ\tN\t-\t-", lines)
+        self.assertIn("opt\t--cores\targ\tN\t-\tcores", lines)
+        self.assertFalse(any("-msn" in ln or "-xyz" in ln for ln in lines))
+        self.assertFalse(any("-mc" in ln for ln in lines))
+        # The omitted option strings still parse
+        args = p.parse_args(["-msn", "2", "-xyz=3", "-mc", "4"])
+        self.assertEqual((args.max_nodes, args.xyz, args.cores), (2, 3, 4))
+
     def test_list_options_itself_omitted(self):
         """--_list_options is not written"""
         lines = self._list_options(self._make_parser())
