@@ -51,13 +51,38 @@ ounit="${orphan}:${iname}"
 # so flux units on the host (or from other tests) cannot interfere.
 sys_glob="sys_glob=flux-t2422-nomatch-*"
 
+# To test system instance monitoring without privilege, sdexec is pointed
+# at the user instance through sdbus, and a stand-in housekeeping unit is
+# run there.  The PID keeps the name unique among parallel tests.
+hkunit="flux-housekeeping@t2422-$$.service"
+sys_user="sys_service=sdbus sys_glob=flux-housekeeping@t2422-$$*"
+
 recdir=$(pwd)/records
 
 cleanup "systemctl --user stop ${ounit}.service 2>/dev/null || :"
+cleanup "systemctl --user stop ${hkunit} 2>/dev/null || :"
 
 # Usage: online_stat
 online_stat() {
 	flux module stats sdexec | jq -e .online
+}
+# Usage: wait_for_sysunits COUNT
+wait_for_sysunits() {
+	retries=0
+	while ! flux module stats sdexec | jq -e ".sysunits | length == $1"; do
+		retries=$(($retries+1))
+		test $retries -eq 300 && return 1 # max 300 * 0.1s = 30s
+		sleep 0.1
+	done
+}
+# Usage: wait_for_dmesg PATTERN
+wait_for_dmesg() {
+	retries=0
+	while ! flux dmesg | grep -q "$1"; do
+		retries=$(($retries+1))
+		test $retries -eq 300 && return 1 # max 300 * 0.1s = 30s
+		sleep 0.1
+	done
 }
 # Usage: wait_for_ps_state LABEL STATE
 wait_for_ps_state() {
@@ -154,6 +179,55 @@ test_expect_success 'stopping the leftover brings the node online' '
 	online_stat &&
 	flux dmesg -H >dmesg2.out &&
 	grep "cleanup complete - node is online" dmesg2.out
+'
+test_expect_success 'sdexec fails to load if sys_service is not loaded' '
+	flux module remove sdexec &&
+	test_must_fail flux module load sdexec sys_service=nosuchservice
+'
+test_expect_success 'load sdexec monitoring "system" units on the user bus' '
+	flux module load sdexec $sys_user &&
+	run_timeout 30 $groups waitfor --count=1 sdexec.online &&
+	flux module stats sdexec | jq -e ".sysunits == []"
+'
+test_expect_success 'a housekeeping unit that starts later is listed' '
+	systemd-run --user --unit=${hkunit} --service-type=simple $sleep 300 &&
+	wait_for_sysunits 1 &&
+	flux module stats sdexec >stats1.json &&
+	jq -e ".sysunits[0].name == \"${hkunit}\"" stats1.json &&
+	jq -e ".sysunits[0].state == \"active.running\"" stats1.json
+'
+test_expect_success 'it does not take an online node offline' '
+	online_stat &&
+	jq -e ".strays == []" stats1.json
+'
+test_expect_success 'it is no longer listed once it stops' '
+	systemctl --user stop ${hkunit} &&
+	wait_for_sysunits 0
+'
+test_expect_success 'a housekeeping unit that is running holds the node' '
+	systemd-run --user --unit=${hkunit} --service-type=simple $sleep 300 &&
+	flux dmesg -C &&
+	flux module reload sdexec $sys_user &&
+	wait_for_sysunits 1 &&
+	test_must_fail online_stat
+'
+test_expect_success 'it is listed as a stray and logged' '
+	flux module stats sdexec | jq -e ".strays == [\"${hkunit}\"]" &&
+	flux dmesg -H >dmesg3.out &&
+	grep "${hkunit} needs cleanup" dmesg3.out
+'
+test_expect_success 'monitoring restarts when sdbus reconnects' '
+	flux dmesg -C &&
+	flux python -c "import flux; flux.Flux().rpc(\"sdbus.reconnect\").get()" &&
+	wait_for_dmesg "restarting system unit monitor" &&
+	wait_for_sysunits 1 &&
+	test_must_fail online_stat
+'
+test_expect_success 'stopping it brings the node online' '
+	systemctl --user stop ${hkunit} &&
+	run_timeout 30 $groups waitfor --count=1 sdexec.online &&
+	online_stat &&
+	flux module stats sdexec | jq -e ".sysunits == [] and .strays == []"
 '
 test_expect_success 'remove modules' '
 	flux module remove sdexec &&
