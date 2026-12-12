@@ -9,6 +9,7 @@
 ##############################################################
 
 import argparse
+import itertools
 import re
 import sys
 
@@ -51,15 +52,24 @@ def _list_options_record(*fields):
 # A literal word of the RFC 54 type grammar
 _LITERAL_WORD = re.compile(r"[a-z0-9][a-z0-9._-]*")
 
+# The most choices to list. A longer list, such as range(1, 65536), would
+# make a description too large to complete from quickly.
+_MAX_CHOICES = 1024
+
 
 def _list_options_choices(choices):
     """Return choices joined with "|", or None if a choice is not a
-    literal word, which RFC 54 cannot list. Return None also if there
-    are fewer than two, since RFC 54 reads a lone lowercase word as a
-    placeholder, not a literal.
+    literal word, which RFC 54 cannot list, or there are too many.
+    Return None also if there are fewer than two, since RFC 54 reads
+    a lone lowercase word as a placeholder, not a literal.
     """
-    words = [str(c) for c in choices]
-    if len(words) < 2:
+    try:
+        # Take one more than the most, to see if there are too many
+        words = [str(c) for c in itertools.islice(choices, _MAX_CHOICES + 1)]
+    except TypeError:
+        # A container that argparse can check, but not list
+        return None
+    if not 2 <= len(words) <= _MAX_CHOICES:
         return None
     if not all(_LITERAL_WORD.fullmatch(w) for w in words):
         return None
