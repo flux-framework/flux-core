@@ -93,6 +93,13 @@ def _first_line(text):
     return None
 
 
+def _rfc54_option(name):
+    """Return True if RFC 54 can describe option string name: -x or --name."""
+    if len(name) == 2:
+        return name[0] == "-" and name[1] != "-"
+    return name.startswith("--")
+
+
 def _short_first(option_strings):
     """Sort option strings so short ones (e.g. -x) come first."""
     return sorted(option_strings, key=lambda opt: len(opt) > 2)
@@ -162,8 +169,12 @@ class _ListOptionsAction(argparse.Action):
             else:
                 argtype = _list_options_type(action)
             hidden = action.help is argparse.SUPPRESS
-            visible = visible_option_strings(action)
-            aliases = [o for o in action.option_strings if o not in visible]
+            # RFC 54 describes only -x and --name option strings: leave
+            # out others, such as -foo, which still parse
+            strings = [o for o in action.option_strings if _rfc54_option(o)]
+            shown = visible_option_strings(action)
+            visible = [o for o in strings if o in shown]
+            aliases = [o for o in strings if o not in shown]
             for names, flags in (
                 (visible, "hidden" if hidden else None),
                 (aliases, "hidden"),
