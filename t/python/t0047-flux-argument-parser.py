@@ -595,6 +595,26 @@ class TestListOptions(unittest.TestCase):
         self.assertIn("opt\t--two\targ\tfast|slow\t-\t-", lines)
         self.assertIn("arg\tKIND\tone\t-\t-", lines)
 
+    def test_choices_too_many_or_unlisted(self):
+        """Too many choices, or choices that cannot be listed, are not"""
+
+        class Even:
+            def __contains__(self, value):
+                return value % 2 == 0
+
+        p = FluxArgumentParser(prog="test")
+        p.add_argument("--even", type=int, choices=Even(), metavar="N")
+        p.add_argument("--small", type=int, choices=range(1024))
+        p.add_argument("--over", type=int, choices=range(1025), metavar="N")
+        p.add_argument("--huge", type=int, choices=range(10**20), metavar="N")
+        lines = self._list_options(p)
+        self.assertIn("opt\t--even\targ\tN\t-\t-", lines)
+        small = "|".join(str(i) for i in range(1024))
+        self.assertIn("opt\t--small\targ\t" + small + "\t-\t-", lines)
+        self.assertIn("opt\t--over\targ\tN\t-\t-", lines)
+        self.assertIn("opt\t--huge\targ\tN\t-\t-", lines)
+
+
     def test_values_set_type(self):
         """values sets TYPE, and --help still shows the metavar"""
         p = FluxArgumentParser(prog="test")
