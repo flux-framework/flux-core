@@ -65,6 +65,14 @@ one per line. For example, a project named flux-greetings that provides
 
 To get the best completion:
 
+- Give each option a one-letter short option, such as ``-n``, a long option,
+  such as ``--nodes``, or both. Avoid an option with one dash and several
+  letters, such as ``-nodes``: by the POSIX Utility Syntax Guidelines, an
+  option name should be one character, and ``-nodes`` means
+  ``-n -o -d -e -s``. RFC 54 cannot describe such an option. Python's
+  ``argparse`` accepts it, but it is left out of the description, so
+  completion does not offer it.
+
 - Give each option value and positional argument a value description that
   says what it is, such as a type name from `TYPES`_ or a list of choices. In
   Python, this is the ``choices``, or else the ``metavar``, which defaults to
