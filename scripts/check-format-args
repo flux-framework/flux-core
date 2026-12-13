@@ -35,6 +35,8 @@
 #   - 'I'     requires a guaranteed-64-bit type (json_int_t, int64_t, ...)
 #   - 'long', 'size_t', ... have platform-dependent width and are flagged for
 #     both 'i' and 'I' as non-portable.
+#   - unpack targets for 'i'/'b' must be int-sized: bool, char and short
+#     are promoted to int when packed, but unpack stores a full int.
 
 import argparse
 import codecs
@@ -91,6 +93,13 @@ INT_BASES = {
     # POSIX types that are int-width on flux's supported platforms
     "pid_t", "__pid_t", "uid_t", "__uid_t", "gid_t", "__gid_t",
     "mode_t", "__mode_t",
+}
+# Narrower than int: valid as promoted pack arguments, but not as unpack
+# targets, since unpack stores a full int.
+NARROW_BASES = {
+    "_Bool", "bool", "char", "signed char", "unsigned char", "short",
+    "short int", "signed short", "unsigned short", "unsigned short int",
+    "int8_t", "uint8_t", "int16_t", "uint16_t",
 }
 LLONG_BASES = {
     "long long", "long long int", "signed long long", "unsigned long long",
@@ -357,6 +366,11 @@ def check_arg(kind, t, enum_types=None, const_val=None):
         return (depth == 0 and base in DOUBLE_BASES), ""
 
     if kind in ("INT_PTR", "LEN_INT_PTR"):
+        # Unpack writes a full int through the pointer, so the target must
+        # be int-sized. Narrow types (bool, char, short, ...) are int-width
+        # only as promoted pack arguments, not as unpack targets.
+        if depth == 1 and base in NARROW_BASES:
+            return False, "%s is narrower than int" % base
         return (isnull
                 or (depth == 1 and int_class(base, enum_types) == "int")), ""
 
