@@ -132,6 +132,7 @@ static int queue_apply (struct queue_ctx *qctx,
 {
     json_t *config = NULL;
     json_t *policy = NULL;
+    int stop_on_restart = qctx->stop_on_restart;
 
     /* N.B. all keys are optional, so unpack fails only on an internal
      * error such as out of memory.
@@ -140,11 +141,11 @@ static int queue_apply (struct queue_ctx *qctx,
                           error,
                           "{s?{s?b} s?o s?o}",
                           "job-manager",
-                            "stop-queues-on-restart",
-                              &qctx->stop_on_restart,
+                            "stop-queues-on-restart", &stop_on_restart,
                           "queues", &config,
                           "policy", &policy) < 0)
         return -1;
+    qctx->stop_on_restart = stop_on_restart;
     if (queues_configure (qctx->queues, config, error) < 0)
         return -1;
     /* Set after queues_configure() so a config that fails validation does
