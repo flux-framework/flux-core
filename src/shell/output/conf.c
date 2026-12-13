@@ -61,6 +61,7 @@ static int output_stream_getopts (flux_shell_t *shell,
                                   struct output_stream *stream)
 {
     const char *type = NULL;
+    int label = stream->label;
 
     if (flux_shell_getopt_unpack (shell,
                                   "output",
@@ -72,12 +73,13 @@ static int output_stream_getopts (flux_shell_t *shell,
                                   name,
                                    "type", &type,
                                    "path", &stream->template,
-                                   "label", &stream->label,
+                                   "label", &label,
                                    "buffer",
                                      "type", &stream->buffer_type) < 0) {
         shell_log_error ("failed to read %s output options", name);
         return -1;
     }
+    stream->label = label;
     if (stream->client_lwm < 0
         || stream->client_hwm < 0
         || stream->client_lwm >= stream->client_hwm) {
