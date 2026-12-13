@@ -298,7 +298,9 @@ _flux_spec_get()
     _flux_which
     key="$_flux_spec_flux"$'\t'"${FLUX_EXEC_PATH-}"$'\t'
     key+="${FLUX_EXEC_PATH_PREPEND-}"$'\t'"$*"
-    n=${#_flux_spec_cache[@]}
+    # An unset array has no length in a shell that sets -u
+    n=0
+    [[ -n ${_flux_spec_cache+set} ]] && n=${#_flux_spec_cache[@]}
     for ((i = 0; i < n; i += 2)); do
         if [[ ${_flux_spec_cache[i]} == "$key" ]]; then
             _flux_spec=${_flux_spec_cache[i+1]}
