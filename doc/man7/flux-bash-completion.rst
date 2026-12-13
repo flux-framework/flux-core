@@ -191,6 +191,13 @@ everywhere. For example, this ``types/LANG`` file completes every
 Likewise, a project that manages banks can install ``types/BANK``, so that the
 ``--bank=BANK`` option of :man1:`flux-submit` completes bank names.
 
+The variables that are set for a hook (see `HOOKS`_) are also set when
+``_flux_type_NAME`` is called, so the function can offer different values
+depending on the subcommand in ``_flux_chain``, or on the option in
+``_flux_opt``. For example, ``types/BANK`` could offer all banks to the
+subcommand that manages banks, and to :man1:`flux-submit` only the banks of
+the user.
+
 DROP-IN FILES
 =============
 
