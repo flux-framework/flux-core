@@ -1765,7 +1765,8 @@ void test_list_options (void)
                           "arg\tBLOBREF\tmany\tstopopts\t-\n",
                           "separate ellipsis");
     list_options_args_is ("key [key...]",
-                          "arg\tkey\tone\tstopopts\t-\narg\tkey\tmany\t-\t-\n",
+                          "arg\tkey\tone\tstopopts\t-\n"
+                          "arg\tkey\tmany\tstopopts\t-\n",
                           "one then many");
     list_options_args_is ("[module module...]",
                           "arg\tmodule\tmany\tstopopts\t-\n",
@@ -1801,7 +1802,7 @@ void test_list_options (void)
 
     list_options_args_is ("JOBID|URI [COMMAND [ARGS...]]",
                           "arg\tJOBID|URI\tone\tstopopts\t-\n"
-                          "arg\tCOMMAND\tmany\t-\t-\n",
+                          "arg\tCOMMAND\tmany\tstopopts\t-\n",
                           "nested brackets are one argument");
 }
 
