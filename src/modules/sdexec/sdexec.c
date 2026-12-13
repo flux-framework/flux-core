@@ -60,6 +60,8 @@
 #include "src/common/libsdexec/record.h"
 #include "src/common/libsdexec/list.h"
 
+#include "sysmon.h"
+
 #define MODULE_NAME "sdexec"
 
 /* Maximum number of bytes of a waitable background process's most recent
@@ -67,6 +69,11 @@
  * is dropped first once this cap is exceeded (see proc_retain_output()).
  */
 #define RETAINED_OUTPUT_MAX 8192
+
+/* Broker group this module joins once the node is clean (see
+ * online_check_cb()).
+ */
+static const char *online_group = "sdexec.online";
 
 struct sdexec_ctx {
     flux_t *h;
@@ -89,6 +96,11 @@ struct sdexec_ctx {
     flux_future_t *f_version; // user manager Version (see version_request())
     bool exec_wrap;     // work around systemd < 249 (see version_continuation())
     struct flux_msglist *deferred; // requests held until the sweep completes
+    struct sysmon *sysmon; // system instance flux units, or NULL
+    flux_watcher_t *online_check; // evaluates the online condition
+    flux_future_t *f_join; // groups.join response
+    bool online;        // joined the online group (see join_continuation())
+    bool blocked_logged; // units holding the node offline were logged
 };
 
 enum stop_timer_state {
@@ -129,6 +141,7 @@ struct sdproc {
     uint8_t request_done:1;  // no more responses on the exec_request
     uint8_t record_written:1; // a record exists for this unit
     uint8_t label_generated:1; // label was made up, not set by the client
+    uint8_t recovered:1;     // adopted by the startup sweep
 
     const flux_msg_t *waiter; // parked wait request, or NULL
     json_t *retained_output;  // bounded tail of bg output for wait response
@@ -2096,6 +2109,46 @@ static json_t *get_proc_stats (struct sdproc *proc)
     return o;
 }
 
+static bool sdproc_blocks_online (struct sdproc *proc);
+
+/* Build the list of unit names holding the node offline: recovered units
+ * that block online, and running flux units on the system instance.
+ * Empty once the node is online.
+ */
+static json_t *get_strays (struct sdexec_ctx *ctx, json_t *sysunits)
+{
+    json_t *strays;
+    struct sdproc *proc;
+    size_t index;
+    json_t *entry;
+
+    if (!(strays = json_array ()))
+        goto nomem;
+    if (ctx->online)
+        return strays;
+    proc = zlistx_first (ctx->procs);
+    while (proc) {
+        if (sdproc_blocks_online (proc)) {
+            const char *name = sdexec_unit_name (proc->unit);
+
+            if (json_array_append_new (strays, json_string (name)) < 0)
+                goto nomem;
+        }
+        proc = zlistx_next (ctx->procs);
+    }
+    json_array_foreach (sysunits, index, entry) {
+        json_t *name = json_object_get (entry, "name");
+
+        if (name && json_array_append (strays, name) < 0)
+            goto nomem;
+    }
+    return strays;
+nomem:
+    json_decref (strays);
+    errno = ENOMEM;
+    return NULL;
+}
+
 static void stats_cb (flux_t *h,
                       flux_msg_handler_t *mh,
                       const flux_msg_t *msg,
@@ -2103,6 +2156,8 @@ static void stats_cb (flux_t *h,
 {
     struct sdexec_ctx *ctx = arg;
     json_t *procs;
+    json_t *sysunits = NULL;
+    json_t *strays = NULL;
     struct sdproc *proc;
 
     if (!(procs = json_object ()))
@@ -2121,15 +2176,28 @@ static void stats_cb (flux_t *h,
         }
         proc = zlistx_next (ctx->procs);
     }
-    if (flux_respond_pack (h, msg, "{s:O}", "procs", procs) < 0)
+    if (!(sysunits = ctx->sysmon ? sysmon_stats (ctx->sysmon) : json_array ())
+        || !(strays = get_strays (ctx, sysunits)))
+        goto nomem;
+    if (flux_respond_pack (h,
+                           msg,
+                           "{s:O s:O s:b s:O}",
+                           "procs", procs,
+                           "sysunits", sysunits,
+                           "online", ctx->online,
+                           "strays", strays) < 0)
         flux_log_error (h, "error responding to stats-get request");
     json_decref (procs);
+    json_decref (sysunits);
+    json_decref (strays);
     return;
 nomem:
     errno = ENOMEM;
     if (flux_respond_error (h, msg, errno, NULL) < 0)
         flux_log_error (h, "error responding to stats-get request");
     json_decref (procs);
+    json_decref (sysunits);
+    json_decref (strays);
 }
 
 /* When a client (like flux-exec or job-exec) disconnects, send any running
@@ -2426,6 +2494,7 @@ static struct sdproc *sdproc_create_recovered (struct sdexec_ctx *ctx,
     proc->bg = bg;
     proc->waitable = waitable;
     proc->label_generated = label_generated;
+    proc->recovered = 1;
     /* No request message: the unit's "started" response went to a client of
      * the previous module instance, and no further response may be sent.
      */
@@ -2975,6 +3044,114 @@ static int sweep_start (struct sdexec_ctx *ctx)
     return sweep_request (ctx);
 }
 
+/* The node is online, that is, fit to be given new work, once nothing left
+ * over from before this module loaded is still running on it.  A unit
+ * recovered by the startup sweep that is running or stopping holds the node
+ * offline unless a client has attached a waiter to it, which is taken to
+ * mean the unit belongs to a job that has been reclaimed.  A flux unit still
+ * running on the system instance (housekeeping, prolog, epilog) also holds
+ * it offline.  Units started by this module never do.
+ *
+ * N.B. a client that reclaims recovered units must not wait for this node to
+ * come online before attaching its waiters, or neither will happen.
+ */
+static bool sdproc_blocks_online (struct sdproc *proc)
+{
+    if (!proc->recovered || proc->waiter)
+        return false;
+    switch (sdexec_unit_state (proc->unit)) {
+        case STATE_ACTIVATING:
+        case STATE_ACTIVE:
+        case STATE_DEACTIVATING:
+            return true;
+        case STATE_UNKNOWN:
+        case STATE_INACTIVE:
+        case STATE_FAILED:
+            break;
+    }
+    return false;
+}
+
+static int online_blocker_count (struct sdexec_ctx *ctx, bool log)
+{
+    struct sdproc *proc;
+    int count = 0;
+
+    proc = zlistx_first (ctx->procs);
+    while (proc) {
+        if (sdproc_blocks_online (proc)) {
+            if (log)
+                flux_log (ctx->h,
+                          LOG_ERR,
+                          "%s needs cleanup",
+                          sdexec_unit_name (proc->unit));
+            count++;
+        }
+        proc = zlistx_next (ctx->procs);
+    }
+    return count;
+}
+
+static void join_continuation (flux_future_t *f, void *arg)
+{
+    struct sdexec_ctx *ctx = arg;
+
+    if (flux_future_get (f, NULL) < 0) {
+        flux_log (ctx->h,
+                  LOG_ERR,
+                  "groups.join %s: %s",
+                  online_group,
+                  future_strerror (f, errno));
+        flux_reactor_stop_error (flux_get_reactor (ctx->h));
+        return;
+    }
+    ctx->online = true;
+}
+
+/* Called before the reactor blocks, i.e. after every handler of the loop
+ * iteration has run, until the node is online.  So any event that clears
+ * the last blocker is noticed without each one having to check.  Leaving
+ * the group is left to the groups module, which does it when this module
+ * disconnects.
+ */
+static void online_check_cb (flux_reactor_t *r,
+                             flux_watcher_t *w,
+                             int revents,
+                             void *arg)
+{
+    struct sdexec_ctx *ctx = arg;
+    int blockers;
+
+    if (!ctx->swept || ctx->tearing_down)
+        return;
+    /* Count first: the system instance check must not skip the logging of
+     * blocking units the one time it happens.
+     */
+    blockers = online_blocker_count (ctx, !ctx->blocked_logged);
+    if (blockers > 0 || (ctx->sysmon && !sysmon_is_clean (ctx->sysmon))) {
+        if (!ctx->blocked_logged) {
+            flux_log (ctx->h,
+                      LOG_ERR,
+                      "node is dirty until cleanup is complete");
+            ctx->blocked_logged = true;
+        }
+        return;
+    }
+    flux_watcher_stop (w);
+    if (ctx->blocked_logged)
+        flux_log (ctx->h, LOG_ERR, "cleanup complete - node is online");
+    if (!(ctx->f_join = flux_rpc_pack (ctx->h,
+                                       "groups.join",
+                                       FLUX_NODEID_ANY,
+                                       0,
+                                       "{s:s}",
+                                       "name", online_group))
+        || flux_future_then (ctx->f_join, -1, join_continuation, ctx) < 0) {
+        flux_log_error (ctx->h, "error sending groups.join request");
+        flux_reactor_stop_error (r);
+    }
+}
+
 static struct flux_msg_handler_spec htab[] = {
     { FLUX_MSGTYPE_REQUEST,
       "disconnect",
@@ -3068,6 +3245,9 @@ static void sdexec_ctx_destroy (struct sdexec_ctx *ctx)
         flux_future_destroy (ctx->f_sweep);
         flux_future_destroy (ctx->f_version);
         flux_watcher_destroy (ctx->sweep_timer);
+        sysmon_destroy (ctx->sysmon);
+        flux_watcher_destroy (ctx->online_check);
+        flux_future_destroy (ctx->f_join);
         free (ctx->sweep_suffix);
         free (ctx->record_dir);
         free (ctx);
@@ -3206,16 +3386,21 @@ error:
  * stats-get method.  N.B. sdbus handles its D-bus connect asynchronously
  * so stats-get should be responsive even if D-Bus is not.
  */
-static int sdbus_is_loaded (flux_t *h, uint32_t rank, flux_error_t *error)
+static int sdbus_is_loaded (flux_t *h,
+                            const char *service,
+                            uint32_t rank,
+                            flux_error_t *error)
 {
     flux_future_t *f;
+    char topic[256];
 
-    if (!(f = flux_rpc (h, "sdbus.stats-get", NULL, rank, 0))
+    snprintf (topic, sizeof (topic), "%s.stats-get", service);
+    if (!(f = flux_rpc (h, topic, NULL, rank, 0))
         || flux_rpc_get (f, NULL) < 0) {
         if (errno == ENOSYS)
-            errprintf (error, "sdbus module is not loaded");
+            errprintf (error, "%s module is not loaded", service);
         else
-            errprintf (error, "sdbus: %s", future_strerror (f, errno));
+            errprintf (error, "%s: %s", service, future_strerror (f, errno));
         flux_future_destroy (f);
         return -1;
     }
@@ -3237,10 +3422,47 @@ static int check_security_version (void)
     return 0;
 }
 
+/* Module options:
+ *   sys_glob=GLOB     restrict system instance monitoring to units matching
+ *                     GLOB (default "flux-*"), e.g. to isolate a test.
+ *   sys_service=NAME  monitor "system" units through sdbus instance NAME
+ *                     (default "sdbus-sys"), e.g. so a test can use the
+ *                     user instance.
+ */
+static int parse_args (int argc,
+                       char **argv,
+                       const char **sys_glob,
+                       const char **sys_service,
+                       flux_error_t *error)
+{
+    for (int i = 0; i < argc; i++) {
+        if (strstarts (argv[i], "sys_glob="))
+            *sys_glob = argv[i] + 9;
+        else if (strstarts (argv[i], "sys_service="))
+            *sys_service = argv[i] + 12;
+        else {
+            errprintf (error, "%s: unknown option", argv[i]);
+            errno = EINVAL;
+            return -1;
+        }
+    }
+    return 0;
+}
+
+/* An instance that was started as a job of another instance has the
+ * parent-uri attribute.  modprobe.toml uses the same test for sdbus-sys.
+ */
+static bool is_subinstance (flux_t *h)
+{
+    return flux_attr_get (h, "parent-uri") != NULL;
+}
+
 int mod_main (flux_t *h, int argc, char **argv)
 {
     struct sdexec_ctx *ctx;
     flux_error_t error;
+    const char *sys_glob = "flux-*";
+    const char *sys_service = "sdbus-sys";
     int rc = -1;
 
     /* sdexec launches work in transient Type=notify containers, but
@@ -3266,10 +3488,34 @@ int mod_main (flux_t *h, int argc, char **argv)
                                     ctx,
                                     &ctx->handlers) < 0)
         goto error;
-    if (sdbus_is_loaded (h, ctx->rank, &error) < 0) {
+    if (parse_args (argc, argv, &sys_glob, &sys_service, &error) < 0) {
         flux_log (h, LOG_ERR, "%s", error.text);
         goto error;
     }
+    if (sdbus_is_loaded (h, "sdbus", ctx->rank, &error) < 0) {
+        flux_log (h, LOG_ERR, "%s", error.text);
+        goto error;
+    }
+    /* Only the system instance runs flux units on the systemd system
+     * instance, so only it waits for them.  A subinstance on a shared node
+     * would otherwise wait for the units of other jobs.
+     */
+    if (!is_subinstance (h)) {
+        if (sdbus_is_loaded (h, sys_service, ctx->rank, &error) < 0
+            || !(ctx->sysmon = sysmon_create (h,
+                                              ctx->rank,
+                                              sys_service,
+                                              sys_glob,
+                                              &error))) {
+            flux_log (h, LOG_ERR, "%s", error.text);
+            goto error;
+        }
+    }
+    if (!(ctx->online_check = flux_prepare_watcher_create (flux_get_reactor (h),
+                                                           online_check_cb,
+                                                           ctx)))
+        goto error;
+    flux_watcher_start (ctx->online_check);
     if (sweep_start (ctx) < 0)
         goto error;
     if (flux_reactor_run (flux_get_reactor (h), 0) < 0) {

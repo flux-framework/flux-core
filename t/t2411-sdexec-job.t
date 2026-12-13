@@ -38,6 +38,10 @@ EOT
 
 test_under_flux 2 full --config-path=$(pwd)/config
 
+# Keep sdexec off the systemd system instance, and keep it from seeing
+# units of other tests.
+sysmon_opts="sys_service=sdbus sys_glob=flux-t2411-nomatch-*"
+
 flux exec flux setattr log-stderr-level 7
 
 sdexec="flux exec --service sdexec"
@@ -46,7 +50,7 @@ rkill="flux sproc kill -s sdexec"
 
 test_expect_success 'load sdbus,sdexec modules' '
 	flux exec flux module load sdbus &&
-	flux exec flux module load sdexec
+	flux exec flux module load sdexec $sysmon_opts
 '
 test_expect_success 'clear broker logs' '
         flux dmesg -C

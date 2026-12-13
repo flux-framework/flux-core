@@ -292,6 +292,49 @@ Because the stdio channels died with the previous module instance, no
 output can be retained for a recovered process: the ``wait`` response
 carries the exit status only.
 
+Holding the Node Offline
+========================
+
+A node must not be given new work while something left over from a
+previous broker is still running on it, for example job shells that
+job-exec could not kill, or a prolog stuck on a hung file system.  sdexec
+joins the ``sdexec.online`` broker group once the node is clean, and when
+systemd is enabled the resource module treats a rank as online only while
+it is a member of both ``sdexec.online`` and ``broker.online``.
+
+The node is clean once the startup sweep is complete and:
+
+- every recovered unit that is still running or stopping has a waiter.
+  A ``wait`` on a recovered unit is taken to mean that a job has reclaimed
+  it, so the node may come online while the job keeps running.  An
+  unclaimed leftover holds the node offline until it exits.
+- no ``flux-housekeeping``, ``flux-prolog``, or ``flux-epilog`` unit is
+  running on the systemd system instance.  These do not run through
+  sdexec, so sdexec monitors them through the ``sdbus-sys`` module.  Only
+  the system instance does this check, since only it runs these units.
+  An instance that was started as a job, which has the ``parent-uri``
+  broker attribute, skips it and does not load ``sdbus-sys``.
+
+Units started by this sdexec never hold the node offline.  Each blocking
+unit is logged as needing cleanup, and a message is logged when cleanup
+is complete.  While the node is held, :command:`flux resource status`
+reports it as ``dirty``, and the units holding it are listed in the
+``strays`` array of :command:`flux module stats sdexec` on that rank.
+Two module options are for testing: ``sys_glob`` restricts system
+instance monitoring to units matching a glob, and ``sys_service`` names
+the sdbus module used for it (default ``sdbus-sys``).
+
+sdexec does not leave the group on its own once it has joined.  The groups
+module removes it when sdexec disconnects, so a node whose sdexec is
+unloaded goes offline, and comes back once a new sdexec finds it clean.
+Leaving ``sdexec.online`` alone does not count as losing the rank, so an
+instance that shrinks when ranks are lost does not shrink across an sdexec
+reload.
+
+.. note::
+   A client that reclaims recovered units must not wait for the node to
+   come online before attaching its waiters, or neither will happen.
+
 ********************
 sdexec-mapper Module
 ********************

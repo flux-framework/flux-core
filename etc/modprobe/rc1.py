@@ -37,7 +37,6 @@ def setup(context):
             "sdbus",
             "sdbus-sys",
             "sdexec",
-            "sdmon",
             "resource",
             "job-manager",
             "job-list",

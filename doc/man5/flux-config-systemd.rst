@@ -14,7 +14,9 @@ KEYS
 
 enable (optional)
    Boolean value enables the ``sdbus`` and ``sdexec`` modules to be loaded.
-   (Default: ``false``).
+   When enabled, a node is not offered to the scheduler until ``sdexec`` has
+   verified that nothing left over from a previous broker, such as a job
+   shell or prolog, is still running on it.  (Default: ``false``).
 
 sdbus-debug (optional)
    Boolean value enables debug logging by the ``sdbus`` module.

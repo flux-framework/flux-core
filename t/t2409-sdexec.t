@@ -27,6 +27,10 @@ fi
 
 test_under_flux 2 minimal -Slog-stderr-level=1
 
+# Keep sdexec off the systemd system instance, and keep it from seeing
+# units of other tests.
+sysmon_opts="sys_service=sdbus sys_glob=flux-t2409-nomatch-*"
+
 sdexec="flux exec --service sdexec"
 lptest="flux lptest"
 rkill="flux sproc kill -s sdexec"
@@ -54,7 +58,7 @@ test_expect_success 'enable debug logging and a private record directory' '
 '
 test_expect_success 'load sdbus,sdexec modules' '
 	flux exec flux module load sdbus &&
-	flux exec flux module load sdexec
+	flux exec flux module load sdexec $sysmon_opts
 '
 # On systemd < 249, sdexec runs Type=exec commands through /bin/sh to work
 # around a systemd bug (see version_continuation() in sdexec.c), so a

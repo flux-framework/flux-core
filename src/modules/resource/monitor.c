@@ -17,16 +17,17 @@
  * the initial response to the request to watch broker.online cannot
  * be processed until the reactor runs.
  *
- * If systemd is enabled, also watch sdmon.online, and treat a rank as
- * online only while it is a member of both groups.  sdmon joins
- * sdmon.online once it has verified that the node has no running flux
- * systemd units, and leaves it (by disconnecting) when it is unloaded.
- * This guards against scheduling new work on a node that hasn't been
- * properly cleaned up.  sdmon is loaded early in rc1, so broker.online is
- * still needed to hold a rank back until its rc1 is complete.
+ * If systemd is enabled, also watch sdexec.online, and treat a rank as
+ * online only while it is a member of both groups.  sdexec joins
+ * sdexec.online once it has verified that nothing left over from a previous
+ * broker is still running on the node, and leaves it (by disconnecting)
+ * when it is unloaded.  This guards against scheduling new work on a node
+ * that hasn't been properly cleaned up, or that cannot run it.  sdexec is
+ * loaded early in rc1, so broker.online is still needed to hold a rank back
+ * until its rc1 is complete.
  *
  * A rank is "lost" only when it leaves broker.online.  A rank that merely
- * leaves sdmon.online, e.g. because sdmon was reloaded, goes offline but
+ * leaves sdexec.online, e.g. because sdexec was reloaded, goes offline but
  * can come back, so it must not cause an instance to shrink.
  *
  * Some synchronization notes:
@@ -65,8 +66,8 @@ struct monitor {
     flux_future_t *f_online;
     flux_future_t *f_gate;
     struct idset *online; // broker.online
-    struct idset *gate; // sdmon.online, or NULL if not watched
-    struct idset *dirty; // broker.online - sdmon.online
+    struct idset *gate; // sdexec.online, or NULL if not watched
+    struct idset *dirty; // broker.online - sdexec.online
     flux_future_t *f_torpid;
     struct idset *torpid;
     struct idset *up;
@@ -233,8 +234,8 @@ error:
 }
 
 /* Leader: Recompute monitor->up from broker.online and, if watched,
- * sdmon.online.  Posts online/offline events if the set changed.
- * Ranks leaving monitor->up are counted as lost only if sdmon.online is
+ * sdexec.online.  Posts online/offline events if the set changed.
+ * Ranks leaving monitor->up are counted as lost only if sdexec.online is
  * not watched, otherwise lost ranks are tracked from broker.online alone.
  *
  * Note: If post of join/leave event fails, an error is logged, but the
@@ -305,7 +306,7 @@ static int process_online_update (struct monitor *monitor, flux_future_t *f)
     return update_up (monitor);
 }
 
-/* Leader: Process an sdmon.online response.
+/* Leader: Process an sdexec.online response.
  */
 static int process_gate_update (struct monitor *monitor, flux_future_t *f)
 {
@@ -589,7 +590,7 @@ struct monitor *monitor_create (struct resource_ctx *ctx,
                 || !(monitor->dirty = idset_create (monitor->size, 0))
                 || !(monitor->f_gate =
                      initialize_group_monitor (monitor,
-                                               "sdmon.online",
+                                               "sdexec.online",
                                                process_gate_update)))
                 goto error;
         }

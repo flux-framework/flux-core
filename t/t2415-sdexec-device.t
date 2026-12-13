@@ -19,6 +19,10 @@ fi
 
 test_under_flux 1 minimal -Slog-stderr-level=1
 
+# Keep sdexec off the systemd system instance, and keep it from seeing
+# units of other tests.
+sysmon_opts="sys_service=sdbus sys_glob=flux-t2415-nomatch-*"
+
 sdexec="flux exec --service sdexec"
 # Capture full path: sdexec units may not inherit the build-tree PATH
 flux_cmd=$(command -v flux)
@@ -36,7 +40,7 @@ test_expect_success 'configure a private record directory' '
 '
 test_expect_success 'load sdbus,sdexec modules' '
 	flux exec flux module load sdbus &&
-	flux exec flux module load sdexec
+	flux exec flux module load sdexec $sysmon_opts
 '
 
 #

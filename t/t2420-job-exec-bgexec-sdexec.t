@@ -48,13 +48,17 @@ EOT
 
 test_under_flux 2 full --config-path=$(pwd)/config
 
+# Keep sdexec off the systemd system instance, and keep it from seeing
+# units of other tests.
+sysmon_opts="sys_service=sdbus sys_glob=flux-t2420-nomatch-*"
+
 # ---------------------------------------------------------------------------
 # Setup: load sdbus/sdexec on all ranks, confirm bgexec is selected
 # ---------------------------------------------------------------------------
 
 test_expect_success 'load sdbus,sdexec modules on all ranks' '
 	flux exec flux module load sdbus &&
-	flux exec flux module load sdexec
+	flux exec flux module load sdexec $sysmon_opts
 '
 test_expect_success 'job-exec selected method=bgexec from config' '
 	flux module stats job-exec \
