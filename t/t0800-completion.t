@@ -1779,6 +1779,7 @@ test_expect_success BASH4 'auto: completion works with set -u' '
     (
         export FLUX_EXEC_PATH_PREPEND=$FLUX_EXEC_PATH &&
         unset FLUX_EXEC_PATH FLUX_BASH_COMPLETION_PATH &&
+        unset _flux_spec_cache &&
         set -u &&
         run_completion "flux jobs --st" &&
         completion_has "--stats" &&
