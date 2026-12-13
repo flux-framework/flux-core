@@ -290,6 +290,25 @@ class _FluxArgumentGroup(argparse._ArgumentGroup):
         return group
 
 
+class _FluxSubParsersAction(argparse._SubParsersAction):
+    """SubParsersAction whose subcommand parsers accept abbreviated long
+    options if the parent parser does, unless add_parser() is passed
+    allow_abbrev.
+    """
+
+    # Set by FluxArgumentParser.add_subparsers()
+    flux_allow_abbrev = False
+
+    def add_parser(self, name, **kwargs):
+        # Pass allow_abbrev only to turn abbreviations on, so that a
+        # parser_class which is not a FluxArgumentParser is not given
+        # allow_abbrev=False, which on Python < 3.8 breaks short option
+        # concatenation.
+        if self.flux_allow_abbrev:
+            kwargs.setdefault("allow_abbrev", True)
+        return super().add_parser(name, **kwargs)
+
+
 class _FluxMutuallyExclusiveGroup(argparse._MutuallyExclusiveGroup):
     """MutuallyExclusiveGroup that supports hidden_aliases and values
     in add_argument().
@@ -301,6 +320,16 @@ class _FluxMutuallyExclusiveGroup(argparse._MutuallyExclusiveGroup):
 
 class FluxArgumentParser(argparse.ArgumentParser):
     """ArgumentParser with Flux defaults: allow_abbrev=False, FluxHelpFormatter.
+
+    Keyword arguments with a different meaning than in argparse:
+        allow_abbrev (bool): accept abbreviated long options, e.g. --queue
+            for --queues (default False). Short option concatenation
+            (-vvv, -n4) works either way. Unlike in argparse, parsers
+            made with add_subparsers().add_parser() inherit the setting
+            unless add_parser() is passed allow_abbrev itself. As in
+            argparse, an abbreviation that matches several option strings
+            is an error, even if they are one option and its
+            hidden_aliases, e.g. --que for --queue and --queues.
 
     Additional keyword arguments:
         raw_description (bool): preserve whitespace in description/epilog.
@@ -331,17 +360,25 @@ class FluxArgumentParser(argparse.ArgumentParser):
             "formatter_class",
             help_formatter(argwidth=argwidth, raw_description=raw_description),
         )
+        # Whether the caller asked for abbreviated long options. Parsers
+        # made by add_subparsers().add_parser() inherit it.
+        self._flux_allow_abbrev = bool(kwargs.get("allow_abbrev", False))
         if sys.version_info >= (3, 8):
             # allow_abbrev=False is safe on 3.8+: bpo-26967 moved the gate
             # inside _get_option_tuples so short-option concatenation (-vvv,
             # -n4) still works.
-            kwargs.setdefault("allow_abbrev", False)
-        # else: leave allow_abbrev at its default (True) so _parse_optional
-        # still reaches _get_option_tuples (needed for short-option
-        # concatenation on 3.6/3.7); long-option abbreviations are disabled
-        # instead by the _get_option_tuples override below (bpo-26967 backport).
+            kwargs["allow_abbrev"] = self._flux_allow_abbrev
+        else:
+            # Pass allow_abbrev=True to argparse even if the caller passed
+            # False, so _parse_optional still reaches _get_option_tuples
+            # (needed for short-option concatenation on 3.6/3.7). Long-option
+            # abbreviations are disabled instead by the _get_option_tuples
+            # override below (bpo-26967 backport) unless the caller asked
+            # for them.
+            kwargs["allow_abbrev"] = True
         super().__init__(*args, **kwargs)
         self.posix = posix
+        self.register("action", "parsers", _FluxSubParsersAction)
         # Hidden option for shell completion (RFC 54). A parents= parser
         # may have added it already.
         if (
@@ -359,14 +396,27 @@ class FluxArgumentParser(argparse.ArgumentParser):
             # _get_option_tuples call in _parse_optional, breaking -vvv/-n4.
             # Instead we leave allow_abbrev=True and intercept here: for long
             # options (starting with two prefix chars) return [] to suppress
-            # abbreviation matching; for short options fall through to super()
+            # abbreviation matching, unless the caller passed
+            # allow_abbrev=True; for short options fall through to super()
             # so concatenation works normally.
             # 3.6/3.7 are frozen/EOL so this private-method override cannot
             # drift. Verified against the real CPython 3.6 argparse.py.
             chars = self.prefix_chars
-            if option_string[0] in chars and option_string[1] in chars:
+            if (
+                not self._flux_allow_abbrev
+                and option_string[0] in chars
+                and option_string[1] in chars
+            ):
                 return []
             return super()._get_option_tuples(option_string)
+
+    def add_subparsers(self, **kwargs):
+        action = super().add_subparsers(**kwargs)
+        # Subcommand parsers inherit allow_abbrev (see _FluxSubParsersAction).
+        # An action class passed with action= may not be one.
+        if isinstance(action, _FluxSubParsersAction):
+            action.flux_allow_abbrev = self._flux_allow_abbrev
+        return action
 
     def add_argument(self, *args, hidden_aliases=(), **kwargs):
         return _add_with_hidden(super(), *args, hidden_aliases=hidden_aliases, **kwargs)
@@ -418,6 +468,20 @@ class FluxArgumentParser(argparse.ArgumentParser):
                 break
         return action if pos == len(arg) else None
 
+    def _abbrev_action(self, arg):
+        """Return the action of the long option that arg abbreviates, or
+        None if it abbreviates none or more than one. An ambiguous
+        abbreviation is reported when the options are parsed.
+        """
+        actions = {
+            id(action): action
+            for option, action in self._option_string_actions.items()
+            if option.startswith(arg)
+        }
+        if len(actions) == 1:
+            return actions.popitem()[1]
+        return None
+
     def _split_posix(self, arg_strings):
         """Split arg_strings at the first non-option into (options, positionals).
 
@@ -455,6 +519,8 @@ class FluxArgumentParser(argparse.ArgumentParser):
             if is_long and "=" in arg:
                 continue  # value embedded in this token, no next arg consumed
             action = self._option_string_actions.get(arg)
+            if action is None and is_long and self._flux_allow_abbrev:
+                action = self._abbrev_action(arg)
             if action is None and not is_long:
                 action = self._last_bundled_action(arg)
             if action is not None:
