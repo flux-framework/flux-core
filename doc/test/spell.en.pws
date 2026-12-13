@@ -1307,3 +1307,6 @@ argparse
 metavar
 nargs
 POSIXLY
+FileType
+pathlib
+FluxArgumentParser

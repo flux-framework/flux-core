@@ -22,7 +22,7 @@ import os
 import subprocess
 import sys
 
-from flux.cli.argparse import FluxArgumentParser
+from flux.cli.argparse import FluxArgumentParser, _rfc54_option
 
 FIELDS = {"version": 2, "usage": 2, "opt": 6, "arg": 5, "subcmd": 4}
 FLAGS = {"opt": ("hidden",), "arg": ("stopopts",), "subcmd": ("noopts", "hidden")}
@@ -49,10 +49,7 @@ def _check_option_names(names, seen, result):
     for name in names:
         if name == "--_list_options":
             result.errors.append("--_list_options has an option record")
-        elif not (
-            (len(name) == 2 and name[0] == "-" and name[1] != "-")
-            or (len(name) > 2 and name.startswith("--"))
-        ):
+        elif not _rfc54_option(name):
             result.errors.append(f"invalid option string '{name}'")
         if name in seen:
             result.errors.append(f"option string {name} appears more than once")

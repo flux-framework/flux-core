@@ -1116,6 +1116,15 @@ test_expect_success BASH4 'auto: stopopts: words after COMMAND complete for it' 
         completion_is "offset=3:hostname"
     )
 '
+test_expect_success BASH4 'auto: stopopts: words after flux proxy URI COMMAND complete for it' '
+    (
+        _comp_command_offset() {
+            COMPREPLY=("offset=$1:${COMP_WORDS[$1]}")
+        } &&
+        run_completion "flux proxy local : ///tmp/x hostname -" &&
+        completion_is "offset=5:hostname"
+    )
+'
 test_expect_success 'python: words after python complete for python' '
     py=python &&
     if type -P python3 >/dev/null; then py=python3; fi &&
@@ -1248,10 +1257,27 @@ test_expect_success BASH4 'auto: a value given to an option is still offered' '
     run_completion "flux autotest list -u $JOBID_REGULAR " &&
     completion_has "$JOBID_REGULAR"
 '
-test_expect_success BASH4 'auto: USER completes users with active jobs' '
+test_expect_success BASH4 'auto: USER completes listed and active users' '
     run_completion "flux autotest list --user=" &&
     completion_has "$(id -un)" &&
+    completion_has root &&
     test $(grep -cxF "$(id -un)" "$COMP_OUT") -eq 1
+'
+test_expect_success BASH4 'auto: USER completes active users that are not listed' '
+    (
+        # Simulate a system that does not list its users
+        compgen() { [[ $1 == -u ]] || builtin compgen "$@"; } &&
+        run_completion "flux autotest list --user="
+    ) &&
+    completion_is "$(id -un)"
+'
+test_expect_success BASH4 'auto: ACTIVE_USER completes only users with active jobs' '
+    run_completion "flux cancel --user=" &&
+    completion_has "$(id -un)" &&
+    completion_has all &&
+    if test "$(id -un)" != root; then
+        completion_lacks root
+    fi
 '
 test_expect_success BASH4 'auto: nested subcommand completes options and values' '
     run_completion "flux autotest db get --" &&
@@ -1544,6 +1570,19 @@ test_expect_success BASH4 'auto: types/ drop-in file completes a new type' '
     completion_has "gizmo" &&
     test "$widget_loaded" -eq 1
 '
+test_expect_success BASH4 'auto: a type function sees the variables of a hook' '
+    (
+        _flux_type_WIDGET() {
+            local IFS=/
+            COMPREPLY+=("chain=${_flux_chain[*]}" "opt=$_flux_opt" \
+                        "argn=$_flux_argn")
+        } &&
+        run_completion "flux autotest --widget " &&
+        completion_is "chain=autotest" "opt=--widget" "argn=" &&
+        run_completion "flux autotest db get " &&
+        completion_is "chain=autotest/db/get" "opt=" "argn=0"
+    )
+'
 test_expect_success BASH4 'auto: missing types/ file is searched for once' '
     mkdir -p dropin-types/types &&
     run_completion "flux autotest --name " &&
@@ -1762,6 +1801,7 @@ test_expect_success BASH4 'auto: completion works with set -u' '
     (
         export FLUX_EXEC_PATH_PREPEND=$FLUX_EXEC_PATH &&
         unset FLUX_EXEC_PATH FLUX_BASH_COMPLETION_PATH &&
+        unset _flux_spec_cache &&
         set -u &&
         run_completion "flux jobs --st" &&
         completion_has "--stats" &&

@@ -11,7 +11,9 @@
 
 import argparse
 import contextlib
+import enum
 import io
+import pathlib
 import unittest
 
 import subflux  # noqa: F401 - To set up PYTHONPATH
@@ -64,6 +66,146 @@ class TestFluxArgumentParser(unittest.TestCase):
         sub.add_argument("--foo-bar")
         with self.assertRaises(SystemExit):
             p.parse_args(["run", "--foo"])
+
+
+class TestAllowAbbrev(unittest.TestCase):
+    """Tests for allow_abbrev=True"""
+
+    def _make_parser(self, **kwargs):
+        p = FluxArgumentParser(prog="test", **kwargs)
+        p.add_argument("-v", "--verbose", action="count", default=0)
+        p.add_argument("-n", "--ntasks", type=int, default=1)
+        p.add_argument("--queues")
+        p.add_argument("--quiet", action="store_true")
+        return p
+
+    def _assert_rejected(self, parser, args):
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as cm:
+                parser.parse_args(args)
+        self.assertEqual(cm.exception.code, 2)
+
+    def test_default_rejects_abbrev(self):
+        """By default an abbreviated long option is rejected"""
+        self._assert_rejected(self._make_parser(), ["--queue=x"])
+        self._assert_rejected(self._make_parser(), ["--queue", "x"])
+
+    def test_false_rejects_abbrev(self):
+        """allow_abbrev=False rejects an abbreviated long option"""
+        p = self._make_parser(allow_abbrev=False)
+        self._assert_rejected(p, ["--queue=x"])
+
+    def test_true_accepts_abbrev(self):
+        """allow_abbrev=True accepts an abbreviated long option"""
+        p = self._make_parser(allow_abbrev=True)
+        self.assertEqual(p.parse_args(["--queue=x"]).queues, "x")
+        self.assertEqual(p.parse_args(["--queue", "x"]).queues, "x")
+        self.assertEqual(p.parse_args(["--queues", "x"]).queues, "x")
+        self.assertTrue(p.parse_args(["--qui"]).quiet)
+
+    def test_ambiguous_abbrev(self):
+        """An ambiguous abbreviation is an error with allow_abbrev=True"""
+        p = self._make_parser(allow_abbrev=True)
+        self._assert_rejected(p, ["--qu", "x"])
+
+    def test_short_concatenation(self):
+        """-vvv and -n4 work with allow_abbrev=True and without"""
+        for kwargs in ({}, {"allow_abbrev": True}, {"allow_abbrev": False}):
+            args = self._make_parser(**kwargs).parse_args(["-vvv", "-n4"])
+            self.assertEqual(args.verbose, 3, kwargs)
+            self.assertEqual(args.ntasks, 4, kwargs)
+
+    def _add_subcommand(self, subs, name, **kwargs):
+        sub = subs.add_parser(name, **kwargs)
+        sub.add_argument("--queues")
+        return sub
+
+    def test_subparser_inherits_true(self):
+        """A subcommand parser inherits allow_abbrev=True"""
+        p = FluxArgumentParser(prog="test", allow_abbrev=True)
+        subs = p.add_subparsers(dest="cmd")
+        self._add_subcommand(subs, "run", aliases=["r"], help="Run")
+        self.assertEqual(p.parse_args(["run", "--queue=x"]).queues, "x")
+        self.assertEqual(p.parse_args(["r", "--queue", "x"]).queues, "x")
+
+    def test_subparser_override_false(self):
+        """add_parser(allow_abbrev=False) under a True parent rejects"""
+        p = FluxArgumentParser(prog="test", allow_abbrev=True)
+        subs = p.add_subparsers(dest="cmd")
+        self._add_subcommand(subs, "run", allow_abbrev=False)
+        self._assert_rejected(p, ["run", "--queue=x"])
+
+    def test_subparser_override_true(self):
+        """add_parser(allow_abbrev=True) under a default parent accepts"""
+        p = FluxArgumentParser(prog="test")
+        subs = p.add_subparsers(dest="cmd")
+        self._add_subcommand(subs, "run", allow_abbrev=True)
+        self.assertEqual(p.parse_args(["run", "--queue=x"]).queues, "x")
+
+    def test_subparser_default_rejects(self):
+        """A subcommand of a default parent rejects an abbreviation"""
+        p = FluxArgumentParser(prog="test")
+        subs = p.add_subparsers(dest="cmd")
+        self._add_subcommand(subs, "run")
+        self._assert_rejected(p, ["run", "--queue=x"])
+
+    def test_nested_subparser_inherits(self):
+        """A subcommand of a subcommand inherits allow_abbrev=True"""
+        p = FluxArgumentParser(prog="test", allow_abbrev=True)
+        subs = p.add_subparsers(dest="cmd")
+        sub = subs.add_parser("bank")
+        subsubs = sub.add_subparsers(dest="subcmd")
+        self._add_subcommand(subsubs, "add")
+        args = p.parse_args(["bank", "add", "--queue=x"])
+        self.assertEqual(args.queues, "x")
+
+    def test_subparser_is_subparsers_action(self):
+        """add_subparsers() still returns an argparse._SubParsersAction"""
+        p = FluxArgumentParser(prog="test", allow_abbrev=True)
+        subs = p.add_subparsers(dest="cmd")
+        self.assertIsInstance(subs, argparse._SubParsersAction)
+
+    def test_subparser_plain_parser_class(self):
+        """A plain argparse parser_class works under either setting"""
+        for allow_abbrev in (False, True):
+            p = FluxArgumentParser(prog="test", allow_abbrev=allow_abbrev)
+            subs = p.add_subparsers(dest="cmd", parser_class=argparse.ArgumentParser)
+            sub = self._add_subcommand(subs, "run")
+            self.assertNotIsInstance(sub, FluxArgumentParser)
+            self.assertEqual(p.parse_args(["run", "--queues=x"]).queues, "x")
+
+    def _list_options(self, parser, args):
+        out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+        with contextlib.redirect_stdout(out):
+            with self.assertRaises(SystemExit) as cm:
+                parser.parse_args(args + ["--_list_options"])
+        self.assertEqual(cm.exception.code, 0)
+        return out.buffer.getvalue().decode("utf-8")
+
+    def test_list_options_unchanged(self):
+        """--_list_options output is the same with allow_abbrev=True"""
+        for args in ([], ["run"]):
+            output = []
+            for kwargs in ({}, {"allow_abbrev": True}):
+                p = self._make_parser(**kwargs)
+                subs = p.add_subparsers(dest="cmd")
+                self._add_subcommand(subs, "run", help="Run")
+                output.append(self._list_options(p, args))
+            self.assertEqual(output[0], output[1], args)
+            self.assertIn("opt\t--queues\targ\t", output[1])
+
+    def test_posix(self):
+        """posix=True with allow_abbrev=True stops at the first positional"""
+        p = self._make_parser(posix=True, allow_abbrev=True)
+        p.add_argument("command", nargs=argparse.REMAINDER)
+        args = p.parse_args(["--queue", "x", "--nt=2", "cmd", "--queue", "y"])
+        self.assertEqual(args.queues, "x")
+        self.assertEqual(args.ntasks, 2)
+        self.assertEqual(args.command, ["cmd", "--queue", "y"])
+        args = p.parse_args(["--nt", "2", "-vv", "cmd", "-v"])
+        self.assertEqual(args.ntasks, 2)
+        self.assertEqual(args.verbose, 2)
+        self.assertEqual(args.command, ["cmd", "-v"])
 
 
 class TestHiddenAliases(unittest.TestCase):
@@ -559,6 +701,78 @@ class TestListOptions(unittest.TestCase):
         self.assertIn("opt\t--mode\targ\ta|b\t-\t-", lines)
         self.assertIn("arg\tx|y\tone\t-\t-", lines)
 
+    def test_choices_not_literal_words(self):
+        """Choices that are not literal words are not listed"""
+
+        class Color(enum.Enum):
+            RED = "red"
+            BLUE = "blue"
+
+        p = FluxArgumentParser(prog="test")
+        p.add_argument("--level", choices=["DEBUG", "INFO"])
+        p.add_argument("--sep", choices=["a b", "c|d", "a\n"], metavar="SEP")
+        p.add_argument("--color", type=Color, choices=list(Color))
+        p.add_argument("--num", type=int, choices=range(1, 4))
+        lines = self._list_options(p)
+        self.assertIn("opt\t--level\targ\tLEVEL\t-\t-", lines)
+        self.assertIn("opt\t--sep\targ\tSEP\t-\t-", lines)
+        self.assertIn("opt\t--color\targ\tCOLOR\t-\t-", lines)
+        self.assertIn("opt\t--num\targ\t1|2|3\t-\t-", lines)
+
+    def test_choices_fewer_than_two(self):
+        """Fewer than two choices are not listed, since RFC 54 reads a
+        lone lowercase word as a placeholder
+        """
+        p = FluxArgumentParser(prog="test")
+        p.add_argument("--mode", choices=["fast"], metavar="MODE")
+        p.add_argument("--speed", choices=["fast"])
+        p.add_argument("--none", choices=[])
+        p.add_argument("--two", choices=["fast", "slow"])
+        p.add_argument("kind", choices=["one"])
+        lines = self._list_options(p)
+        self.assertIn("opt\t--mode\targ\tMODE\t-\t-", lines)
+        self.assertIn("opt\t--speed\targ\tSPEED\t-\t-", lines)
+        self.assertIn("opt\t--none\targ\tNONE\t-\t-", lines)
+        self.assertIn("opt\t--two\targ\tfast|slow\t-\t-", lines)
+        self.assertIn("arg\tKIND\tone\t-\t-", lines)
+
+    def test_choices_too_many_or_unlisted(self):
+        """Too many choices, or choices that cannot be listed, are not"""
+
+        class Even:
+            def __contains__(self, value):
+                return value % 2 == 0
+
+        p = FluxArgumentParser(prog="test")
+        p.add_argument("--even", type=int, choices=Even(), metavar="N")
+        p.add_argument("--small", type=int, choices=range(1024))
+        p.add_argument("--over", type=int, choices=range(1025), metavar="N")
+        p.add_argument("--huge", type=int, choices=range(10**20), metavar="N")
+        lines = self._list_options(p)
+        self.assertIn("opt\t--even\targ\tN\t-\t-", lines)
+        small = "|".join(str(i) for i in range(1024))
+        self.assertIn("opt\t--small\targ\t" + small + "\t-\t-", lines)
+        self.assertIn("opt\t--over\targ\tN\t-\t-", lines)
+        self.assertIn("opt\t--huge\targ\tN\t-\t-", lines)
+
+    def test_file_type(self):
+        """A file or path type without a metavar is FILE"""
+        p = FluxArgumentParser(prog="test")
+        p.add_argument("--out", type=argparse.FileType("w"))
+        p.add_argument("--conf", type=pathlib.Path)
+        p.add_argument("--log", type=pathlib.Path, metavar="LOGFILE")
+        p.add_argument("--dir", type=pathlib.Path)
+        p.add_argument("--one", type=pathlib.Path, choices=[pathlib.Path("a")])
+        p.add_argument("script", type=pathlib.PurePosixPath)
+        lines = self._list_options(p)
+        self.assertIn("opt\t--out\targ\tFILE\t-\t-", lines)
+        self.assertIn("opt\t--conf\targ\tFILE\t-\t-", lines)
+        self.assertIn("opt\t--log\targ\tLOGFILE\t-\t-", lines)
+        self.assertIn("opt\t--dir\targ\tDIR\t-\t-", lines)
+        # A single choice is not listed, so the type decides
+        self.assertIn("opt\t--one\targ\tFILE\t-\t-", lines)
+        self.assertIn("arg\tFILE\tone\t-\t-", lines)
+
     def test_values_set_type(self):
         """values sets TYPE, and --help still shows the metavar"""
         p = FluxArgumentParser(prog="test")
@@ -653,6 +867,23 @@ class TestListOptions(unittest.TestCase):
         lines = self._list_options(self._make_parser())
         self.assertIn("opt\t--requires\targ\tCONS\t-\t-", lines)
         self.assertIn("opt\t--require\targ\tCONS\thidden\t-", lines)
+
+    def test_non_rfc54_option_strings_omitted(self):
+        """Option strings other than -x and --name are not written"""
+        p = FluxArgumentParser(prog="flux-demo")
+        p.add_argument("-msn", "--max-nodes", type=int, metavar="N")
+        p.add_argument("-xyz", type=int, metavar="N")
+        p.add_argument(
+            "--cores", hidden_aliases=("-mc",), type=int, metavar="N", help="cores"
+        )
+        lines = self._records(p, "opt")
+        self.assertIn("opt\t--max-nodes\targ\tN\t-\t-", lines)
+        self.assertIn("opt\t--cores\targ\tN\t-\tcores", lines)
+        self.assertFalse(any("-msn" in ln or "-xyz" in ln for ln in lines))
+        self.assertFalse(any("-mc" in ln for ln in lines))
+        # The omitted option strings still parse
+        args = p.parse_args(["-msn", "2", "-xyz=3", "-mc", "4"])
+        self.assertEqual((args.max_nodes, args.xyz, args.cores), (2, 3, 4))
 
     def test_list_options_itself_omitted(self):
         """--_list_options is not written"""

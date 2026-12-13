@@ -1765,7 +1765,8 @@ void test_list_options (void)
                           "arg\tBLOBREF\tmany\tstopopts\t-\n",
                           "separate ellipsis");
     list_options_args_is ("key [key...]",
-                          "arg\tkey\tone\tstopopts\t-\narg\tkey\tmany\t-\t-\n",
+                          "arg\tkey\tone\tstopopts\t-\n"
+                          "arg\tkey\tmany\tstopopts\t-\n",
                           "one then many");
     list_options_args_is ("[module module...]",
                           "arg\tmodule\tmany\tstopopts\t-\n",
@@ -1801,8 +1802,47 @@ void test_list_options (void)
 
     list_options_args_is ("JOBID|URI [COMMAND [ARGS...]]",
                           "arg\tJOBID|URI\tone\tstopopts\t-\n"
-                          "arg\tCOMMAND\tmany\t-\t-\n",
+                          "arg\tCOMMAND\tmany\tstopopts\t-\n",
                           "nested brackets are one argument");
+    list_options_args_is ("URI [COMMAND...]",
+                          "arg\tURI\tone\tstopopts\t-\n"
+                          "arg\tCOMMAND\tmany\tstopopts\t-\n",
+                          "a last argument that repeats is flagged stopopts");
+    list_options_args_is ("KEY... DST",
+                          "arg\tKEY\tmany\tstopopts\t-\n"
+                          "arg\tDST\tone\t-\t-\n",
+                          "a last argument that does not repeat is not");
+    list_options_args_is ("SRC... [OPTIONS]",
+                          "arg\tSRC\tmany\tstopopts\t-\n",
+                          "a repeating argument before options");
+    list_options_args_is ("SRC DST... [OPTIONS]",
+                          "arg\tSRC\tone\tstopopts\t-\n"
+                          "arg\tDST\tmany\tstopopts\t-\n",
+                          "a last repeating argument before options");
+    list_options_args_is ("SRC DST... [-v] --flag",
+                          "arg\tSRC\tone\tstopopts\t-\n"
+                          "arg\tDST\tmany\tstopopts\t-\n",
+                          "a last repeating argument before option words");
+    list_options_args_is ("A B... C",
+                          "arg\tA\tone\tstopopts\t-\n"
+                          "arg\tB\tmany\t-\t-\n"
+                          "arg\tC\tone\t-\t-\n",
+                          "a repeating argument that is not last");
+    list_options_args_is ("[OPTIONS] KEY...",
+                          "arg\tKEY\tmany\tstopopts\t-\n",
+                          "options before a repeating argument");
+    list_options_args_is ("[OPTIONS] SRC KEY...",
+                          "arg\tSRC\tone\tstopopts\t-\n"
+                          "arg\tKEY\tmany\tstopopts\t-\n",
+                          "options before the arguments");
+    list_options_args_is ("SRC DST [OPTIONS]",
+                          "arg\tSRC\tone\tstopopts\t-\n"
+                          "arg\tDST\tone\t-\t-\n",
+                          "a last argument that does not repeat before options");
+    list_options_args_is ("SRC DST [-v] ...",
+                          "arg\tSRC\tone\tstopopts\t-\n"
+                          "arg\tDST\tone\t-\t-\n",
+                          "an ellipsis after an option word is ignored");
 }
 
 /* Reproduce the example descriptions in RFC 54 exactly, except the
@@ -1930,7 +1970,7 @@ void test_option_values (void)
 
 int main (int argc, char *argv[])
 {
-    plan (373);
+    plan (383);
 
     test_convenience_accessors (); /* 60 tests */
     test_usage_output (); /* 46 tests */

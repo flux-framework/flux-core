@@ -65,14 +65,40 @@ one per line. For example, a project named flux-greetings that provides
 
 To get the best completion:
 
+- Give each option a one-letter short option, such as ``-n``, a long option,
+  such as ``--nodes``, or both. Avoid an option with one dash and several
+  letters, such as ``-nodes``: by the POSIX Utility Syntax Guidelines, an
+  option name should be one character, and ``-nodes`` means
+  ``-n -o -d -e -s``. RFC 54 cannot describe such an option. Python's
+  ``argparse`` accepts it, but it is left out of the description, so
+  completion does not offer it.
+
+- Completion always offers full option names. If a parser accepts an
+  abbreviated long option, such as ``--queue`` for ``--queues`` with
+  ``allow_abbrev=True`` in Python, completion does not recognize it on the
+  command line. With its value in the same word, as in ``--queue=x``, this
+  does no harm, but with its value in the next word, as in ``--queue x``,
+  later words of the line may be completed wrongly.
+
 - Give each option value and positional argument a value description that
   says what it is, such as a type name from `TYPES`_ or a list of choices. In
   Python, this is the ``choices``, or else the ``metavar``, which defaults to
-  the destination name in uppercase. In C, it is the ``arginfo`` of the
-  option. RFC 54 defines the grammar of value descriptions.
+  the destination name in uppercase. The ``choices`` are used only if there
+  are at least two and at most 1024, and each is a word of lowercase
+  letters, digits, ``.``, ``_`` and ``-`` that starts with a letter or
+  digit. In C, it is the ``arginfo`` of the option.
+  RFC 54 defines the grammar of value descriptions.
+
+- To describe a value for completion differently than in ``--help``, for
+  example ``ACTIVE_USER`` for an option that ``--help`` shows as ``USER``,
+  pass ``values=`` to ``add_argument()`` of ``FluxArgumentParser`` in Python,
+  or call ``optparse_set_option_values()`` in C.
 
 - Use ``FILE`` or ``PATH`` for a file path. Completion offers file names for
-  no other value description.
+  no other value description. In Python, an argument with type
+  ``argparse.FileType`` or ``pathlib.Path`` and no ``metavar`` is described
+  as ``FILE``, or as ``DIR`` or ``DIRECTORY`` if that is its destination name
+  in uppercase.
 
 - If an argument holds a command line to run, give it the value description
   ``COMMAND`` and end the options there. In Python, use
@@ -116,6 +142,8 @@ Completion finds the values of type name ``NAME`` with the shell function
   * - ``QUEUE``
     - Queue names
   * - ``USER``, ``USERNAME``
+    - Users that the system lists, and users with active jobs
+  * - ``ACTIVE_USER``
     - Users with active jobs
   * - ``FILE``, ``FILENAME``, ``INFILE``, ``OUTFILE``, ``PATH``
     - File names
@@ -162,6 +190,13 @@ everywhere. For example, this ``types/LANG`` file completes every
 
 Likewise, a project that manages banks can install ``types/BANK``, so that the
 ``--bank=BANK`` option of :man1:`flux-submit` completes bank names.
+
+The variables that are set for a hook (see `HOOKS`_) are also set when
+``_flux_type_NAME`` is called, so the function can offer different values
+depending on the subcommand in ``_flux_chain``, or on the option in
+``_flux_opt``. For example, ``types/BANK`` could offer all banks to the
+subcommand that manages banks, and to :man1:`flux-submit` only the banks of
+the user.
 
 DROP-IN FILES
 =============

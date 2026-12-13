@@ -702,13 +702,17 @@ static void list_options_opts (optparse_t *p)
 }
 
 /* Write one "arg" record. If *stop is true, flag the record "stopopts"
- * and clear *stop, so that only the first record gets the flag.
+ * and clear *stop, so that the first record gets the flag. If last_stop
+ * is true, the record is the last one of a parser that stops reading
+ * options at the first positional argument: flag it also if it can
+ * repeat, since it then takes all remaining words, options included.
  */
 static void list_options_arg (const char *type,
                               size_t len,
                               bool many,
                               bool opt,
-                              bool *stop)
+                              bool *stop,
+                              bool last_stop)
 {
     char buf[128];
 
@@ -719,7 +723,7 @@ static void list_options_arg (const char *type,
     fputs ("arg", stdout);
     list_options_field (buf);
     list_options_field (many ? "many" : opt ? "optional" : "one");
-    list_options_field (*stop ? "stopopts" : NULL);
+    list_options_field (*stop || (last_stop && many) ? "stopopts" : NULL);
     list_options_field (NULL);
     putchar ('\n');
     *stop = false;
@@ -737,6 +741,8 @@ static bool has_ellipsis (const char *s, size_t n)
 /* Write an "arg" record for each positional argument in the usage
  * string of [p]. A parser with subcommands gets none, and one with
  * no usage string gets a single untyped record that can repeat.
+ * An argument is written only when the next one is found, so that
+ * the last one is known even if option words follow it.
  */
 static void list_options_args (optparse_t *p)
 {
@@ -746,17 +752,20 @@ static void list_options_args (optparse_t *p)
     bool many = false;
     bool opt = false;
     bool stop = p->posixly_correct;
+    bool skipped = false;
 
     if (zhash_size (p->subcommands) > 0)
         return;
     if (!s) {
-        list_options_arg ("-", 1, true, false, &stop);
+        list_options_arg ("-", 1, true, false, &stop, false);
         return;
     }
     while (*s != '\0') {
         const char *word;
         size_t n;
+        size_t word_len;
         bool bracketed;
+        bool word_many;
 
         if (isspace ((int) *s)) {
             s++;
@@ -782,39 +791,47 @@ static void list_options_args (optparse_t *p)
         n = s - word;
 
         if (!bracketed && n == 3 && strncmp (word, "...", 3) == 0) {
-            many = true; /* the pending argument repeats */
+            if (!skipped)
+                many = true; /* the pending argument repeats */
             continue;
         }
         if (!bracketed && n == 2 && strncmp (word, "--", 2) == 0)
             break;
 
-        list_options_arg (type, len, many, opt, &stop);
-        type = NULL;
-        opt = bracketed;
-        many = bracketed && has_ellipsis (word, n);
+        word_many = bracketed && has_ellipsis (word, n);
         if (bracketed && strncmp (s, "...", 3) == 0) {
             s += 3;
-            many = true;
+            word_many = true;
         }
 
-        /* The type is the first word inside any brackets */
+        /* The type is the first word inside any brackets. A word
+         * that is not an argument leaves the pending one unwritten.
+         */
         while (n > 0 && (*word == '[' || isspace ((int) *word)))
             word++, n--;
-        if (n == 0 || *word == '-' || strncmp (word, "OPTION", 6) == 0)
+        skipped = (n == 0
+                   || *word == '-'
+                   || strncmp (word, "OPTION", 6) == 0);
+        if (skipped)
             continue;
-        for (len = 0; len < n; len++) {
-            if (isspace ((int) word[len])
-                || word[len] == '['
-                || word[len] == ']')
+        for (word_len = 0; word_len < n; word_len++) {
+            if (isspace ((int) word[word_len])
+                || word[word_len] == '['
+                || word[word_len] == ']')
                 break;
         }
-        if (len > 3 && strncmp (word + len - 3, "...", 3) == 0) {
-            len -= 3;
-            many = true;
+        if (word_len > 3 && strncmp (word + word_len - 3, "...", 3) == 0) {
+            word_len -= 3;
+            word_many = true;
         }
+
+        list_options_arg (type, len, many, opt, &stop, false);
         type = word;
+        len = word_len;
+        many = word_many;
+        opt = bracketed;
     }
-    list_options_arg (type, len, many, opt, &stop);
+    list_options_arg (type, len, many, opt, &stop, p->posixly_correct);
 }
 
 /* Return the doc string of subcommand [p], i.e. the doc entry added by
