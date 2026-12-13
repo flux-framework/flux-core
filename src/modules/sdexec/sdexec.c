@@ -96,7 +96,7 @@ struct sdexec_ctx {
     flux_future_t *f_version; // user manager Version (see version_request())
     bool exec_wrap;     // work around systemd < 249 (see version_continuation())
     struct flux_msglist *deferred; // requests held until the sweep completes
-    struct sysmon *sysmon; // flux units on the systemd system instance
+    struct sysmon *sysmon; // system instance flux units, or NULL
     flux_watcher_t *online_check; // evaluates the online condition
     flux_future_t *f_join; // groups.join response
     bool online;        // joined the online group (see join_continuation())
@@ -2176,7 +2176,7 @@ static void stats_cb (flux_t *h,
         }
         proc = zlistx_next (ctx->procs);
     }
-    if (!(sysunits = sysmon_stats (ctx->sysmon))
+    if (!(sysunits = ctx->sysmon ? sysmon_stats (ctx->sysmon) : json_array ())
         || !(strays = get_strays (ctx, sysunits)))
         goto nomem;
     if (flux_respond_pack (h,
@@ -3128,7 +3128,7 @@ static void online_check_cb (flux_reactor_t *r,
      * blocking units the one time it happens.
      */
     blockers = online_blocker_count (ctx, !ctx->blocked_logged);
-    if (blockers > 0 || !sysmon_is_clean (ctx->sysmon)) {
+    if (blockers > 0 || (ctx->sysmon && !sysmon_is_clean (ctx->sysmon))) {
         if (!ctx->blocked_logged) {
             flux_log (ctx->h,
                       LOG_ERR,
@@ -3449,6 +3449,14 @@ static int parse_args (int argc,
     return 0;
 }
 
+/* An instance that was started as a job of another instance has the
+ * parent-uri attribute.  modprobe.toml uses the same test for sdbus-sys.
+ */
+static bool is_subinstance (flux_t *h)
+{
+    return flux_attr_get (h, "parent-uri") != NULL;
+}
+
 int mod_main (flux_t *h, int argc, char **argv)
 {
     struct sdexec_ctx *ctx;
@@ -3484,18 +3492,24 @@ int mod_main (flux_t *h, int argc, char **argv)
         flux_log (h, LOG_ERR, "%s", error.text);
         goto error;
     }
-    if (sdbus_is_loaded (h, "sdbus", ctx->rank, &error) < 0
-        || sdbus_is_loaded (h, sys_service, ctx->rank, &error) < 0) {
+    if (sdbus_is_loaded (h, "sdbus", ctx->rank, &error) < 0) {
         flux_log (h, LOG_ERR, "%s", error.text);
         goto error;
     }
-    if (!(ctx->sysmon = sysmon_create (h,
-                                       ctx->rank,
-                                       sys_service,
-                                       sys_glob,
-                                       &error))) {
-        flux_log (h, LOG_ERR, "%s", error.text);
-        goto error;
+    /* Only the system instance runs flux units on the systemd system
+     * instance, so only it waits for them.  A subinstance on a shared node
+     * would otherwise wait for the units of other jobs.
+     */
+    if (!is_subinstance (h)) {
+        if (sdbus_is_loaded (h, sys_service, ctx->rank, &error) < 0
+            || !(ctx->sysmon = sysmon_create (h,
+                                              ctx->rank,
+                                              sys_service,
+                                              sys_glob,
+                                              &error))) {
+            flux_log (h, LOG_ERR, "%s", error.text);
+            goto error;
+        }
     }
     if (!(ctx->online_check = flux_prepare_watcher_create (flux_get_reactor (h),
                                                            online_check_cb,
