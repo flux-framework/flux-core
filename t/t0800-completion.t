@@ -1570,6 +1570,19 @@ test_expect_success BASH4 'auto: types/ drop-in file completes a new type' '
     completion_has "gizmo" &&
     test "$widget_loaded" -eq 1
 '
+test_expect_success BASH4 'auto: a type function sees the variables of a hook' '
+    (
+        _flux_type_WIDGET() {
+            local IFS=/
+            COMPREPLY+=("chain=${_flux_chain[*]}" "opt=$_flux_opt" \
+                        "argn=$_flux_argn")
+        } &&
+        run_completion "flux autotest --widget " &&
+        completion_is "chain=autotest" "opt=--widget" "argn=" &&
+        run_completion "flux autotest db get " &&
+        completion_is "chain=autotest/db/get" "opt=" "argn=0"
+    )
+'
 test_expect_success BASH4 'auto: missing types/ file is searched for once' '
     mkdir -p dropin-types/types &&
     run_completion "flux autotest --name " &&
