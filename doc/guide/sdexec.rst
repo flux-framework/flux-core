@@ -310,15 +310,19 @@ The node is clean once the startup sweep is complete and:
   unclaimed leftover holds the node offline until it exits.
 - no ``flux-housekeeping``, ``flux-prolog``, or ``flux-epilog`` unit is
   running on the systemd system instance.  These do not run through
-  sdexec, so sdexec monitors them through the ``sdbus-sys`` module.
+  sdexec, so sdexec monitors them through the ``sdbus-sys`` module.  Only
+  the system instance does this check, since only it runs these units.
+  An instance that was started as a job, which has the ``parent-uri``
+  broker attribute, skips it and does not load ``sdbus-sys``.
 
 Units started by this sdexec never hold the node offline.  Each blocking
 unit is logged as needing cleanup, and a message is logged when cleanup
 is complete.  While the node is held, :command:`flux resource status`
 reports it as ``dirty``, and the units holding it are listed in the
 ``strays`` array of :command:`flux module stats sdexec` on that rank.
-The ``sys_glob`` module option restricts system instance monitoring to
-units matching a glob, which is useful in testing.
+Two module options are for testing: ``sys_glob`` restricts system
+instance monitoring to units matching a glob, and ``sys_service`` names
+the sdbus module used for it (default ``sdbus-sys``).
 
 sdexec does not leave the group on its own once it has joined.  The groups
 module removes it when sdexec disconnects, so a node whose sdexec is
