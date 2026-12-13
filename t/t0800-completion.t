@@ -1116,6 +1116,15 @@ test_expect_success BASH4 'auto: stopopts: words after COMMAND complete for it' 
         completion_is "offset=3:hostname"
     )
 '
+test_expect_success BASH4 'auto: stopopts: words after flux proxy URI COMMAND complete for it' '
+    (
+        _comp_command_offset() {
+            COMPREPLY=("offset=$1:${COMP_WORDS[$1]}")
+        } &&
+        run_completion "flux proxy local : ///tmp/x hostname -" &&
+        completion_is "offset=5:hostname"
+    )
+'
 test_expect_success 'python: words after python complete for python' '
     py=python &&
     if type -P python3 >/dev/null; then py=python3; fi &&
