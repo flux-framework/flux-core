@@ -50,7 +50,7 @@ static flux_job_result_t job_result_calc (json_t *res)
 {
     double t_run = -1.;
     int status = -1;
-    bool exception_occurred = false;
+    int exception_occurred = 0;
     const char *exception_type = NULL;
     json_error_t error;
 
