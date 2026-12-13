@@ -73,6 +73,13 @@ To get the best completion:
   ``argparse`` accepts it, but it is left out of the description, so
   completion does not offer it.
 
+- Completion always offers full option names. If a parser accepts an
+  abbreviated long option, such as ``--queue`` for ``--queues`` with
+  ``allow_abbrev=True`` in Python, completion does not recognize it on the
+  command line. With its value in the same word, as in ``--queue=x``, this
+  does no harm, but with its value in the next word, as in ``--queue x``,
+  later words of the line may be completed wrongly.
+
 - Give each option value and positional argument a value description that
   says what it is, such as a type name from `TYPES`_ or a list of choices. In
   Python, this is the ``choices``, or else the ``metavar``, which defaults to
