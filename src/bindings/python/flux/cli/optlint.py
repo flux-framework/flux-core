@@ -16,6 +16,12 @@ Probe each COMMAND and all of its subcommands with --_list_options and
 report errors, where a description does not conform to RFC 54, and
 warnings, where it conforms but gives shell completion too little to
 work with, such as an option with no help text.
+
+An option string that RFC 54 cannot describe, which a producer names in
+an undescribed record, is reported as a warning, since completion does
+not offer it. The usual case is an option string with one dash and
+several letters, such as -nodes, which the POSIX Utility Syntax
+Guidelines discourage.
 """
 
 import os
@@ -24,7 +30,14 @@ import sys
 
 from flux.cli.argparse import FluxArgumentParser, _rfc54_option
 
-FIELDS = {"version": 2, "usage": 2, "opt": 6, "arg": 5, "subcmd": 4}
+FIELDS = {
+    "version": 2,
+    "usage": 2,
+    "opt": 6,
+    "arg": 5,
+    "subcmd": 4,
+    "undescribed": 2,
+}
 FLAGS = {"opt": ("hidden",), "arg": ("stopopts",), "subcmd": ("noopts", "hidden")}
 KINDS = ("noarg", "arg", "optarg", "optnext", "other")
 COUNTS = ("one", "optional", "many")
@@ -39,7 +52,35 @@ class Result:
     def __init__(self):
         self.errors = []
         self.warnings = []
+        # Warnings for option strings like -nodes, kept apart so that
+        # --allow-non-posix can let them pass --strict
+        self.nonposix = []
         self.subcmds = []
+
+
+def _nonposix_option(name):
+    """Return True if name has one dash and several letters, like -nodes."""
+    return len(name) > 2 and name[0] == "-" and name[1] != "-"
+
+
+def _check_undescribed(name, seen, result):
+    """Check the option string of an undescribed record."""
+    if _rfc54_option(name):
+        result.errors.append(
+            f"option string {name} is undescribed, but can be in an option record"
+        )
+    elif _nonposix_option(name):
+        result.nonposix.append(
+            f"option string {name} has one dash and several letters:"
+            " completion does not offer it"
+        )
+    else:
+        result.warnings.append(
+            f"option string {name} is undescribed: completion does not offer it"
+        )
+    if name in seen:
+        result.errors.append(f"option string {name} appears more than once")
+    seen.add(name)
 
 
 def _check_option_names(names, seen, result):
@@ -59,8 +100,9 @@ def _check_option_names(names, seen, result):
 def check(text, quiet=False):
     """Check description text. Return a Result.
 
-    If quiet is True, report errors only. Use it for hidden subcommands,
-    which shell completion does not offer.
+    If quiet is True, report errors only, and option strings that are
+    not described. Use it for hidden subcommands, which shell completion
+    does not offer.
     """
     result = Result()
     if not text.endswith("\n"):
@@ -120,6 +162,8 @@ def check(text, quiet=False):
                 result.warnings.append(
                     f"{names}: takes a value, but has no value description"
                 )
+        elif kind == "undescribed":
+            _check_undescribed(fields[1], options, result)
         elif kind == "arg":
             if fields[2] not in COUNTS:
                 result.errors.append(f"{where}: invalid count '{fields[2]}'")
@@ -175,16 +219,21 @@ def probe(words, timeout):
 
 
 class Linter:
-    def __init__(self, strict=False, timeout=10.0):
+    def __init__(self, strict=False, timeout=10.0, allow_nonposix=False):
         self.strict = strict
         self.timeout = timeout
+        self.allow_nonposix = allow_nonposix
         self.errors = 0
         self.warnings = 0
+        self.nonposix = 0
 
     def report(self, words, level, message):
-        print(f"flux {' '.join(words)}: {level}: {message}")
+        label = "warning" if level == "nonposix" else level
+        print(f"flux {' '.join(words)}: {label}: {message}")
         if level == "error":
             self.errors += 1
+        elif level == "nonposix":
+            self.nonposix += 1
         else:
             self.warnings += 1
 
@@ -197,6 +246,8 @@ class Linter:
         result = check(text, quiet=quiet)
         for message in result.errors:
             self.report(words, "error", message)
+        for message in result.nonposix:
+            self.report(words, "nonposix", message)
         for message in result.warnings:
             self.report(words, "warning", message)
         for name, flags in result.subcmds:
@@ -204,7 +255,11 @@ class Linter:
                 self.lint(words + [name], quiet=quiet or "hidden" in flags)
 
     def failed(self):
-        return self.errors > 0 or (self.strict and self.warnings > 0)
+        if self.errors > 0:
+            return True
+        if not self.strict:
+            return False
+        return self.warnings > 0 or (self.nonposix > 0 and not self.allow_nonposix)
 
 
 def main():
@@ -214,6 +269,12 @@ def main():
     )
     parser.add_argument(
         "--strict", action="store_true", help="Fail on warnings as well as errors"
+    )
+    parser.add_argument(
+        "--allow-non-posix",
+        action="store_true",
+        help="With --strict, do not fail on an option with one dash and"
+        " several letters, such as -nodes",
     )
     parser.add_argument(
         "--timeout",
@@ -229,7 +290,11 @@ def main():
         help="A command to check, such as 'jobs' or 'job list'",
     )
     args = parser.parse_args()
-    linter = Linter(strict=args.strict, timeout=args.timeout)
+    linter = Linter(
+        strict=args.strict,
+        timeout=args.timeout,
+        allow_nonposix=args.allow_non_posix,
+    )
     for command in args.commands:
         linter.lint(command.split())
     sys.exit(1 if linter.failed() else 0)
