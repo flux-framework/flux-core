@@ -68,6 +68,146 @@ class TestFluxArgumentParser(unittest.TestCase):
             p.parse_args(["run", "--foo"])
 
 
+class TestAllowAbbrev(unittest.TestCase):
+    """Tests for allow_abbrev=True"""
+
+    def _make_parser(self, **kwargs):
+        p = FluxArgumentParser(prog="test", **kwargs)
+        p.add_argument("-v", "--verbose", action="count", default=0)
+        p.add_argument("-n", "--ntasks", type=int, default=1)
+        p.add_argument("--queues")
+        p.add_argument("--quiet", action="store_true")
+        return p
+
+    def _assert_rejected(self, parser, args):
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as cm:
+                parser.parse_args(args)
+        self.assertEqual(cm.exception.code, 2)
+
+    def test_default_rejects_abbrev(self):
+        """By default an abbreviated long option is rejected"""
+        self._assert_rejected(self._make_parser(), ["--queue=x"])
+        self._assert_rejected(self._make_parser(), ["--queue", "x"])
+
+    def test_false_rejects_abbrev(self):
+        """allow_abbrev=False rejects an abbreviated long option"""
+        p = self._make_parser(allow_abbrev=False)
+        self._assert_rejected(p, ["--queue=x"])
+
+    def test_true_accepts_abbrev(self):
+        """allow_abbrev=True accepts an abbreviated long option"""
+        p = self._make_parser(allow_abbrev=True)
+        self.assertEqual(p.parse_args(["--queue=x"]).queues, "x")
+        self.assertEqual(p.parse_args(["--queue", "x"]).queues, "x")
+        self.assertEqual(p.parse_args(["--queues", "x"]).queues, "x")
+        self.assertTrue(p.parse_args(["--qui"]).quiet)
+
+    def test_ambiguous_abbrev(self):
+        """An ambiguous abbreviation is an error with allow_abbrev=True"""
+        p = self._make_parser(allow_abbrev=True)
+        self._assert_rejected(p, ["--qu", "x"])
+
+    def test_short_concatenation(self):
+        """-vvv and -n4 work with allow_abbrev=True and without"""
+        for kwargs in ({}, {"allow_abbrev": True}, {"allow_abbrev": False}):
+            args = self._make_parser(**kwargs).parse_args(["-vvv", "-n4"])
+            self.assertEqual(args.verbose, 3, kwargs)
+            self.assertEqual(args.ntasks, 4, kwargs)
+
+    def _add_subcommand(self, subs, name, **kwargs):
+        sub = subs.add_parser(name, **kwargs)
+        sub.add_argument("--queues")
+        return sub
+
+    def test_subparser_inherits_true(self):
+        """A subcommand parser inherits allow_abbrev=True"""
+        p = FluxArgumentParser(prog="test", allow_abbrev=True)
+        subs = p.add_subparsers(dest="cmd")
+        self._add_subcommand(subs, "run", aliases=["r"], help="Run")
+        self.assertEqual(p.parse_args(["run", "--queue=x"]).queues, "x")
+        self.assertEqual(p.parse_args(["r", "--queue", "x"]).queues, "x")
+
+    def test_subparser_override_false(self):
+        """add_parser(allow_abbrev=False) under a True parent rejects"""
+        p = FluxArgumentParser(prog="test", allow_abbrev=True)
+        subs = p.add_subparsers(dest="cmd")
+        self._add_subcommand(subs, "run", allow_abbrev=False)
+        self._assert_rejected(p, ["run", "--queue=x"])
+
+    def test_subparser_override_true(self):
+        """add_parser(allow_abbrev=True) under a default parent accepts"""
+        p = FluxArgumentParser(prog="test")
+        subs = p.add_subparsers(dest="cmd")
+        self._add_subcommand(subs, "run", allow_abbrev=True)
+        self.assertEqual(p.parse_args(["run", "--queue=x"]).queues, "x")
+
+    def test_subparser_default_rejects(self):
+        """A subcommand of a default parent rejects an abbreviation"""
+        p = FluxArgumentParser(prog="test")
+        subs = p.add_subparsers(dest="cmd")
+        self._add_subcommand(subs, "run")
+        self._assert_rejected(p, ["run", "--queue=x"])
+
+    def test_nested_subparser_inherits(self):
+        """A subcommand of a subcommand inherits allow_abbrev=True"""
+        p = FluxArgumentParser(prog="test", allow_abbrev=True)
+        subs = p.add_subparsers(dest="cmd")
+        sub = subs.add_parser("bank")
+        subsubs = sub.add_subparsers(dest="subcmd")
+        self._add_subcommand(subsubs, "add")
+        args = p.parse_args(["bank", "add", "--queue=x"])
+        self.assertEqual(args.queues, "x")
+
+    def test_subparser_is_subparsers_action(self):
+        """add_subparsers() still returns an argparse._SubParsersAction"""
+        p = FluxArgumentParser(prog="test", allow_abbrev=True)
+        subs = p.add_subparsers(dest="cmd")
+        self.assertIsInstance(subs, argparse._SubParsersAction)
+
+    def test_subparser_plain_parser_class(self):
+        """A plain argparse parser_class works under either setting"""
+        for allow_abbrev in (False, True):
+            p = FluxArgumentParser(prog="test", allow_abbrev=allow_abbrev)
+            subs = p.add_subparsers(dest="cmd", parser_class=argparse.ArgumentParser)
+            sub = self._add_subcommand(subs, "run")
+            self.assertNotIsInstance(sub, FluxArgumentParser)
+            self.assertEqual(p.parse_args(["run", "--queues=x"]).queues, "x")
+
+    def _list_options(self, parser, args):
+        out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+        with contextlib.redirect_stdout(out):
+            with self.assertRaises(SystemExit) as cm:
+                parser.parse_args(args + ["--_list_options"])
+        self.assertEqual(cm.exception.code, 0)
+        return out.buffer.getvalue().decode("utf-8")
+
+    def test_list_options_unchanged(self):
+        """--_list_options output is the same with allow_abbrev=True"""
+        for args in ([], ["run"]):
+            output = []
+            for kwargs in ({}, {"allow_abbrev": True}):
+                p = self._make_parser(**kwargs)
+                subs = p.add_subparsers(dest="cmd")
+                self._add_subcommand(subs, "run", help="Run")
+                output.append(self._list_options(p, args))
+            self.assertEqual(output[0], output[1], args)
+            self.assertIn("opt\t--queues\targ\t", output[1])
+
+    def test_posix(self):
+        """posix=True with allow_abbrev=True stops at the first positional"""
+        p = self._make_parser(posix=True, allow_abbrev=True)
+        p.add_argument("command", nargs=argparse.REMAINDER)
+        args = p.parse_args(["--queue", "x", "--nt=2", "cmd", "--queue", "y"])
+        self.assertEqual(args.queues, "x")
+        self.assertEqual(args.ntasks, 2)
+        self.assertEqual(args.command, ["cmd", "--queue", "y"])
+        args = p.parse_args(["--nt", "2", "-vv", "cmd", "-v"])
+        self.assertEqual(args.ntasks, 2)
+        self.assertEqual(args.verbose, 2)
+        self.assertEqual(args.command, ["cmd", "-v"])
+
+
 class TestHiddenAliases(unittest.TestCase):
     def _make_parser(self):
         p = FluxArgumentParser(prog="test")
