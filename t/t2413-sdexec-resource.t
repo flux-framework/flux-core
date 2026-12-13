@@ -101,4 +101,33 @@ test_expect_success 'the node is no longer dirty and has no strays' '
 	test -z "$(flux resource status -s dirty -no {ranks})" &&
 	flux module stats sdexec | jq -e ".strays == []"
 '
+# A subinstance does not wait for flux units of the systemd system instance,
+# which on a shared node may belong to other jobs.  To check this without
+# privilege, its sdexec is pointed at a stand-in housekeeping unit on the
+# user instance.  The PID keeps the name unique among parallel tests.
+hkunit="flux-housekeeping@t2413-$$.service"
+cleanup "systemctl --user stop ${hkunit} 2>/dev/null || :"
+
+test_expect_success 'create subinstance test script' '
+	cat >subinstance.sh <<-EOF &&
+	#!/bin/sh -e
+	if flux module list | grep sdbus-sys; then exit 1; fi
+	flux module reload sdexec \
+	    sys_service=sdbus sys_glob=flux-housekeeping@t2413-$$*
+	timeout 30 $groups waitfor --count=1 sdexec.online
+	flux module stats sdexec | jq -e ".sysunits == [] and .strays == []"
+	EOF
+	chmod +x subinstance.sh
+'
+test_expect_success 'start a stand-in housekeeping unit' '
+	systemd-run --user --unit=${hkunit} --service-type=simple $sleep 300 &&
+	systemctl --user is-active ${hkunit}
+'
+test_expect_success 'a subinstance does not load sdbus-sys or wait for it' '
+	run_timeout 60 flux alloc -N1 --conf=systemd.enable=true \
+	    ./subinstance.sh
+'
+test_expect_success 'stop the stand-in housekeeping unit' '
+	systemctl --user stop ${hkunit}
+'
 test_done
