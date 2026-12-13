@@ -109,6 +109,31 @@ class TestCheck(unittest.TestCase):
             "--_list_options has an option record",
         )
 
+    def test_undescribed(self):
+        """An undescribed record is a warning, of its own kind for -nodes"""
+        result = optlint.check(
+            description("opt\t--nodes\targ\tN\t-\tA", "undescribed\t-nodes")
+        )
+        self.assertEqual(result.errors, [])
+        self.assertEqual(result.warnings, [])
+        self.assertEqual(len(result.nonposix), 1)
+        self.assertIn("-nodes", result.nonposix[0])
+        # Another form of option string is an ordinary warning
+        result = optlint.check(description("undescribed\t+x"))
+        self.assertEqual((result.errors, result.nonposix), ([], []))
+        self.assertWarning(description("undescribed\t+x"), "+x is undescribed")
+        # It is reported with quiet=True also
+        result = optlint.check(description("undescribed\t-ab"), quiet=True)
+        self.assertEqual(len(result.nonposix), 1)
+        # An option string that an opt record can hold is an error
+        self.assertError(description("undescribed\t-a"), "can be in an option")
+        self.assertError(description("undescribed\t--all"), "can be in an option")
+        self.assertError(
+            description("undescribed\t-ab", "undescribed\t-ab"),
+            "-ab appears more than once",
+        )
+        self.assertError(description("undescribed"), "has 1 fields")
+
     def test_count(self):
         """An arg record must have a known count"""
         self.assertError(description("arg\tX\tsome\t-\tA"), "invalid count")
@@ -205,13 +230,13 @@ class TestProbe(unittest.TestCase):
 
 
 class TestLinter(unittest.TestCase):
-    def run_linter(self, descriptions, strict=False):
+    def run_linter(self, descriptions, strict=False, **kwargs):
         """Lint 'flux demo' with probe results from descriptions"""
 
         def probe(words, timeout):
             return descriptions.get(" ".join(words), (None, "no such command"))
 
-        linter = optlint.Linter(strict=strict)
+        linter = optlint.Linter(strict=strict, **kwargs)
         out = io.StringIO()
         with mock.patch.object(optlint, "probe", probe):
             with contextlib.redirect_stdout(out):
@@ -236,6 +261,22 @@ class TestLinter(unittest.TestCase):
         linter, _ = self.run_linter(
             {"demo": (description("subcmd\tx\tnoopts\t-"), None)}, strict=True
         )
+        self.assertTrue(linter.failed())
+
+    def test_nonposix(self):
+        """An option like -nodes fails --strict unless it is allowed"""
+        descriptions = {"demo": (description("undescribed\t-nodes"), None)}
+        linter, out = self.run_linter(descriptions)
+        self.assertIn("flux demo: warning: option string -nodes has one dash", out)
+        self.assertFalse(linter.failed())
+        self.assertEqual((linter.warnings, linter.nonposix), (0, 1))
+        linter, _ = self.run_linter(descriptions, strict=True)
+        self.assertTrue(linter.failed())
+        linter, _ = self.run_linter(descriptions, strict=True, allow_nonposix=True)
+        self.assertFalse(linter.failed())
+        # Other warnings still fail --strict
+        descriptions = {"demo": (description("undescribed\t+x"), None)}
+        linter, _ = self.run_linter(descriptions, strict=True, allow_nonposix=True)
         self.assertTrue(linter.failed())
 
     def test_probe_error(self):
