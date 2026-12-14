@@ -520,12 +520,15 @@ static struct usock_conn *server_accept (struct usock_server *server,
         return NULL;
     }
 #endif
-    if (!(conn = usock_conn_create (r, cfd, cfd))
-        || usock_get_cred (cfd, &conn->cred, &conn->pid) < 0) {
+    if (!(conn = usock_conn_create (r, cfd, cfd))) {
         ERRNO_SAFE_WRAP (close, cfd);
         return NULL;
     }
     conn->enable_close_on_destroy = 1;
+    if (usock_get_cred (cfd, &conn->cred, &conn->pid) < 0) {
+        usock_conn_destroy (conn); // closes cfd, preserves errno
+        return NULL;
+    }
     return conn;
 }
 
@@ -775,7 +778,7 @@ int usock_client_connect (const char *sockpath,
                   "%s",
                   sockpath) >= sizeof (addr.sun_path)) {
         errno = EINVAL;
-        return -1;
+        goto error;
     }
     while (connect (fd, (struct sockaddr *)&addr, sizeof (addr)) < 0) {
         if (retries++ == retry.max_retry)

@@ -213,6 +213,12 @@ void msgchan_destroy (struct msgchan *mch)
     if (mch) {
         int saved_errno = errno;
         watched_handle_close (&mch->h);
+        /* The fd connector owns sock[0] once fd://sock[0] is open, and
+         * closes it in flux_close(). Don't close it again here, since
+         * another thread may have been given the same fd number.
+         */
+        if (mch->hfd.h)
+            mch->sock[0] = -1;
         watched_handle_close (&mch->hfd);
         socketpair_close (mch->sock);
         free (mch->relay_uri);

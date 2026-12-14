@@ -93,8 +93,10 @@ static void local_in_cb (flux_reactor_t *r,
                             "fbuf_write_watcher close error: %s",
                             strerror (err));
             }
-            else
-                c->parent_fd = -1;  /* closed by reactor */
+            /* The fd is released even if close(2) failed, so don't
+             * close it again in channel_destroy().
+             */
+            c->parent_fd = -1;
             flux_watcher_stop (w);  /* c->buffer_write_w */
             local_channel_flush (c);
         }
