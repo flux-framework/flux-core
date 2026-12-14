@@ -1943,6 +1943,17 @@ test_expect_success BASH4 'auto: completion works with set -u' '
         completion_empty
     )
 '
+test_expect_success BASH4 'auto: completion works with IFS set to :' '
+    (
+        IFS=: &&
+        run_completion_words flux upt &&
+        completion_is uptime &&
+        run_completion_words flux --he &&
+        completion_is --help &&
+        run_completion_words flux jobs --st &&
+        completion_has --stats
+    )
+'
 test_expect_success BASH4 'auto: flux commands do not retry a connection' '
     test_when_finished "unset -f flux" &&
     flux() {
