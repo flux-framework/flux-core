@@ -1912,6 +1912,25 @@ test_expect_success BASH4 'auto: a description is kept for each CLI plugin path'
         completion_is --ex-feasibility
     )
 '
+test_expect_success BASH4 'auto: flux is found once it is on PATH' '
+    mkdir -p laterbin &&
+    (
+        # Without flux, completion lists the commands of the exec path,
+        # which may have a flux-uptime, as in CI. Give it an empty one.
+        export FLUX_EXEC_PATH=$(pwd)/nosuchdir &&
+        unset FLUX_EXEC_PATH_PREPEND &&
+        export LATER_PATH=$PATH &&
+        PATH=$(pwd)/laterbin run_completion "flux upt" &&
+        completion_empty &&
+        cat >laterbin/flux <<-\EOF &&
+	#!/bin/sh
+	PATH=$LATER_PATH exec flux "$@"
+	EOF
+        chmod +x laterbin/flux &&
+        PATH=$(pwd)/laterbin run_completion "flux upt" &&
+        completion_is uptime
+    )
+'
 test_expect_success BASH4 'auto: completion works with set -u' '
     (
         export FLUX_EXEC_PATH_PREPEND=$FLUX_EXEC_PATH &&
