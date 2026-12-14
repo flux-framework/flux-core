@@ -1861,6 +1861,57 @@ test_expect_success BASH4 'auto: the command directories of flux are searched' '
         completion_empty
     )
 '
+test_expect_success BASH4 'auto: a description is kept for each python path' '
+    mkdir -p pybin pyA pyB dropin-extra &&
+    cat >pybin/flux-pyprep.py <<-\EOF &&
+	from flux.cli.argparse import FluxArgumentParser
+	import pyprepopts
+	parser = FluxArgumentParser(prog="flux pyprep")
+	parser.add_argument(pyprepopts.OPTION, action="store_true", help="opt")
+	parser.parse_args()
+	EOF
+    chmod +x pybin/flux-pyprep.py &&
+    echo "OPTION = \"--alpha\"" >pyA/pyprepopts.py &&
+    echo "OPTION = \"--beta\"" >pyB/pyprepopts.py &&
+    touch dropin-extra/pyprep &&
+    (
+        export FLUX_EXEC_PATH=$(pwd)/pybin:$FLUX_EXEC_PATH &&
+        FLUX_BASH_COMPLETION_PATH=$(pwd)/dropin-extra:$AUTO_DROPIN &&
+        export FLUX_PYTHONPATH_PREPEND=$(pwd)/pyA &&
+        run_completion "flux pyprep --" &&
+        completion_has --alpha &&
+        export FLUX_PYTHONPATH_PREPEND=$(pwd)/pyB &&
+        run_completion "flux pyprep --" &&
+        completion_has --beta &&
+        completion_lacks --alpha &&
+        unset FLUX_PYTHONPATH_PREPEND &&
+        export PYTHONPATH=$(pwd)/pyA${PYTHONPATH:+:$PYTHONPATH} &&
+        run_completion "flux pyprep --" &&
+        completion_has --alpha &&
+        export PYTHONPATH=$(pwd)/pyB${PYTHONPATH#$(pwd)/pyA} &&
+        run_completion "flux pyprep --" &&
+        completion_has --beta &&
+        completion_lacks --alpha
+    )
+'
+test_expect_success BASH4 'auto: a description is kept for each CLI plugin path' '
+    (
+        # The test suite turns off all plugins with an empty override
+        test "${FLUX_CLI_PLUGINPATH_OVERRIDE-unset}" = "" &&
+        export FLUX_CLI_PLUGINPATH=$SHARNESS_TEST_SRCDIR/cli-plugins &&
+        run_completion "flux submit --ex-f" &&
+        completion_empty &&
+        unset FLUX_CLI_PLUGINPATH_OVERRIDE &&
+        run_completion "flux submit --ex-f" &&
+        completion_is --ex-feasibility &&
+        unset FLUX_CLI_PLUGINPATH &&
+        run_completion "flux submit --ex-f" &&
+        completion_empty &&
+        export FLUX_CLI_PLUGINPATH_OVERRIDE=$SHARNESS_TEST_SRCDIR/cli-plugins &&
+        run_completion "flux submit --ex-f" &&
+        completion_is --ex-feasibility
+    )
+'
 test_expect_success BASH4 'auto: completion works with set -u' '
     (
         export FLUX_EXEC_PATH_PREPEND=$FLUX_EXEC_PATH &&
