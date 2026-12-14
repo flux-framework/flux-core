@@ -1133,6 +1133,8 @@ _flux_core()
 {
     local opts="-h --help -v --verbose -V --version -p --parent -r --root"
     local cur prev cmd i popts _flux_uri _flux_spec _flux_xpath
+    # Split words at white space, whatever IFS the shell sets
+    local IFS=$' \t\n'
     # A flux command run for completion fails at once if no broker is
     # listening, instead of retrying for about 0.5s
     local -x FLUX_LOCAL_CONNECTOR_RETRY_COUNT=0
