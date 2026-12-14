@@ -173,6 +173,7 @@ class _ListOptionsAction(argparse.Action):
             out.append(_list_options_record("usage", usage))
         args = []
         subcmds = []
+        undescribed = []
         # A posix parser stops reading options at the first positional
         # argument, and a REMAINDER argument takes all later words.
         stop = getattr(parser, "posix", False)
@@ -215,8 +216,12 @@ class _ListOptionsAction(argparse.Action):
                 argtype = _list_options_type(action)
             hidden = action.help is argparse.SUPPRESS
             # RFC 54 describes only -x and --name option strings: leave
-            # out others, such as -foo, which still parse
+            # others, such as -foo, which still parse, out of the opt
+            # record, and name each in an undescribed record.
             strings = [o for o in action.option_strings if _rfc54_option(o)]
+            for option in action.option_strings:
+                if option not in strings:
+                    undescribed.append(_list_options_record("undescribed", option))
             shown = visible_option_strings(action)
             visible = [o for o in strings if o in shown]
             aliases = [o for o in strings if o not in shown]
@@ -235,6 +240,7 @@ class _ListOptionsAction(argparse.Action):
                             helpstr,
                         )
                     )
+        out.extend(undescribed)
         out.extend(args)
         for action in subcmds:
             # Subcommand help is held by "pseudo actions" keyed by name.

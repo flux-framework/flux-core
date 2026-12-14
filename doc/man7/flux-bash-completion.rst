@@ -70,8 +70,9 @@ To get the best completion:
   letters, such as ``-nodes``: by the POSIX Utility Syntax Guidelines, an
   option name should be one character, and ``-nodes`` means
   ``-n -o -d -e -s``. RFC 54 cannot describe such an option. Python's
-  ``argparse`` accepts it, but it is left out of the description, so
-  completion does not offer it.
+  ``argparse`` accepts it, but it is not described with the option: it is
+  named in an ``undescribed`` record instead, so completion does not offer
+  it, and ``flux.cli.optlint`` warns of it.
 
 - Completion always offers full option names. If a parser accepts an
   abbreviated long option, such as ``--queue`` for ``--queues`` with
@@ -116,12 +117,15 @@ To see the description that completion uses, run the subcommand with
 
 To check the descriptions of a subcommand and all of its subcommands, run::
 
-  flux python -m flux.cli.optlint [--strict] CMD...
+  flux python -m flux.cli.optlint [--strict] [--allow-non-posix] CMD...
 
 It reports an error for each part of a description that does not conform to
 RFC 54, and a warning for each item that completes poorly, such as an option
-value with no value description. It exits with status 1 if there are errors,
-or, with ``--strict``, warnings. A project can run it in its testsuite.
+value with no value description, or an option with one dash and several
+letters. It exits with status 1 if there are errors, or, with ``--strict``,
+warnings. With ``--allow-non-posix``, an option with one dash and several
+letters does not fail ``--strict``, for a project that must keep such options.
+A project can run it in its testsuite.
 
 TYPES
 =====

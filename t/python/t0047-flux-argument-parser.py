@@ -885,6 +885,18 @@ class TestListOptions(unittest.TestCase):
         args = p.parse_args(["-msn", "2", "-xyz=3", "-mc", "4"])
         self.assertEqual((args.max_nodes, args.xyz, args.cores), (2, 3, 4))
 
+    def test_non_rfc54_option_strings_undescribed(self):
+        """Option strings that are not written have undescribed records"""
+        p = FluxArgumentParser(prog="flux-demo")
+        p.add_argument("-msn", "--max-nodes", type=int, metavar="N")
+        p.add_argument("-xyz", type=int, metavar="N")
+        p.add_argument("--cores", hidden_aliases=("-mc",), type=int)
+        self.assertEqual(
+            self._records(p, "undescribed"),
+            ["undescribed\t-msn", "undescribed\t-xyz", "undescribed\t-mc"],
+        )
+        self.assertEqual(self._records(self._make_parser(), "undescribed"), [])
+
     def test_list_options_itself_omitted(self):
         """--_list_options is not written"""
         lines = self._list_options(self._make_parser())
