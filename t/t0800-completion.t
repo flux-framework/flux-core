@@ -1821,6 +1821,46 @@ test_expect_success BASH4 'auto: an unset FLUX_EXEC_PATH is found once' '
     test $(grep -c "^env printenv FLUX_EXEC_PATH" flux-calls.log) -eq 1 &&
     test $(grep -cx -- "--_list_options" flux-calls.log) -eq 1
 '
+test_expect_success BASH4 'auto: create a command in a prepended exec path' '
+    mkdir -p prepbin dropin-prepend &&
+    cat >prepbin/flux-prepcmd <<-\EOF &&
+	#!/bin/sh
+	printf "version\t1\nusage\t[OPTIONS]\n"
+	printf "opt\t--prepended\tnoarg\t-\t-\tAn option\n"
+	EOF
+    chmod +x prepbin/flux-prepcmd &&
+    touch dropin-prepend/prepcmd
+'
+test_expect_success BASH4 'auto: FLUX_EXEC_PATH_PREPEND is searched with FLUX_EXEC_PATH' '
+    (
+        test -n "$FLUX_EXEC_PATH" &&
+        export FLUX_EXEC_PATH_PREPEND=$(pwd)/prepbin &&
+        FLUX_BASH_COMPLETION_PATH=$(pwd)/dropin-prepend:$AUTO_DROPIN &&
+        run_completion "flux prepc" &&
+        completion_is prepcmd &&
+        run_completion "flux prepcmd --" &&
+        completion_is --prepended
+    )
+'
+test_expect_success BASH4 'auto: FLUX_EXEC_PATH_PREPEND is searched without flux' '
+    (
+        export FLUX_EXEC_PATH_PREPEND=$(pwd)/prepbin &&
+        FLUX_BASH_COMPLETION_PATH=$(pwd)/dropin-prepend:$AUTO_DROPIN &&
+        PATH=$(pwd)/nosuchdir run_completion "flux prepc" &&
+        completion_is prepcmd
+    )
+'
+test_expect_success BASH4 'auto: the command directories of flux are searched' '
+    (
+        export FLUX_EXEC_PATH=$(pwd)/nosuchdir &&
+        unset FLUX_EXEC_PATH_PREPEND &&
+        FLUX_BASH_COMPLETION_PATH=$(pwd)/dropin-prepend:$AUTO_DROPIN &&
+        run_completion "flux jobs --st" &&
+        completion_has --stats &&
+        run_completion "flux prepc" &&
+        completion_empty
+    )
+'
 test_expect_success BASH4 'auto: completion works with set -u' '
     (
         export FLUX_EXEC_PATH_PREPEND=$FLUX_EXEC_PATH &&
