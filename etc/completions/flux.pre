@@ -265,24 +265,30 @@ _flux_which()
     fi
 }
 
-# Set _flux_xpath to the directories where flux finds its commands:
-# FLUX_EXEC_PATH if it is set, else the value that flux gives it. flux is
-# asked once for each flux command and FLUX_EXEC_PATH_PREPEND. Call this
-# outside a subshell first, so the answer is kept.
+# Set _flux_xpath to the directories where flux finds its commands, in the
+# order it searches them. flux puts FLUX_EXEC_PATH_PREPEND and its own
+# command directories before FLUX_EXEC_PATH, so ask flux, once for each
+# combination of the path of flux, FLUX_EXEC_PATH and
+# FLUX_EXEC_PATH_PREPEND. If flux cannot be run, use
+# FLUX_EXEC_PATH_PREPEND, then FLUX_EXEC_PATH. Call this outside a
+# subshell first, so the answer is kept.
 _flux_xpath_get()
 {
     local key
-    if [[ -n ${FLUX_EXEC_PATH-} ]]; then
-        _flux_xpath=$FLUX_EXEC_PATH
-        return
-    fi
     _flux_which
-    key="$_flux_spec_flux"$'\t'"${FLUX_EXEC_PATH_PREPEND-}"
+    key="$_flux_spec_flux"$'\t'"${FLUX_EXEC_PATH-}"$'\t'
+    key+="${FLUX_EXEC_PATH_PREPEND-}"
     if [[ ${_flux_xpath_key-} != "$key" ]]; then
         _flux_xpath_key=$key
-        _flux_xpath_default=$(flux env printenv FLUX_EXEC_PATH 2>/dev/null)
+        _flux_xpath_val=$(flux env printenv FLUX_EXEC_PATH 2>/dev/null)
+        # Without a flux to ask, use the directories that are known
+        if [[ -z $_flux_xpath_val ]]; then
+            _flux_xpath_val=${FLUX_EXEC_PATH_PREPEND-}
+            _flux_xpath_val+=${FLUX_EXEC_PATH_PREPEND:+${FLUX_EXEC_PATH:+:}}
+            _flux_xpath_val+=${FLUX_EXEC_PATH-}
+        fi
     fi
-    _flux_xpath=$_flux_xpath_default
+    _flux_xpath=$_flux_xpath_val
 }
 
 # Set _flux_spec to the description of 'flux ARGS...'. Each command is
