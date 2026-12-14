@@ -292,10 +292,12 @@ _flux_xpath_get()
 }
 
 # Set _flux_spec to the description of 'flux ARGS...'. Each command is
-# run at most once per shell. Its description, or the lack of one, is
-# kept in _flux_spec_cache, keyed by the path of flux, FLUX_EXEC_PATH,
-# FLUX_EXEC_PATH_PREPEND and ARGS. Run 'unset _flux_spec_cache' to forget
-# all descriptions.
+# run at most once for each key. Its description, or the lack of one, is
+# kept in _flux_spec_cache, keyed by the path of flux, ARGS, and the
+# variables that choose the code that flux runs for the command:
+# FLUX_EXEC_PATH, FLUX_EXEC_PATH_PREPEND, FLUX_PYTHONPATH_PREPEND,
+# PYTHONPATH, FLUX_CLI_PLUGINPATH and FLUX_CLI_PLUGINPATH_OVERRIDE. Run
+# 'unset _flux_spec_cache' to forget all descriptions.
 # Return 1 if the command has no description.
 _flux_spec_get()
 {
@@ -303,7 +305,14 @@ _flux_spec_get()
 
     _flux_which
     key="$_flux_spec_flux"$'\t'"${FLUX_EXEC_PATH-}"$'\t'
-    key+="${FLUX_EXEC_PATH_PREPEND-}"$'\t'"$*"
+    key+="${FLUX_EXEC_PATH_PREPEND-}"$'\t'"${FLUX_PYTHONPATH_PREPEND-}"$'\t'
+    # Python commands search PYTHONPATH last, for modules found nowhere else
+    key+="${PYTHONPATH-}"$'\t'
+    key+="${FLUX_CLI_PLUGINPATH-}"$'\t'
+    # Prefix = if set, so that an empty FLUX_CLI_PLUGINPATH_OVERRIDE,
+    # which turns off all plugins, differs from an unset one
+    key+="${FLUX_CLI_PLUGINPATH_OVERRIDE+=$FLUX_CLI_PLUGINPATH_OVERRIDE}"
+    key+=$'\t'"$*"
     # An unset array has no length in a shell that sets -u
     n=0
     [[ -n ${_flux_spec_cache+set} ]] && n=${#_flux_spec_cache[@]}
