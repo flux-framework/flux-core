@@ -256,7 +256,9 @@ _flux_dropin_load()
     return 1
 }
 
-# Set _flux_spec_flux to the path of the flux command on PATH
+# Set _flux_spec_flux to the path of the flux command on PATH. It is
+# looked up again when PATH changes, or when _flux_core unsets
+# _flux_spec_path because flux was not found.
 _flux_which()
 {
     if [[ ${_flux_spec_path-} != "$PATH" ]]; then
@@ -1134,6 +1136,9 @@ _flux_core()
     # A flux command run for completion fails at once if no broker is
     # listening, instead of retrying for about 0.5s
     local -x FLUX_LOCAL_CONNECTOR_RETRY_COUNT=0
+    # Look for flux again if it was not found (it may have been installed
+    # after the last completion), but only once for each completion
+    [[ -n ${_flux_spec_flux-} ]] || unset _flux_spec_path
     # Read the description of the front end and find the exec path here,
     # not in a subshell, so that they are kept for the next completion
     _flux_spec_get
