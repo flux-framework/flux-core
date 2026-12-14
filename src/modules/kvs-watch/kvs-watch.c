@@ -1507,6 +1507,7 @@ static void lookup_cb (flux_t *h,
         goto error;
     }
     if (zhashx_insert (ctx->namespace_matchtags, w->matchtag_key, nsm) < 0) {
+        zhashx_delete (nsm->watcher_matchtags, w->matchtag_key);
         zlistx_delete (nsm->watchers, w->handle);
         errno = EINVAL;
         goto error;
