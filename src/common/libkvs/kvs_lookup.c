@@ -357,7 +357,7 @@ int flux_kvs_lookup_get_unpack (flux_future_t *f, const char *fmt, ...)
         }
     }
     va_start (ap, fmt);
-    if ((rc = json_vunpack_ex (ctx->data.val_obj, NULL, 0, fmt, ap) < 0))
+    if ((rc = json_vunpack_ex (ctx->data.val_obj, NULL, 0, fmt, ap)) < 0)
         errno = EINVAL;
     va_end (ap);
 
