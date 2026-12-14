@@ -303,6 +303,19 @@ static void test_basic_protocol (void)
     flux_future_destroy (f);
 
 
+    /* resize from attached client, winsize too large for struct winsize */
+    ok ((f = flux_rpc_pack (h, "pty", 0, 0,
+                            "{s:s s:{s:i s:i}}",
+                            "type", "resize",
+                            "winsize",
+                               "rows", 70000,
+                               "cols", 80)) != NULL,
+        "request: type resize, invalid winsize {70000, 80}");
+    ok (flux_rpc_get (f, NULL) < 0 && errno == EINVAL,
+        "response: EINVAL");
+    flux_future_destroy (f);
+
+
    /* resize from attached client, valid size */
     ok ((f = flux_rpc_pack (h, "pty", 0, 0,
                             "{s:s s:{s:i s:i}}",

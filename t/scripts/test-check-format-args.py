@@ -72,9 +72,12 @@ void sdexec_proplist_add (struct sdexec_proplist *pl,
 # Every call here must type-check cleanly.
 GOOD_C = """\
 #include <stdint.h>
+#include <stdbool.h>
 #include "wrap.h"
 void good (void *h, json_t *root)
 {
+    bool flag = false;
+    unsigned short us = 0;
     int i = 0;
     json_int_t big = 0;
     int64_t big2 = 0;
@@ -93,12 +96,14 @@ void good (void *h, json_t *root)
     json_pack ("{s:f}", "key", d);
     json_pack ("[i,I,s]", i, big, s);
     json_pack ("{s:s%}", "key", s, len);
+    json_pack ("{s:b s:i}", "a", flag, "b", us);
 
     json_unpack (root, "{s:i}", "key", &i);
     json_unpack (root, "{s:I}", "key", &big);
     json_unpack (root, "{s:o}", "key", &o);
     json_unpack (root, "{s:s}", "key", &s);
     json_unpack (root, "{s:f}", "key", &d);
+    json_unpack (root, "{s:b}", "key", &i);
 
     myx_pack (h, "{s:i}", "key", i);
     myx_pack (h, "{s:I}", "key", big);
@@ -109,9 +114,13 @@ void good (void *h, json_t *root)
 # Each call here has exactly one intended defect, keyed by line for clarity.
 BAD_C = """\
 #include <stdint.h>
+#include <stdbool.h>
 #include "wrap.h"
 void bad (void *h, json_t *root)
 {
+    bool flag = false;
+    unsigned short us = 0;
+    int8_t i8 = 0;
     int i = 0;
     int64_t big = 0;
     long l = 0;
@@ -131,6 +140,9 @@ void bad (void *h, json_t *root)
     json_unpack (root, "{s:i}", "key", &big);  /* int64* -> i (int*) */
     json_unpack (root, "{s:o}", "key", o);     /* json_t* -> o(json**)*/
     json_unpack (root, "{s:I}", "key", &l);    /* long* -> I(64-bit*) */
+    json_unpack (root, "{s:b}", "key", &flag); /* bool* -> b (int*)   */
+    json_unpack (root, "{s:i}", "key", &us);   /* ushort* -> i (int*) */
+    json_unpack (root, "{s:i}", "key", &i8);   /* int8* -> i (int*)   */
 
     myx_pack (h, "{s:I}", "key", i);      /* wrapper: int -> I       */
     myx_unpack (h, "{s:i}", "key", &jbig);/* wrapper: json_int* ->i* */
@@ -278,8 +290,8 @@ def main():
                 + "\n  ".join(good_lines)
             )
 
-        # bad.c has 13 intentionally defective call sites
-        expected_bad = 13
+        # bad.c has 16 intentionally defective call sites
+        expected_bad = 16
         if len(bad_lines) != expected_bad:
             failures.append(
                 "bad.c: expected %d findings, got %d" % (expected_bad, len(bad_lines))
@@ -304,6 +316,7 @@ def main():
             "myx_unpack",
             "expects uint64_t *",
             "expects json_t **",
+            "bool is narrower than int",
             "type '(ss)' implies 2 argument(s) but 1 passed",
             "malformed type string",
             "expects a single complete type",

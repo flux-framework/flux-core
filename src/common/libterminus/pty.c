@@ -49,6 +49,7 @@
 #include <fcntl.h>
 #include <sys/ioctl.h>
 #include <termios.h>
+#include <limits.h>
 
 #include <jansson.h>
 
@@ -520,21 +521,25 @@ static void pty_read (flux_reactor_t *r,
 static int pty_resize (struct flux_pty *pty, const flux_msg_t *msg)
 {
     struct winsize ws = { 0 };
+    int rows;
+    int cols;
 
     if (flux_msg_unpack (msg,
                          "{s:{s:i s:i}}",
                          "winsize",
-                         "rows", &ws.ws_row,
-                         "cols", &ws.ws_col) < 0) {
+                         "rows", &rows,
+                         "cols", &cols) < 0) {
         llog_error (pty, "msg_unpack failed: %s", strerror (errno));
         return -1;
     }
-    llog_debug (pty, "resize: %dx%d", ws.ws_row, ws.ws_col);
-    if (ws.ws_row <= 0 || ws.ws_col <= 0) {
+    llog_debug (pty, "resize: %dx%d", rows, cols);
+    if (rows <= 0 || cols <= 0 || rows > USHRT_MAX || cols > USHRT_MAX) {
         errno = EINVAL;
-        llog_error (pty, "bad resize: row=%d, col=%d", ws.ws_row, ws.ws_col);
+        llog_error (pty, "bad resize: row=%d, col=%d", rows, cols);
         return -1;
     }
+    ws.ws_row = rows;
+    ws.ws_col = cols;
     if (ioctl (pty->leader, TIOCSWINSZ, &ws) < 0 && errno != ENOTTY) {
         llog_error (pty, "ioctl: TIOCSWINSZ: %s", strerror (errno));
         return -1;

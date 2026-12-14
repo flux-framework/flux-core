@@ -500,17 +500,21 @@ static int testexec_config (flux_t *h,
                             char **argv,
                             flux_error_t *errp)
 {
+    int allow_guests;
+
     if (!testexec_ctx) {
         if (!(testexec_ctx = testexec_ctx_create (h)))
             return -1;
     }
+    allow_guests = testexec_ctx->allow_guests;
     if (flux_conf_unpack (conf,
                           errp,
                           "{s?{s?{s?b}}}",
                           "exec",
                            "testexec",
-                             "allow-guests", &testexec_ctx->allow_guests) < 0)
+                             "allow-guests", &allow_guests) < 0)
         return -1;
+    testexec_ctx->allow_guests = allow_guests;
     return 0;
 }
 
