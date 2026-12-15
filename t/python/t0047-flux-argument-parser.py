@@ -702,22 +702,37 @@ class TestListOptions(unittest.TestCase):
         self.assertIn("arg\tx|y\tone\t-\t-", lines)
 
     def test_choices_not_literal_words(self):
-        """Choices that are not literal words are not listed"""
+        """Choices that are not words, and choices that a user cannot
+        type as their str() or value, are not listed"""
 
         class Color(enum.Enum):
             RED = "red"
             BLUE = "blue"
 
+        class Level(enum.Enum):
+            LOW = 1
+            HIGH = 2
+
+        class Size(enum.IntEnum):
+            SMALL = 1
+            LARGE = 2
+
         p = FluxArgumentParser(prog="test")
-        p.add_argument("--level", choices=["DEBUG", "INFO"])
         p.add_argument("--sep", choices=["a b", "c|d", "a\n"], metavar="SEP")
-        p.add_argument("--color", type=Color, choices=list(Color))
+        p.add_argument("--quote", choices=["A", '"B"'], metavar="Q")
+        p.add_argument("--color", choices=list(Color))
+        p.add_argument("--level", type=Level, choices=list(Level))
+        p.add_argument("--size", type=Size, choices=list(Size))
         p.add_argument("--num", type=int, choices=range(1, 4))
+        p.add_argument("--count", choices=[1, 2])
         lines = self._list_options(p)
-        self.assertIn("opt\t--level\targ\tLEVEL\t-\t-", lines)
         self.assertIn("opt\t--sep\targ\tSEP\t-\t-", lines)
+        self.assertIn("opt\t--quote\targ\tQ\t-\t-", lines)
         self.assertIn("opt\t--color\targ\tCOLOR\t-\t-", lines)
+        self.assertIn("opt\t--level\targ\tLEVEL\t-\t-", lines)
+        self.assertIn("opt\t--size\targ\tSIZE\t-\t-", lines)
         self.assertIn("opt\t--num\targ\t1|2|3\t-\t-", lines)
+        self.assertIn("opt\t--count\targ\tCOUNT\t-\t-", lines)
 
     def test_choices_fewer_than_two(self):
         """Fewer than two choices are not listed, since RFC 54 reads a
