@@ -9,6 +9,7 @@
 ##############################################################
 
 import argparse
+import enum
 import itertools
 import pathlib
 import re
@@ -53,26 +54,60 @@ def _list_options_record(*fields):
 # A literal word of the RFC 54 type grammar
 _LITERAL_WORD = re.compile(r"[a-z0-9][a-z0-9._-]*")
 
+# A word that the RFC 54 type grammar can list in double quotes
+_QUOTED_WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
 # The most choices to list. A longer list, such as range(1, 65536), would
 # make a description too large to complete from quickly.
 _MAX_CHOICES = 1024
 
 
-def _list_options_choices(choices):
-    """Return choices joined with "|", or None if a choice is not a
-    literal word, which RFC 54 cannot list, or there are too many.
-    Return None also if there are fewer than two, since RFC 54 reads
-    a lone lowercase word as a placeholder, not a literal.
+def _list_options_choice(choice, type_func):
+    """Return choice as a user types it, as an alternative of the RFC 54
+    type grammar: a literal word, or a word of another case in double
+    quotes. Return None if RFC 54 cannot list it.
+
+    A user types a string, even a member of an enum derived from str,
+    as its string value, not its str(), and a member of another enum
+    as its value, if type_func is the enum. Any other choice matches
+    only a word that type_func converts, such as a number.
+    """
+    if isinstance(choice, str):
+        word = str.__str__(choice)
+    elif type_func is None or isinstance(choice, bool):
+        return None
+    elif isinstance(choice, enum.Enum) and type_func is type(choice):
+        if not isinstance(choice.value, str):
+            return None
+        word = choice.value
+    else:
+        # int.__repr__, since str() of an IntEnum member is its name
+        # before Python 3.11
+        word = int.__repr__(choice) if isinstance(choice, int) else str(choice)
+        return word if _LITERAL_WORD.fullmatch(word) else None
+    if _LITERAL_WORD.fullmatch(word):
+        return word
+    if _QUOTED_WORD.fullmatch(word):
+        return f'"{word}"'
+    return None
+
+
+def _list_options_choices(choices, type_func=None):
+    """Return choices joined with "|", or None if a choice cannot be
+    listed (see _list_options_choice) or there are too many. Return
+    None also if there are fewer than two, since RFC 54 reads a lone
+    lowercase word as a placeholder, not a literal.
     """
     try:
         # Take one more than the most, to see if there are too many
-        words = [str(c) for c in itertools.islice(choices, _MAX_CHOICES + 1)]
+        choices = list(itertools.islice(choices, _MAX_CHOICES + 1))
     except TypeError:
         # A container that argparse can check, but not list
         return None
-    if not 2 <= len(words) <= _MAX_CHOICES:
+    if not 2 <= len(choices) <= _MAX_CHOICES:
         return None
-    if not all(_LITERAL_WORD.fullmatch(w) for w in words):
+    words = [_list_options_choice(c, type_func) for c in choices]
+    if None in words:
         return None
     return "|".join(words)
 
@@ -86,16 +121,16 @@ def _is_file_type(type_func):
 
 def _list_options_type(action):
     """Return the TYPE field for an action: its values, else choices
-    joined with "|" if they are two or more literal words, else the
-    metavar (first element if a tuple), else FILE for a file type whose
-    dest does not name a directory, else the uppercase dest, as in
-    --help output.
+    joined with "|" if they can be listed (see _list_options_choices),
+    else the metavar (first element if a tuple), else FILE for a file
+    type whose dest does not name a directory, else the uppercase dest,
+    as in --help output.
     """
     values = getattr(action, "list_options_values", None)
     if values is not None:
         return values
     if action.choices:
-        choices = _list_options_choices(action.choices)
+        choices = _list_options_choices(action.choices, action.type)
         if choices is not None:
             return choices
     metavar = action.metavar

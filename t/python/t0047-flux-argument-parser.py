@@ -702,22 +702,92 @@ class TestListOptions(unittest.TestCase):
         self.assertIn("arg\tx|y\tone\t-\t-", lines)
 
     def test_choices_not_literal_words(self):
-        """Choices that are not literal words are not listed"""
+        """Choices that are not words, and choices that a user cannot
+        type as their str() or value, are not listed"""
 
         class Color(enum.Enum):
             RED = "red"
             BLUE = "blue"
 
+        class Level(enum.Enum):
+            LOW = 1
+            HIGH = 2
+
+        class Size(enum.IntEnum):
+            SMALL = 1
+            LARGE = 2
+
+        p = FluxArgumentParser(prog="test")
+        p.add_argument("--sep", choices=["a b", "c|d", "a\n"], metavar="SEP")
+        p.add_argument("--quote", choices=["A", '"B"'], metavar="Q")
+        p.add_argument("--color", choices=list(Color))
+        p.add_argument("--level", type=Level, choices=list(Level))
+        p.add_argument("--size", type=Size, choices=list(Size))
+        p.add_argument("--num", type=int, choices=range(1, 4))
+        p.add_argument("--count", choices=[1, 2])
+        lines = self._list_options(p)
+        self.assertIn("opt\t--sep\targ\tSEP\t-\t-", lines)
+        self.assertIn("opt\t--quote\targ\tQ\t-\t-", lines)
+        self.assertIn("opt\t--color\targ\tCOLOR\t-\t-", lines)
+        self.assertIn("opt\t--level\targ\tLEVEL\t-\t-", lines)
+        self.assertIn("opt\t--size\targ\tSIZE\t-\t-", lines)
+        self.assertIn("opt\t--num\targ\t1|2|3\t-\t-", lines)
+        self.assertIn("opt\t--count\targ\tCOUNT\t-\t-", lines)
+
+    def test_choices_quoted(self):
+        """String choices of another case are listed in double quotes,
+        and lowercase ones without"""
         p = FluxArgumentParser(prog="test")
         p.add_argument("--level", choices=["DEBUG", "INFO"])
-        p.add_argument("--sep", choices=["a b", "c|d", "a\n"], metavar="SEP")
-        p.add_argument("--color", type=Color, choices=list(Color))
-        p.add_argument("--num", type=int, choices=range(1, 4))
+        p.add_argument("--mode", choices=["Fast", "slow", "x_Y.1-z"])
+        p.add_argument("part", choices=["CPX", "TPX", "SPX"])
         lines = self._list_options(p)
-        self.assertIn("opt\t--level\targ\tLEVEL\t-\t-", lines)
-        self.assertIn("opt\t--sep\targ\tSEP\t-\t-", lines)
-        self.assertIn("opt\t--color\targ\tCOLOR\t-\t-", lines)
-        self.assertIn("opt\t--num\targ\t1|2|3\t-\t-", lines)
+        self.assertIn('opt\t--level\targ\t"DEBUG"|"INFO"\t-\t-', lines)
+        self.assertIn('opt\t--mode\targ\t"Fast"|slow|"x_Y.1-z"\t-\t-', lines)
+        self.assertIn('arg\t"CPX"|"TPX"|"SPX"\tone\t-\t-', lines)
+
+    def test_choices_enums(self):
+        """Members of an enum are listed as what a user types for them,
+        and argparse accepts each listed word"""
+
+        class Part(str, enum.Enum):
+            CPX = "CPX"
+            TPX = "TPX"
+
+        class Speed(str, enum.Enum):
+            FAST = "fast"
+            SLOW = "slow"
+
+        class Color(enum.Enum):
+            RED = "red"
+            BLUE = "Blue"
+
+        class Size(enum.IntEnum):
+            # str() of a member is its name, as before Python 3.11
+            __str__ = enum.Enum.__str__
+            SMALL = 1
+            LARGE = 2
+
+        cases = [
+            (Part, None, '"CPX"|"TPX"'),
+            (Part, Part, '"CPX"|"TPX"'),
+            (Speed, None, "fast|slow"),
+            (Color, Color, 'red|"Blue"'),
+            (Size, int, "1|2"),
+        ]
+        # enum.StrEnum is new in Python 3.11
+        if hasattr(enum, "StrEnum"):
+            Mode = enum.StrEnum("Mode", {"CPX": "CPX", "TPX": "TPX"})  # novermin
+            cases.append((Mode, None, '"CPX"|"TPX"'))
+        for cls, type_func, expected in cases:
+            # Not subTest(), whose failures the TAP runner does not report
+            p = FluxArgumentParser(prog="test")
+            p.add_argument("--x", type=type_func, choices=list(cls))
+            lines = self._list_options(p)
+            self.assertIn(f"opt\t--x\targ\t{expected}\t-\t-", lines, cls)
+            for word, member in zip(expected.split("|"), cls):
+                args = p.parse_args(["--x", word.strip('"')])
+                self.assertEqual(args.x, member, cls)
 
     def test_choices_fewer_than_two(self):
         """Fewer than two choices are not listed, since RFC 54 reads a

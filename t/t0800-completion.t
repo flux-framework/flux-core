@@ -826,6 +826,20 @@ test_expect_success 'auto: type grammar: PATH|system|security|imp' '
 test_expect_success 'auto: type grammar: {IDSET|all}' '
     test "$(type_result "{IDSET|all}")" = "names=IDSET literals=all comma="
 '
+test_expect_success 'auto: type grammar: quoted words' '
+    test "$(type_result "\"CPX\"|\"TPX\"|\"SPX\"")" = \
+        "names= literals=CPX TPX SPX comma=" &&
+    test "$(type_result "PATH|\"NONE\"|none")" = \
+        "names=PATH literals=NONE none comma=" &&
+    test "$(type_result "\"Fast\"")" = "names= literals=Fast comma=" &&
+    test "$(type_result "[\"A.b_c-1\",...]")" = \
+        "names= literals=A.b_c-1 comma=1"
+'
+test_expect_success 'auto: type grammar: other quoted strings are ignored' '
+    test "$(type_result "\"\"|\"-x\"|\"a b\"|\"x|Y\"|\"Q")" = \
+        "names= literals= comma=" &&
+    test "$(type_result "\"x\"y\"|ON")" = "names=ON literals= comma="
+'
 test_expect_success 'auto: type grammar: [USERNAME|UID]' '
     test "$(type_result "[USERNAME|UID]")" = "names=USERNAME UID literals= comma="
 '
@@ -914,6 +928,16 @@ test_expect_success BASH4 'auto: job eventlog: completes --time-format values' '
 test_expect_success BASH4 'auto: overlay status: completes --wait values' '
     run_completion "flux overlay status --wait=p" &&
     completion_is "partial"
+'
+test_expect_success BASH4 'auto: completes quoted choices of a CLI plugin' '
+    test_when_finished "unset _flux_spec_cache" &&
+    unset _flux_spec_cache &&
+    FLUX_CLI_PLUGINPATH_OVERRIDE=$SHARNESS_TEST_SRCDIR/cli-plugins \
+        run_completion "flux submit --amd-gpumode=" &&
+    completion_is CPX TPX SPX &&
+    FLUX_CLI_PLUGINPATH_OVERRIDE=$SHARNESS_TEST_SRCDIR/cli-plugins \
+        run_completion "flux submit --amd-gpumode=T" &&
+    completion_is TPX
 '
 test_expect_success BASH4 'auto: submit --add-file: completes paths' '
     mkdir -p addfile.d &&

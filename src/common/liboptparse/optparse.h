@@ -251,7 +251,9 @@ optparse_err_t optparse_remove_option (optparse_t *p, const char *name);
  * (see RFC 54), e.g. "emerg|alert|crit". --help still shows the arginfo
  * of the option, so a long list of values need not appear there. The
  * values are not checked when options are parsed. NULL [values] clears
- * them.
+ * them. [values] is used as written: a word with an uppercase letter is
+ * a type name or is ignored, so put such a literal word in double
+ * quotes, e.g. "\"CPX\"|\"TPX\"|\"SPX\"".
  *
  * Returns OPTPARSE_BAD_ARG if [name] is not an option of [p] that takes
  * an argument.

@@ -472,7 +472,7 @@ _flux_command_offset()
 #   _flux_tcomma  non-empty if the value is a comma-separated list
 _flux_type_parse()
 {
-    local t=$1 a
+    local t=$1 a w
     local -a alts=()
 
     _flux_tnames=() _flux_tlits=() _flux_tcomma=""
@@ -497,6 +497,14 @@ _flux_type_parse()
              [[ $a == [${_flux_lower}0123456789]* &&
                 $a != *[!${_flux_lower}0123456789._-]* ]]; then
             _flux_tlits+=("$a")
+        elif [[ $a == \"*\" ]]; then
+            # A quoted word is a literal word of any case
+            w=${a:1:${#a}-2}
+            if [[ $w == [${_flux_upper}${_flux_lower}0123456789]* &&
+                  $w != *[!${_flux_upper}${_flux_lower}0123456789._-]* ]]
+            then
+                _flux_tlits+=("$w")
+            fi
         fi
     done
 }
