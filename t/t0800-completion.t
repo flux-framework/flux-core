@@ -1945,6 +1945,33 @@ test_expect_success BASH4 'auto: flux is found once it is on PATH' '
         completion_is uptime
     )
 '
+test_expect_success BASH4 'auto: a flux typed as a path is completed for' '
+    mkdir -p typedbin otherbin &&
+    fluxbin=$(command -v flux) &&
+    ln -sf "$fluxbin" typedbin/flux &&
+    cat >otherbin/flux <<-\EOF &&
+	#!/bin/sh
+	exit 1
+	EOF
+    chmod +x otherbin/flux &&
+    (
+        # Give an empty exec path, so that only flux can list uptime
+        export FLUX_EXEC_PATH=$(pwd)/nosuchdir &&
+        unset FLUX_EXEC_PATH_PREPEND &&
+        # The flux on PATH fails: only a flux typed as a path completes
+        export PATH=$(pwd)/otherbin:/usr/bin:/bin &&
+        run_completion "flux upt" &&
+        completion_empty &&
+        run_completion "flux start --test-s" &&
+        completion_empty &&
+        run_completion "$fluxbin upt" &&
+        completion_is uptime &&
+        run_completion "$fluxbin start --test-s" &&
+        completion_is --test-size= --test-start-mode= &&
+        run_completion "./typedbin/flux start --test-s" &&
+        completion_is --test-size= --test-start-mode=
+    )
+'
 test_expect_success BASH4 'auto: completion works with set -u' '
     (
         export FLUX_EXEC_PATH_PREPEND=$FLUX_EXEC_PATH &&
