@@ -36,6 +36,10 @@ with ``--_list_options``, so by default only flux-core subcommands are probed.
 Projects that add subcommands must therefore opt in to automatic completion by
 declaring them in drop-in files (see `DROP-IN FILES`_).
 
+A ``flux`` typed as a path, such as ``/opt/flux/bin/flux start``, is
+completed with its own subcommands and options, not those of the ``flux``
+found on ``PATH``.
+
 Each subcommand is probed at most once per shell for a given ``flux`` and
 given values of the environment variables that :man1:`flux` uses to choose
 the code it runs: :envvar:`FLUX_EXEC_PATH`,
