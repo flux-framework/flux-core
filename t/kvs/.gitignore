@@ -14,3 +14,5 @@
 /watch_stream
 /loop_append
 /watch_initial_sentinel
+/follower_getroot_race
+/watch_getroot_race
