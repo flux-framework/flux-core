@@ -36,8 +36,16 @@ with ``--_list_options``, so by default only flux-core subcommands are probed.
 Projects that add subcommands must therefore opt in to automatic completion by
 declaring them in drop-in files (see `DROP-IN FILES`_).
 
-Each subcommand is probed at most once per shell. After changing the options
-of a subcommand, run ``unset _flux_spec_cache`` to probe it again.
+Each subcommand is probed at most once per shell for a given ``flux`` and
+given values of the environment variables that :man1:`flux` uses to choose
+the code it runs: :envvar:`FLUX_EXEC_PATH`,
+:envvar:`FLUX_EXEC_PATH_PREPEND`, :envvar:`FLUX_PYTHONPATH_PREPEND`,
+:envvar:`PYTHONPATH`, :envvar:`FLUX_CLI_PLUGINPATH` and
+:envvar:`FLUX_CLI_PLUGINPATH_OVERRIDE`. A subcommand or CLI plugin
+should therefore describe the same options whatever the values of other
+environment variables, or completion may offer the options it described
+when it was first probed. After changing the options of a subcommand in
+place, run ``unset _flux_spec_cache`` to probe it again.
 
 Automatic completion requires bash 4 or later.
 
