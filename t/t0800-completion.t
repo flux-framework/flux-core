@@ -929,6 +929,16 @@ test_expect_success BASH4 'auto: overlay status: completes --wait values' '
     run_completion "flux overlay status --wait=p" &&
     completion_is "partial"
 '
+test_expect_success BASH4 'auto: completes quoted choices of a CLI plugin' '
+    test_when_finished "unset _flux_spec_cache" &&
+    unset _flux_spec_cache &&
+    FLUX_CLI_PLUGINPATH_OVERRIDE=$SHARNESS_TEST_SRCDIR/cli-plugins \
+        run_completion "flux submit --amd-gpumode=" &&
+    completion_is CPX TPX SPX &&
+    FLUX_CLI_PLUGINPATH_OVERRIDE=$SHARNESS_TEST_SRCDIR/cli-plugins \
+        run_completion "flux submit --amd-gpumode=T" &&
+    completion_is TPX
+'
 test_expect_success BASH4 'auto: submit --add-file: completes paths' '
     mkdir -p addfile.d &&
     run_completion "flux submit --add-file addfile." &&
