@@ -448,15 +448,11 @@ class TestAmdPartitionDevices(AmdPartitionFixture, unittest.TestCase):
     def check_single_gpus(self, mode):
         mapper, render = self.setup_mode(mode)
         self.assertEqual(len(render), self.APUS * self.MODES[mode])
-        # The TAP runner does not report subTest() failures, so collect them
-        wrong = {}
         for gpu, path in render.items():
-            result = mapper.map_gpus(str(gpu))
-            renders = self.renders(result)
-            if renders != {path}:
-                wrong[gpu] = sorted(renders)
-            self.assertIn(f"{m.DEV_PREFIX}/kfd rw", result["DeviceAllow"])
-        self.assertEqual(wrong, {})
+            with self.subTest(gpu=gpu):
+                result = mapper.map_gpus(str(gpu))
+                self.assertEqual(self.renders(result), {path})
+                self.assertIn(f"{m.DEV_PREFIX}/kfd rw", result["DeviceAllow"])
 
     def test_spx_single_gpus(self):
         self.check_single_gpus("SPX")
