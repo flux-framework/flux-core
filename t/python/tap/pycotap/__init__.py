@@ -31,6 +31,7 @@ class TAPTestResult(unittest.TestResult):
         self.test_output = None
         self.message_log = message_log
         self.test_output_log = test_output_log
+        self.count = 0
         self.current_test = None
         self.reported = False
         self.subtest_failed = False
@@ -43,7 +44,8 @@ class TAPTestResult(unittest.TestResult):
 
     def print_result(self, result, test, directive=None):
         self.reported = True
-        self.output_stream.write("%s %d %s" % (result, self.testsRun, test.id()))
+        self.count += 1
+        self.output_stream.write("%s %d %s" % (result, self.count, test.id()))
         if directive:
             self.output_stream.write(" # " + directive)
         self.output_stream.write("\n")
@@ -170,7 +172,7 @@ class TAPTestResult(unittest.TestResult):
         self.not_ok(test)
 
     def printErrors(self):
-        self.print_raw("1..%d\n" % self.testsRun)
+        self.print_raw("1..%d\n" % self.count)
 
 
 class TAPTestRunner(unittest.TextTestRunner):
