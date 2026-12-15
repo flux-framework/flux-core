@@ -85,15 +85,25 @@ To get the best completion:
   says what it is, such as a type name from `TYPES`_ or a list of choices. In
   Python, this is the ``choices``, or else the ``metavar``, which defaults to
   the destination name in uppercase. The ``choices`` are used only if there
-  are at least two and at most 1024, and each is a word of lowercase
-  letters, digits, ``.``, ``_`` and ``-`` that starts with a letter or
-  digit. In C, it is the ``arginfo`` of the option.
+  are at least two and at most 1024, and each is a word of letters, digits,
+  ``.``, ``_`` and ``-`` that starts with a letter or digit, as a user types
+  it. That is the string value of a string, even of a member of an enum
+  derived from ``str``, the value of a member of another enum whose
+  ``type`` is the enum, and, if the argument has a ``type``, the lowercase
+  ``str()`` of any other choice, such as a number. Write the choices as
+  usual: ``FluxArgumentParser`` puts each word with an uppercase letter in
+  double quotes, as RFC 54 requires. In C, it is the ``arginfo`` of the
+  option.
   RFC 54 defines the grammar of value descriptions.
 
 - To describe a value for completion differently than in ``--help``, for
   example ``ACTIVE_USER`` for an option that ``--help`` shows as ``USER``,
   pass ``values=`` to ``add_argument()`` of ``FluxArgumentParser`` in Python,
-  or call ``optparse_set_option_values()`` in C.
+  or call ``optparse_set_option_values()`` in C. A value description given
+  this way is used as written, so put a literal word with an uppercase
+  letter in double quotes, as in ``values='"CPX"|"TPX"|"SPX"'``. Without
+  the quotes, RFC 54 reads ``CPX`` as a type name. In C, this is also the
+  way to list such choices, since an ``arginfo`` is shown in ``--help``.
 
 - Use ``FILE`` or ``PATH`` for a file path. Completion offers file names for
   no other value description. In Python, an argument with type

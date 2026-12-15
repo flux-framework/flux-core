@@ -510,6 +510,7 @@ rcpath
 searchpath
 sysconfdir
 TPX
+SPX
 TRACEME
 WIFEXTED
 builtin
