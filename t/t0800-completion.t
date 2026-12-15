@@ -1912,6 +1912,20 @@ test_expect_success BASH4 'auto: a description is kept for each CLI plugin path'
         completion_is --ex-feasibility
     )
 '
+test_expect_success BASH4 'auto: options of CLI plugins complete' '
+    (
+        export FLUX_CLI_PLUGINPATH_OVERRIDE=$SHARNESS_TEST_SRCDIR/cli-plugins &&
+        for cmd in submit run batch alloc; do
+            run_completion "flux $cmd --ex-" &&
+            completion_has --ex-feasibility &&
+            completion_has --ex-match-policy= || return 1
+        done
+    )
+'
+test_expect_success 'auto: commands with CLI plugins pass optlint' '
+    FLUX_CLI_PLUGINPATH_OVERRIDE=$SHARNESS_TEST_SRCDIR/cli-plugins \
+        flux python -m flux.cli.optlint --strict submit run batch alloc
+'
 test_expect_success BASH4 'auto: flux is found once it is on PATH' '
     mkdir -p laterbin &&
     (
