@@ -31,6 +31,10 @@ class TAPTestResult(unittest.TestResult):
         self.test_output = None
         self.message_log = message_log
         self.test_output_log = test_output_log
+        self.current_test = None
+        self.reported = False
+        self.subtest_failed = False
+        self.subtest_skips = []
         self.output_stream.write("TAP version 13\n")
 
     def print_raw(self, text):
@@ -38,6 +42,7 @@ class TAPTestResult(unittest.TestResult):
         self.output_stream.flush()
 
     def print_result(self, result, test, directive=None):
+        self.reported = True
         self.output_stream.write("%s %d %s" % (result, self.testsRun, test.id()))
         if directive:
             self.output_stream.write(" # " + directive)
@@ -66,9 +71,21 @@ class TAPTestResult(unittest.TestResult):
             self.test_output = self.message
 
         sys.stdout = sys.stderr = self.test_output
+        self.current_test = test
+        self.reported = False
+        self.subtest_failed = False
+        self.subtest_skips = []
         super(TAPTestResult, self).startTest(test)
 
     def stopTest(self, test):
+        # unittest reports no result for a test with failed or skipped
+        # subtests, so print one here to keep one line per test
+        if not self.reported:
+            if self.subtest_failed:
+                self.not_ok(test)
+            elif self.subtest_skips:
+                self.ok(test, "SKIP " + "; ".join(self.subtest_skips))
+        self.current_test = None
         super(TAPTestResult, self).stopTest(test)
         sys.stdout = self.orig_stdout
         sys.stderr = self.orig_stderr
@@ -118,9 +135,29 @@ class TAPTestResult(unittest.TestResult):
         self.message.write(self.failures[-1][1] + "\n")
         self.not_ok(test)
 
+    def addSubTest(self, test, subtest, err):
+        super(TAPTestResult, self).addSubTest(test, subtest, err)
+        if err is not None:
+            self.subtest_failed = True
+            if issubclass(err[0], test.failureException):
+                trace = self.failures[-1][1]
+            else:
+                trace = self.errors[-1][1]
+            self.message.write("%s\n%s\n" % (subtest, trace))
+
     def addSkip(self, test, reason):
         super(TAPTestResult, self).addSkip(test, reason)
-        self.ok(test, "SKIP " + reason)
+        parent = self.current_test
+        if parent is not None and getattr(test, "test_case", None) is parent:
+            # skipTest() in a subTest(): reported once by stopTest()
+            params = test.id()[len(parent.id()) :].strip()
+            self.subtest_skips.append("%s: %s" % (params, reason))
+        elif test is parent:
+            # Also reported by stopTest(), since before Python 3.11 skips
+            # are reported before the subtest failures of the same test
+            self.subtest_skips.append(reason)
+        else:
+            self.ok(test, "SKIP " + reason)
 
     def addExpectedFailure(self, test, err):
         super(TAPTestResult, self).addExpectedFailure(test, err)
