@@ -267,6 +267,25 @@ _flux_which()
     fi
 }
 
+# If the flux command being completed was typed as a path, such as
+# ./src/cmd/flux, set _flux_path to the PATH that it gives its commands,
+# which has its own directory first. Run it once for each combination of
+# the path, the current directory and PATH. Return 1 if flux was not
+# typed as a path, or cannot be run.
+_flux_path_get()
+{
+    local w=${COMP_WORDS[0]-flux} key
+    [[ $w == */* ]] || return 1
+    [[ $w == "~/"* ]] && w=$HOME/${w#"~/"}
+    key=$w$'\t'$PWD$'\t'$PATH
+    if [[ ${_flux_path_key-} != "$key" ]]; then
+        _flux_path_key=$key
+        _flux_path_val=$("$w" env printenv PATH </dev/null 2>/dev/null)
+    fi
+    _flux_path=$_flux_path_val
+    [[ -n $_flux_path ]]
+}
+
 # Set _flux_xpath to the directories where flux finds its commands, in the
 # order it searches them. flux puts FLUX_EXEC_PATH_PREPEND and its own
 # command directories before FLUX_EXEC_PATH, so ask flux, once for each
@@ -1132,12 +1151,15 @@ _flux_get_parent_opts()
 _flux_core()
 {
     local opts="-h --help -v --verbose -V --version -p --parent -r --root"
-    local cur prev cmd i popts _flux_uri _flux_spec _flux_xpath
+    local cur prev cmd i popts _flux_uri _flux_spec _flux_xpath _flux_path
     # Split words at white space, whatever IFS the shell sets
     local IFS=$' \t\n'
     # A flux command run for completion fails at once if no broker is
     # listening, instead of retrying for about 0.5s
     local -x FLUX_LOCAL_CONNECTOR_RETRY_COUNT=0
+    # Complete for a flux typed as a path: with its PATH, each flux
+    # command run for completion, also by a drop-in file, is that flux
+    _flux_path_get && local -x PATH=$_flux_path
     # Look for flux again if it was not found (it may have been installed
     # after the last completion), but only once for each completion
     [[ -n ${_flux_spec_flux-} ]] || unset _flux_spec_path
