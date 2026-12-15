@@ -826,6 +826,20 @@ test_expect_success 'auto: type grammar: PATH|system|security|imp' '
 test_expect_success 'auto: type grammar: {IDSET|all}' '
     test "$(type_result "{IDSET|all}")" = "names=IDSET literals=all comma="
 '
+test_expect_success 'auto: type grammar: quoted words' '
+    test "$(type_result "\"CPX\"|\"TPX\"|\"SPX\"")" = \
+        "names= literals=CPX TPX SPX comma=" &&
+    test "$(type_result "PATH|\"NONE\"|none")" = \
+        "names=PATH literals=NONE none comma=" &&
+    test "$(type_result "\"Fast\"")" = "names= literals=Fast comma=" &&
+    test "$(type_result "[\"A.b_c-1\",...]")" = \
+        "names= literals=A.b_c-1 comma=1"
+'
+test_expect_success 'auto: type grammar: other quoted strings are ignored' '
+    test "$(type_result "\"\"|\"-x\"|\"a b\"|\"x|Y\"|\"Q")" = \
+        "names= literals= comma=" &&
+    test "$(type_result "\"x\"y\"|ON")" = "names=ON literals= comma="
+'
 test_expect_success 'auto: type grammar: [USERNAME|UID]' '
     test "$(type_result "[USERNAME|UID]")" = "names=USERNAME UID literals= comma="
 '
