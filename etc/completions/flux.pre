@@ -256,7 +256,9 @@ _flux_dropin_load()
     return 1
 }
 
-# Set _flux_spec_flux to the path of the flux command on PATH
+# Set _flux_spec_flux to the path of the flux command on PATH. It is
+# looked up again when PATH changes, or when _flux_core unsets
+# _flux_spec_path because flux was not found.
 _flux_which()
 {
     if [[ ${_flux_spec_path-} != "$PATH" ]]; then
@@ -265,31 +267,58 @@ _flux_which()
     fi
 }
 
-# Set _flux_xpath to the directories where flux finds its commands:
-# FLUX_EXEC_PATH if it is set, else the value that flux gives it. flux is
-# asked once for each flux command and FLUX_EXEC_PATH_PREPEND. Call this
-# outside a subshell first, so the answer is kept.
+# If the flux command being completed was typed as a path, such as
+# ./src/cmd/flux, set _flux_path to the PATH that it gives its commands,
+# which has its own directory first. Run it once for each combination of
+# the path, the current directory and PATH. Return 1 if flux was not
+# typed as a path, or cannot be run.
+_flux_path_get()
+{
+    local w=${COMP_WORDS[0]-flux} key
+    [[ $w == */* ]] || return 1
+    [[ $w == "~/"* ]] && w=$HOME/${w#"~/"}
+    key=$w$'\t'$PWD$'\t'$PATH
+    if [[ ${_flux_path_key-} != "$key" ]]; then
+        _flux_path_key=$key
+        _flux_path_val=$("$w" env printenv PATH </dev/null 2>/dev/null)
+    fi
+    _flux_path=$_flux_path_val
+    [[ -n $_flux_path ]]
+}
+
+# Set _flux_xpath to the directories where flux finds its commands, in the
+# order it searches them. flux puts FLUX_EXEC_PATH_PREPEND and its own
+# command directories before FLUX_EXEC_PATH, so ask flux, once for each
+# combination of the path of flux, FLUX_EXEC_PATH and
+# FLUX_EXEC_PATH_PREPEND. If flux cannot be run, use
+# FLUX_EXEC_PATH_PREPEND, then FLUX_EXEC_PATH. Call this outside a
+# subshell first, so the answer is kept.
 _flux_xpath_get()
 {
     local key
-    if [[ -n ${FLUX_EXEC_PATH-} ]]; then
-        _flux_xpath=$FLUX_EXEC_PATH
-        return
-    fi
     _flux_which
-    key="$_flux_spec_flux"$'\t'"${FLUX_EXEC_PATH_PREPEND-}"
+    key="$_flux_spec_flux"$'\t'"${FLUX_EXEC_PATH-}"$'\t'
+    key+="${FLUX_EXEC_PATH_PREPEND-}"
     if [[ ${_flux_xpath_key-} != "$key" ]]; then
         _flux_xpath_key=$key
-        _flux_xpath_default=$(flux env printenv FLUX_EXEC_PATH 2>/dev/null)
+        _flux_xpath_val=$(flux env printenv FLUX_EXEC_PATH 2>/dev/null)
+        # Without a flux to ask, use the directories that are known
+        if [[ -z $_flux_xpath_val ]]; then
+            _flux_xpath_val=${FLUX_EXEC_PATH_PREPEND-}
+            _flux_xpath_val+=${FLUX_EXEC_PATH_PREPEND:+${FLUX_EXEC_PATH:+:}}
+            _flux_xpath_val+=${FLUX_EXEC_PATH-}
+        fi
     fi
-    _flux_xpath=$_flux_xpath_default
+    _flux_xpath=$_flux_xpath_val
 }
 
 # Set _flux_spec to the description of 'flux ARGS...'. Each command is
-# run at most once per shell. Its description, or the lack of one, is
-# kept in _flux_spec_cache, keyed by the path of flux, FLUX_EXEC_PATH,
-# FLUX_EXEC_PATH_PREPEND and ARGS. Run 'unset _flux_spec_cache' to forget
-# all descriptions.
+# run at most once for each key. Its description, or the lack of one, is
+# kept in _flux_spec_cache, keyed by the path of flux, ARGS, and the
+# variables that choose the code that flux runs for the command:
+# FLUX_EXEC_PATH, FLUX_EXEC_PATH_PREPEND, FLUX_PYTHONPATH_PREPEND,
+# PYTHONPATH, FLUX_CLI_PLUGINPATH and FLUX_CLI_PLUGINPATH_OVERRIDE. Run
+# 'unset _flux_spec_cache' to forget all descriptions.
 # Return 1 if the command has no description.
 _flux_spec_get()
 {
@@ -297,7 +326,14 @@ _flux_spec_get()
 
     _flux_which
     key="$_flux_spec_flux"$'\t'"${FLUX_EXEC_PATH-}"$'\t'
-    key+="${FLUX_EXEC_PATH_PREPEND-}"$'\t'"$*"
+    key+="${FLUX_EXEC_PATH_PREPEND-}"$'\t'"${FLUX_PYTHONPATH_PREPEND-}"$'\t'
+    # Python commands search PYTHONPATH last, for modules found nowhere else
+    key+="${PYTHONPATH-}"$'\t'
+    key+="${FLUX_CLI_PLUGINPATH-}"$'\t'
+    # Prefix = if set, so that an empty FLUX_CLI_PLUGINPATH_OVERRIDE,
+    # which turns off all plugins, differs from an unset one
+    key+="${FLUX_CLI_PLUGINPATH_OVERRIDE+=$FLUX_CLI_PLUGINPATH_OVERRIDE}"
+    key+=$'\t'"$*"
     # An unset array has no length in a shell that sets -u
     n=0
     [[ -n ${_flux_spec_cache+set} ]] && n=${#_flux_spec_cache[@]}
@@ -1115,10 +1151,18 @@ _flux_get_parent_opts()
 _flux_core()
 {
     local opts="-h --help -v --verbose -V --version -p --parent -r --root"
-    local cur prev cmd i popts _flux_uri _flux_spec _flux_xpath
+    local cur prev cmd i popts _flux_uri _flux_spec _flux_xpath _flux_path
+    # Split words at white space, whatever IFS the shell sets
+    local IFS=$' \t\n'
     # A flux command run for completion fails at once if no broker is
     # listening, instead of retrying for about 0.5s
     local -x FLUX_LOCAL_CONNECTOR_RETRY_COUNT=0
+    # Complete for a flux typed as a path: with its PATH, each flux
+    # command run for completion, also by a drop-in file, is that flux
+    _flux_path_get && local -x PATH=$_flux_path
+    # Look for flux again if it was not found (it may have been installed
+    # after the last completion), but only once for each completion
+    [[ -n ${_flux_spec_flux-} ]] || unset _flux_spec_path
     # Read the description of the front end and find the exec path here,
     # not in a subshell, so that they are kept for the next completion
     _flux_spec_get

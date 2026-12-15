@@ -1821,6 +1821,157 @@ test_expect_success BASH4 'auto: an unset FLUX_EXEC_PATH is found once' '
     test $(grep -c "^env printenv FLUX_EXEC_PATH" flux-calls.log) -eq 1 &&
     test $(grep -cx -- "--_list_options" flux-calls.log) -eq 1
 '
+test_expect_success BASH4 'auto: create a command in a prepended exec path' '
+    mkdir -p prepbin dropin-prepend &&
+    cat >prepbin/flux-prepcmd <<-\EOF &&
+	#!/bin/sh
+	printf "version\t1\nusage\t[OPTIONS]\n"
+	printf "opt\t--prepended\tnoarg\t-\t-\tAn option\n"
+	EOF
+    chmod +x prepbin/flux-prepcmd &&
+    touch dropin-prepend/prepcmd
+'
+test_expect_success BASH4 'auto: FLUX_EXEC_PATH_PREPEND is searched with FLUX_EXEC_PATH' '
+    (
+        test -n "$FLUX_EXEC_PATH" &&
+        export FLUX_EXEC_PATH_PREPEND=$(pwd)/prepbin &&
+        FLUX_BASH_COMPLETION_PATH=$(pwd)/dropin-prepend:$AUTO_DROPIN &&
+        run_completion "flux prepc" &&
+        completion_is prepcmd &&
+        run_completion "flux prepcmd --" &&
+        completion_is --prepended
+    )
+'
+test_expect_success BASH4 'auto: FLUX_EXEC_PATH_PREPEND is searched without flux' '
+    (
+        export FLUX_EXEC_PATH_PREPEND=$(pwd)/prepbin &&
+        FLUX_BASH_COMPLETION_PATH=$(pwd)/dropin-prepend:$AUTO_DROPIN &&
+        PATH=$(pwd)/nosuchdir run_completion "flux prepc" &&
+        completion_is prepcmd
+    )
+'
+test_expect_success BASH4 'auto: the command directories of flux are searched' '
+    (
+        export FLUX_EXEC_PATH=$(pwd)/nosuchdir &&
+        unset FLUX_EXEC_PATH_PREPEND &&
+        FLUX_BASH_COMPLETION_PATH=$(pwd)/dropin-prepend:$AUTO_DROPIN &&
+        run_completion "flux jobs --st" &&
+        completion_has --stats &&
+        run_completion "flux prepc" &&
+        completion_empty
+    )
+'
+test_expect_success BASH4 'auto: a description is kept for each python path' '
+    mkdir -p pybin pyA pyB dropin-extra &&
+    cat >pybin/flux-pyprep.py <<-\EOF &&
+	from flux.cli.argparse import FluxArgumentParser
+	import pyprepopts
+	parser = FluxArgumentParser(prog="flux pyprep")
+	parser.add_argument(pyprepopts.OPTION, action="store_true", help="opt")
+	parser.parse_args()
+	EOF
+    chmod +x pybin/flux-pyprep.py &&
+    echo "OPTION = \"--alpha\"" >pyA/pyprepopts.py &&
+    echo "OPTION = \"--beta\"" >pyB/pyprepopts.py &&
+    touch dropin-extra/pyprep &&
+    (
+        export FLUX_EXEC_PATH=$(pwd)/pybin:$FLUX_EXEC_PATH &&
+        FLUX_BASH_COMPLETION_PATH=$(pwd)/dropin-extra:$AUTO_DROPIN &&
+        export FLUX_PYTHONPATH_PREPEND=$(pwd)/pyA &&
+        run_completion "flux pyprep --" &&
+        completion_has --alpha &&
+        export FLUX_PYTHONPATH_PREPEND=$(pwd)/pyB &&
+        run_completion "flux pyprep --" &&
+        completion_has --beta &&
+        completion_lacks --alpha &&
+        unset FLUX_PYTHONPATH_PREPEND &&
+        export PYTHONPATH=$(pwd)/pyA${PYTHONPATH:+:$PYTHONPATH} &&
+        run_completion "flux pyprep --" &&
+        completion_has --alpha &&
+        export PYTHONPATH=$(pwd)/pyB${PYTHONPATH#$(pwd)/pyA} &&
+        run_completion "flux pyprep --" &&
+        completion_has --beta &&
+        completion_lacks --alpha
+    )
+'
+test_expect_success BASH4 'auto: a description is kept for each CLI plugin path' '
+    (
+        # The test suite turns off all plugins with an empty override
+        test "${FLUX_CLI_PLUGINPATH_OVERRIDE-unset}" = "" &&
+        export FLUX_CLI_PLUGINPATH=$SHARNESS_TEST_SRCDIR/cli-plugins &&
+        run_completion "flux submit --ex-f" &&
+        completion_empty &&
+        unset FLUX_CLI_PLUGINPATH_OVERRIDE &&
+        run_completion "flux submit --ex-f" &&
+        completion_is --ex-feasibility &&
+        unset FLUX_CLI_PLUGINPATH &&
+        run_completion "flux submit --ex-f" &&
+        completion_empty &&
+        export FLUX_CLI_PLUGINPATH_OVERRIDE=$SHARNESS_TEST_SRCDIR/cli-plugins &&
+        run_completion "flux submit --ex-f" &&
+        completion_is --ex-feasibility
+    )
+'
+test_expect_success BASH4 'auto: options of CLI plugins complete' '
+    (
+        export FLUX_CLI_PLUGINPATH_OVERRIDE=$SHARNESS_TEST_SRCDIR/cli-plugins &&
+        for cmd in submit run batch alloc; do
+            run_completion "flux $cmd --ex-" &&
+            completion_has --ex-feasibility &&
+            completion_has --ex-match-policy= || return 1
+        done
+    )
+'
+test_expect_success 'auto: commands with CLI plugins pass optlint' '
+    FLUX_CLI_PLUGINPATH_OVERRIDE=$SHARNESS_TEST_SRCDIR/cli-plugins \
+        flux python -m flux.cli.optlint --strict submit run batch alloc
+'
+test_expect_success BASH4 'auto: flux is found once it is on PATH' '
+    mkdir -p laterbin &&
+    (
+        # Without flux, completion lists the commands of the exec path,
+        # which may have a flux-uptime, as in CI. Give it an empty one.
+        export FLUX_EXEC_PATH=$(pwd)/nosuchdir &&
+        unset FLUX_EXEC_PATH_PREPEND &&
+        export LATER_PATH=$PATH &&
+        PATH=$(pwd)/laterbin run_completion "flux upt" &&
+        completion_empty &&
+        cat >laterbin/flux <<-\EOF &&
+	#!/bin/sh
+	PATH=$LATER_PATH exec flux "$@"
+	EOF
+        chmod +x laterbin/flux &&
+        PATH=$(pwd)/laterbin run_completion "flux upt" &&
+        completion_is uptime
+    )
+'
+test_expect_success BASH4 'auto: a flux typed as a path is completed for' '
+    mkdir -p typedbin otherbin &&
+    fluxbin=$(command -v flux) &&
+    ln -sf "$fluxbin" typedbin/flux &&
+    cat >otherbin/flux <<-\EOF &&
+	#!/bin/sh
+	exit 1
+	EOF
+    chmod +x otherbin/flux &&
+    (
+        # Give an empty exec path, so that only flux can list uptime
+        export FLUX_EXEC_PATH=$(pwd)/nosuchdir &&
+        unset FLUX_EXEC_PATH_PREPEND &&
+        # The flux on PATH fails: only a flux typed as a path completes
+        export PATH=$(pwd)/otherbin:/usr/bin:/bin &&
+        run_completion "flux upt" &&
+        completion_empty &&
+        run_completion "flux start --test-s" &&
+        completion_empty &&
+        run_completion "$fluxbin upt" &&
+        completion_is uptime &&
+        run_completion "$fluxbin start --test-s" &&
+        completion_is --test-size= --test-start-mode= &&
+        run_completion "./typedbin/flux start --test-s" &&
+        completion_is --test-size= --test-start-mode=
+    )
+'
 test_expect_success BASH4 'auto: completion works with set -u' '
     (
         export FLUX_EXEC_PATH_PREPEND=$FLUX_EXEC_PATH &&
@@ -1831,6 +1982,17 @@ test_expect_success BASH4 'auto: completion works with set -u' '
         completion_has "--stats" &&
         run_completion "flux nosuchcmd -" &&
         completion_empty
+    )
+'
+test_expect_success BASH4 'auto: completion works with IFS set to :' '
+    (
+        IFS=: &&
+        run_completion_words flux upt &&
+        completion_is uptime &&
+        run_completion_words flux --he &&
+        completion_is --help &&
+        run_completion_words flux jobs --st &&
+        completion_has --stats
     )
 '
 test_expect_success BASH4 'auto: flux commands do not retry a connection' '
