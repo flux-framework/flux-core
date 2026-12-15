@@ -780,14 +780,14 @@ class TestListOptions(unittest.TestCase):
             Mode = enum.StrEnum("Mode", {"CPX": "CPX", "TPX": "TPX"})  # novermin
             cases.append((Mode, None, '"CPX"|"TPX"'))
         for cls, type_func, expected in cases:
-            # Not subTest(), whose failures the TAP runner does not report
-            p = FluxArgumentParser(prog="test")
-            p.add_argument("--x", type=type_func, choices=list(cls))
-            lines = self._list_options(p)
-            self.assertIn(f"opt\t--x\targ\t{expected}\t-\t-", lines, cls)
-            for word, member in zip(expected.split("|"), cls):
-                args = p.parse_args(["--x", word.strip('"')])
-                self.assertEqual(args.x, member, cls)
+            with self.subTest(cls=cls.__name__, type=type_func):
+                p = FluxArgumentParser(prog="test")
+                p.add_argument("--x", type=type_func, choices=list(cls))
+                lines = self._list_options(p)
+                self.assertIn(f"opt\t--x\targ\t{expected}\t-\t-", lines)
+                for word, member in zip(expected.split("|"), cls):
+                    args = p.parse_args(["--x", word.strip('"')])
+                    self.assertEqual(args.x, member)
 
     def test_choices_fewer_than_two(self):
         """Fewer than two choices are not listed, since RFC 54 reads a
