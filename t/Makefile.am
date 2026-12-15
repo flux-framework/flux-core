@@ -339,6 +339,7 @@ TESTSCRIPTS = \
 	lua/t1000-reactor.t \
 	lua/t1001-timeouts.t \
 	lua/t1004-statwatcher.t \
+	python/t0000-pycotap.py \
 	python/t0001-handle.py \
 	python/t0002-wrapper.py \
 	python/t0004-event.py \
