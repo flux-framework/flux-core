@@ -122,6 +122,9 @@ class TAPTestResult(unittest.TestResult):
                         self.print_raw(
                             "# " + output.rstrip().replace("\n", "\n# ") + "\n"
                         )
+        # Class and module fixture errors are reported outside of any
+        # test, so write their tracebacks to the error stream
+        self.message = self.error_stream
 
     def addSuccess(self, test):
         super(TAPTestResult, self).addSuccess(test)
