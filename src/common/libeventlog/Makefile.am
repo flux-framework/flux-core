@@ -38,6 +38,7 @@ test_eventlog_t_LDADD = \
 	$(top_builddir)/src/common/libtap/libtap.la \
 	$(top_builddir)/src/common/libeventlog/libeventlog.la \
 	$(top_builddir)/src/common/libutil/libutil.la \
+	$(top_builddir)/src/common/libmissing/libmissing.la \
 	$(JANSSON_LIBS) \
 	$(LIBRT)
 

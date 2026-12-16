@@ -17,6 +17,7 @@
 
 #include "kvs_txn_private.h"
 #include "treeobj.h"
+#include "src/common/libutil/jpack.h"
 
 /* A transaction is an ordered list of operations.
  * Each operation contains key, flags, and a "dirent" (RFC 11 tree object).
@@ -193,7 +194,7 @@ int flux_kvs_txn_vpack (flux_kvs_txn_t *txn,
     }
     if (validate_flags (flags, FLUX_KVS_APPEND) < 0)
         goto error;
-    val = json_vpack_ex (NULL, 0, fmt, ap);
+    val = jvpack_ex (NULL, 0, fmt, ap);
     if (!val) {
         errno = EINVAL;
         goto error;

@@ -29,6 +29,7 @@
 #include "src/common/libutil/tomltk.h"
 #include "src/common/libutil/errprintf.h"
 #include "src/common/libutil/jpath.h"
+#include "src/common/libutil/jpack.h"
 #include "ccan/str/str.h"
 
 #include "conf_private.h"
@@ -447,7 +448,7 @@ int flux_conf_vunpack (const flux_conf_t *conf,
         errprintf (error, "%s", strerror (errno));
         return -1;
     }
-    if (json_vunpack_ex (conf->obj, &j_error, 0, fmt, ap) < 0) {
+    if (jvunpack_ex (conf->obj, &j_error, 0, fmt, ap) < 0) {
         /* N.B. Cannot translate JSON error back to TOML file/line,
          * so only the text[] portion of the JSON error is used here.
          */
@@ -483,7 +484,7 @@ flux_conf_t *flux_conf_vpack (const char *fmt, va_list ap)
     if (!(conf = flux_conf_create ()))
         return NULL;
     json_decref (conf->obj);
-    if (!(conf->obj = json_vpack_ex (NULL, 0, fmt, ap))) {
+    if (!(conf->obj = jvpack_ex (NULL, 0, fmt, ap))) {
         flux_conf_decref (conf);
         errno = EINVAL;
         return NULL;

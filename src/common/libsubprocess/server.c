@@ -145,6 +145,7 @@
 #include "src/common/libutil/errprintf.h"
 #include "src/common/libutil/llog.h"
 #include "src/common/libutil/basename.h"
+#include "src/common/libutil/jpack.h"
 #include "src/common/libioencode/ioencode.h"
 #include "ccan/str/str.h"
 
@@ -324,7 +325,7 @@ static int server_auth_unpack (subprocess_server_t *s,
 
     if (fmt) {
         va_start (ap, fmt);
-        rc = json_vunpack_ex (payload, &jerror, 0, fmt, ap);
+        rc = jvunpack_ex (payload, &jerror, 0, fmt, ap);
         va_end (ap);
         if (rc < 0) {
             errno = EPROTO;

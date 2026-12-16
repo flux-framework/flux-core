@@ -19,6 +19,7 @@
 #include "src/common/libutil/errno_safe.h"
 #include "src/common/libutil/jpath.h"
 #include "src/common/libutil/errprintf.h"
+#include "src/common/libutil/jpack.h"
 #include "ccan/str/str.h"
 
 #include "jobspec1.h"
@@ -115,7 +116,7 @@ int flux_jobspec1_attr_unpack (flux_jobspec1_t *jobspec,
     if (!(val = jobspec1_attr_get (jobspec, path)))
         return -1;
     va_start (ap, fmt);
-    rc = json_vunpack_ex (val, NULL, 0, fmt, ap);
+    rc = jvunpack_ex (val, NULL, 0, fmt, ap);
     va_end (ap);
     return rc;
 }
@@ -133,7 +134,7 @@ int flux_jobspec1_attr_pack (flux_jobspec1_t *jobspec,
         return -1;
     }
     va_start (ap, fmt);
-    val = json_vpack_ex (NULL, 0, fmt, ap);
+    val = jvpack_ex (NULL, 0, fmt, ap);
     va_end (ap);
     if (!val) {
         errno = EINVAL;

@@ -24,6 +24,7 @@
 #include "src/common/libioencode/ioencode.h"
 #include "src/common/libutil/errprintf.h"
 #include "src/common/libutil/errno_safe.h"
+#include "src/common/libutil/jpack.h"
 
 #include "command_private.h"
 #include "client.h"
@@ -216,7 +217,7 @@ static flux_future_t *rpc_pack_signed (flux_t *h,
         json_t *payload;
 
         va_start (ap, fmt);
-        payload = json_vpack_ex (NULL, 0, fmt, ap);
+        payload = jvpack_ex (NULL, 0, fmt, ap);
         va_end (ap);
         if (!payload) {
             errno = EINVAL;

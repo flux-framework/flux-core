@@ -34,6 +34,7 @@
 #include "src/common/libutil/fdutils.h"
 #include "src/common/libutil/basename.h"
 #include "src/common/libutil/jpath.h"
+#include "src/common/libutil/jpack.h"
 #include "src/common/libjob/idf58.h"
 #include "src/common/libtaskmap/taskmap_private.h"
 #include "ccan/str/str.h"
@@ -123,7 +124,7 @@ int flux_shell_setopt_pack (flux_shell_t *shell,
     va_list ap;
 
     va_start (ap, fmt);
-    o = json_vpack_ex (&err, 0, fmt, ap);
+    o = jvpack_ex (&err, 0, fmt, ap);
     va_end (ap);
     if (!o)
         return -1;
@@ -178,7 +179,7 @@ int flux_shell_getopt_unpack (flux_shell_t *shell,
     /*  Add JSON_DECODE_ANY since we're parsing a fragment of
      *   attributes.system.shell.options which may not be an object or array.
      */
-    if ((rc = json_vunpack_ex (o, &err, JSON_DECODE_ANY, fmt, ap)) < 0)
+    if ((rc = jvunpack_ex (o, &err, JSON_DECODE_ANY, fmt, ap)) < 0)
         shell_log_error ("shell_getopt: unpack error: %s", err.text);
     else
         rc = 1;
@@ -631,7 +632,7 @@ int flux_shell_info_vunpack (flux_shell_t *shell, const char *fmt, va_list ap)
     }
     if (!(o = flux_shell_get_info_object (shell)))
         return -1;
-    return json_vunpack_ex (o, &err, 0, fmt, ap);
+    return jvunpack_ex (o, &err, 0, fmt, ap);
 }
 
 int flux_shell_info_unpack (flux_shell_t *shell, const char *fmt, ...)
@@ -756,7 +757,7 @@ int flux_shell_rank_info_vunpack (flux_shell_t *shell,
     }
     if (!(o = flux_shell_get_rank_info_object (shell, shell_rank)))
         return -1;
-    return json_vunpack_ex (o, &err, 0, fmt, ap);
+    return jvunpack_ex (o, &err, 0, fmt, ap);
 }
 
 int flux_shell_rank_info_unpack (flux_shell_t *shell,
@@ -842,7 +843,7 @@ int flux_shell_jobspec_info_vunpack (flux_shell_t *shell,
     }
     if (!(o = flux_shell_get_jobspec_info_object (shell)))
         return -1;
-    return json_vunpack_ex (o, &err, 0, fmt, ap);
+    return jvunpack_ex (o, &err, 0, fmt, ap);
 }
 
 

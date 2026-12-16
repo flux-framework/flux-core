@@ -22,6 +22,7 @@
 #include "kvs_lookup.h"
 #include "kvs_util_private.h"
 #include "treeobj.h"
+#include "src/common/libutil/jpack.h"
 
 struct lookup_data {
     json_t *treeobj;
@@ -357,7 +358,7 @@ int flux_kvs_lookup_get_unpack (flux_future_t *f, const char *fmt, ...)
         }
     }
     va_start (ap, fmt);
-    if ((rc = json_vunpack_ex (ctx->data.val_obj, NULL, 0, fmt, ap)) < 0)
+    if ((rc = jvunpack_ex (ctx->data.val_obj, NULL, 0, fmt, ap)) < 0)
         errno = EINVAL;
     va_end (ap);
 
