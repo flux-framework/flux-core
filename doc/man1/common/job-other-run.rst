@@ -8,7 +8,8 @@
 
    cyclic[:N]
     Tasks are distributed over consecutive nodes with a stride of *N*
-    (where N=1 by default).
+    (where N=1 by default). If *N* is greater than the number of tasks
+    on a node, all of its tasks are assigned at once.
 
    manual:TASKMAP
     An explicit RFC 34 taskmap is provided and used to manually map
