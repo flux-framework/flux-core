@@ -141,6 +141,7 @@ struct attach_ctx {
     optparse_t *p;
     bool output_header_parsed;
     int leader_rank;
+    int pty_rank;
     char *service;
     double timestamp_zero;
     int eventlog_watch_count;
@@ -842,12 +843,12 @@ static void attach_pty (struct attach_ctx *ctx, const char *pty_service)
         log_err_exit ("Failed to build pty service topic at %s.%s",
                       ctx->service, pty_service);
 
-    /*  Attempt to attach to pty on rank 0 of this job.
+    /*  Attempt to attach to the pty of task 0 of this job.
      *  The attempt may fail if this job is not currently running.
      */
     if (flux_pty_client_attach (ctx->pty_client,
                                 ctx->h,
-                                ctx->leader_rank,
+                                ctx->pty_rank,
                                 topic) < 0)
         log_err_exit ("failed attempting to attach to pty");
 
@@ -997,17 +998,25 @@ void attach_exec_event_continuation (flux_future_t *f, void *arg)
 
     if (streq (event->name, "shell.init")) {
         const char *pty_service = NULL;
+        ctx->pty_rank = -1;
         if (json_unpack (event->context,
-                         "{s:i s:s s?s s?i}",
+                         "{s:i s:s s?s s?i s?i}",
                          "leader-rank",
                          &ctx->leader_rank,
                          "service",
                          &service,
                          "pty",
                          &pty_service,
+                         "pty-rank",
+                         &ctx->pty_rank,
                          "capture",
                          &ctx->pty_capture) < 0)
             log_err_exit ("error decoding shell.init context");
+        /*  The interactive pty is on the leader unless the shell says
+         *  otherwise, e.g. a shell that predates pty-rank.
+         */
+        if (ctx->pty_rank < 0)
+            ctx->pty_rank = ctx->leader_rank;
         if (!(ctx->service = strdup (service)))
             log_err_exit ("strdup service from shell.init");
 
