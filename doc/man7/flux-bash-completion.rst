@@ -452,4 +452,4 @@ FLUX RFC
 SEE ALSO
 ========
 
-:man1:`flux`, :man7:`flux-environment`
+:man1:`flux`, :man7:`flux-environment`, :man7:`flux-tcsh-completion`
