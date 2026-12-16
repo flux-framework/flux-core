@@ -107,6 +107,7 @@ completions/flux: completions/flux.pre completions/get_core_commands.sh \
 	$(SED) 's|@fluxbashcompletiondir@|$(fluxbashcompletiondir)|' $< > $@ && \
 	$(srcdir)/completions/get_core_commands.sh \
 	$(top_srcdir)/src/cmd/Makefile.am \
-	$(top_srcdir)/src/broker/Makefile.am >> $@
+	$(top_srcdir)/src/broker/Makefile.am >> $@ && \
+	echo '[[ $${BASH_SOURCE[0]} != "$$0" ]] || _flux_tcsh' >> $@
 
 bashcomp_DATA =	completions/flux

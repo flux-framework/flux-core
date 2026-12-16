@@ -1268,4 +1268,68 @@ _flux_complete()
 
 complete -F _flux_complete flux
 
+# Complete for tcsh, which runs this file as a script with the command
+# line before the cursor in COMMAND_LINE (see flux.tcsh). Set COMP_WORDS
+# as readline would, call _flux_complete, and print the candidates as
+# whole words, one per line, as tcsh expects. COMMAND_LINE is only split,
+# never evaluated.
+_flux_tcsh()
+{
+    local line=${COMMAND_LINE-} w pfx c
+    local -a words=() out=()
+    local _flux_tcsh_opts=" "
+
+    [[ -n ${COMMAND_LINE+set} ]] || return 0
+    # Record the options that completion asks readline for
+    compopt() {
+        while (($# > 1)); do
+            case $1 in
+            -o) _flux_tcsh_opts+="$2 " ;;
+            +o) _flux_tcsh_opts=${_flux_tcsh_opts// $2 / } ;;
+            esac
+            shift 2
+        done
+    }
+    # Split words at white space, then at = and : as readline does
+    COMP_WORDBREAKS=$' \t\n"\'><=;|&(:'
+    read -ra words <<< "$line"
+    [[ $line == *[[:space:]] || ${#words[@]} -eq 0 ]] && words+=("")
+    COMP_WORDS=()
+    for w in "${words[@]}"; do
+        [[ -n $w ]] || COMP_WORDS+=("")
+        while [[ $w =~ ^([=:]+|[^=:]+) ]]; do
+            COMP_WORDS+=("${BASH_REMATCH[1]}")
+            w=${w:${#BASH_REMATCH[1]}}
+        done
+    done
+    COMP_CWORD=$((${#COMP_WORDS[@]} - 1))
+    ((COMP_CWORD > 0)) || return 0
+    COMP_LINE=$line
+    COMP_POINT=${#line}
+    COMPREPLY=()
+    _flux_complete flux "${COMP_WORDS[COMP_CWORD]}" \
+        "${COMP_WORDS[COMP_CWORD-1]}"
+
+    # Candidates replace the text after the last = or :, as in readline
+    w=${words[${#words[@]}-1]}
+    pfx=${w%"${w##*[=:]}"}
+    if ((${#COMPREPLY[@]} == 0)) && [[ $_flux_tcsh_opts == *" default "* ]]
+    then
+        _flux_tcsh_opts+="filenames "
+        mapfile -t COMPREPLY < <(compgen -f -- "${w#"$pfx"}")
+    fi
+    for c in ${COMPREPLY[@]+"${COMPREPLY[@]}"}; do
+        [[ $_flux_tcsh_opts == *" filenames "* && -d $c ]] && c+=/
+        out+=("$pfx$c")
+    done
+    ((${#out[@]} > 0)) || return 0
+    mapfile -t out < <(printf '%s\n' "${out[@]}" | LC_ALL=C sort -u)
+    printf '%s\n' "${out[@]}"
+    # Print a single candidate twice, so that tcsh adds no space after it
+    if ((${#out[@]} == 1)) &&
+       [[ $_flux_tcsh_opts == *" nospace "* || ${out[0]} == */ ]]; then
+        printf '%s\n' "${out[0]}"
+    fi
+}
+
 # vi: ts=4 sw=4 expandtab
