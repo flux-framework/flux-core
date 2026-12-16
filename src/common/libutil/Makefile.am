@@ -75,6 +75,8 @@ libutil_la_SOURCES = \
 	mn_wordlist.c \
 	fluid.c \
 	fluid.h \
+	jpack.c \
+	jpack.h \
 	aux.c \
 	aux.h \
 	fdutils.c \
@@ -114,6 +116,9 @@ libutil_la_SOURCES = \
 	cgroup.c \
 	levenshtein.h \
 	levenshtein.c
+
+libutil_la_LIBADD = \
+	$(top_builddir)/src/common/libjansson-pack/libjansson-pack.la
 
 libutil_la_LDFLAGS = \
         $(AM_LDFLAGS) \
