@@ -128,6 +128,12 @@ test_expect_success 'taskmap=cyclic:3 works' '
 		| jq -e ".context.taskmap.map == [[0,4,3,1],[0,4,1,1]]" &&
 	test_check_taskmap $id
 '
+test_expect_success 'taskmap=cyclic:N works with N greater than tasks per node' '
+	id=$(flux submit --taskmap=cyclic:3 -N2 --tasks-per-node=2 ./map.sh) &&
+	flux job wait-event -p exec -f json $id shell.start \
+		| jq -e ".context.taskmap.map == [[0,2,2,1]]" &&
+	test_check_taskmap $id
+'
 test_expect_success 'taskmap=manual works' '
 	id=$(flux submit \
 	     --taskmap=manual:"[[1,3,4,1],[0,1,4,1]]" \
