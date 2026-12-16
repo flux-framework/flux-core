@@ -142,6 +142,7 @@ TESTS = test_sha1.t \
 	test_ipaddr.t \
 	test_cidr.t \
 	test_fluid.t \
+	test_jpack.t \
 	test_aux.t \
 	test_fdutils.t \
 	test_fsd.t \
@@ -260,6 +261,10 @@ test_cidr_t_LDADD = $(test_ldadd)
 test_fluid_t_SOURCES = test/fluid.c
 test_fluid_t_CPPFLAGS = $(test_cppflags)
 test_fluid_t_LDADD = $(test_ldadd)
+
+test_jpack_t_SOURCES = test/jpack.c
+test_jpack_t_CPPFLAGS = $(test_cppflags)
+test_jpack_t_LDADD = $(test_ldadd)
 
 test_aux_t_SOURCES = test/aux.c
 test_aux_t_CPPFLAGS = $(test_cppflags)
