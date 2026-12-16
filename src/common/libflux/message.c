@@ -39,6 +39,7 @@
 
 #include "src/common/libutil/aux.h"
 #include "src/common/libutil/errno_safe.h"
+#include "src/common/libutil/jpack.h"
 #include "ccan/array_size/array_size.h"
 #include "ccan/str/str.h"
 
@@ -928,7 +929,7 @@ int flux_msg_vpack (flux_msg_t *msg, const char *fmt, va_list ap)
     if (!fmt || *fmt == '\0')
         goto error_inval;
 
-    if (!(json = json_vpack_ex (&err, 0, fmt, ap))) {
+    if (!(json = jvpack_ex (&err, 0, fmt, ap))) {
         msg_lasterr_set (msg, "%s", err.text);
         goto error_inval;
     }
@@ -1061,7 +1062,7 @@ int flux_msg_vunpack (const flux_msg_t *cmsg, const char *fmt, va_list ap)
             return -1;
         }
     }
-    if (json_vunpack_ex (msg->json, &err, 0, fmt, ap) < 0) {
+    if (jvunpack_ex (msg->json, &err, 0, fmt, ap) < 0) {
         msg_lasterr_set (msg, "%s", err.text);
         errno = EPROTO;
         return -1;
