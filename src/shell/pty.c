@@ -24,6 +24,7 @@
 #include <flux/core.h>
 #include <flux/shell.h>
 #include <flux/idset.h>
+#include <flux/taskmap.h>
 
 #include "src/common/libterminus/pty.h"
 #include "src/common/libterminus/terminus.h"
@@ -227,13 +228,14 @@ static int pty_getopt (flux_shell_t *shell,
         goto error;
     }
 
-    /*  If interactive, then always ensure rank 0 is in the set of targets
-     *  (interactive attach to non-rank 0 task is not yet supported)
+    /*  If interactive, then always ensure task 0 is in the set of targets
+     *  of the shell that runs it, since interactive attach connects to the
+     *  pty of task 0.
      */
     if (*interactive
-        && shell_rank == 0
+        && taskmap_nodeid (flux_shell_get_taskmap (shell), 0) == shell_rank
         && !idset_test (*targets, 0)) {
-        shell_warn ("pty: adding pty to rank 0 for interactive support");
+        shell_warn ("pty: adding pty to task 0 for interactive support");
         idset_set (*targets, 0);
     }
     free (s);
@@ -253,6 +255,48 @@ static void server_empty (struct flux_terminus_server *ts, void *arg)
         shell_log_errno ("failed to remove completion ref for terminus.server");
 }
 
+
+/*  Add the endpoint of the interactive pty of task 0 to the shell.init
+ *   event context: the pty name, the broker rank of the shell that runs
+ *   task 0 as "pty-rank", and whether pty output is also captured.
+ */
+static int pty_add_context (flux_shell_t *shell, int capture)
+{
+    int nodeid;
+    int broker_rank;
+
+    if ((nodeid = taskmap_nodeid (flux_shell_get_taskmap (shell), 0)) < 0
+        || flux_shell_rank_info_unpack (shell,
+                                        nodeid,
+                                        "{s:i}",
+                                        "broker_rank", &broker_rank) < 0) {
+        shell_log_errno ("pty: failed to get rank of task 0");
+        return -1;
+    }
+    if (flux_shell_add_event_context (shell,
+                                      "shell.init",
+                                      0,
+                                      "{s:s s:i}",
+                                      "pty", "terminus.0",
+                                      "pty-rank", broker_rank) < 0) {
+        shell_log_errno ("flux_shell_add_event_context (pty)");
+        return -1;
+    }
+    /*  If also capturing the pty output for an interactive pty, note
+     *   this in the shell.init event context. This will hint to the pty
+     *   reader that the terminal output is duplicated for task 0.
+     */
+    if (capture
+        && flux_shell_add_event_context (shell,
+                                         "shell.init",
+                                         0,
+                                         "{s:i}",
+                                         "capture", 1) < 0) {
+        shell_log_errno ("flux_shell_add_event_context (capture)");
+        return -1;
+    }
+    return 0;
+}
 
 static int pty_init (flux_plugin_t *p,
                      const char *topic,
@@ -309,6 +353,17 @@ static int pty_init (flux_plugin_t *p,
         }
     }
 
+    /*  For an interactive pty, the leader adds the endpoint of the task 0
+     *   pty, which may be on another shell, in the shell.init event
+     *   context. This lets `flux job attach` or other entities know that
+     *   the pty is ready for attach, and also lets them key off the
+     *   presence of this value to know that an interactive pty was
+     *   requested. Since the shell.init event is posted after the init
+     *   barrier, the task 0 pty exists by then.
+     */
+    if (interactive && shell_rank == 0 && pty_add_context (shell, capture) < 0)
+        goto error;
+
     /*  Create a pty session for each local target
      */
     rank = idset_first (targets);
@@ -335,42 +390,12 @@ static int pty_init (flux_plugin_t *p,
          */
         flux_pty_wait_on_close (pty);
 
-        /*  For an interactive pty, add the endpoint in the shell.init
-         *   event context. This lets `flux job attach` or other entities
-         *   know that the pty is ready for attach, and also lets them
-         *   key off the presence of this value to know that an interactive
-         *   pty was requested.
+        /*  Ensure that the task 0 pty waits for client to attach
+         *   in pty.interactive mode, even if pty.capture is also
+         *   specified.
          */
-        if (interactive && rank == 0) {
-            if (flux_shell_add_event_context (shell,
-                                              "shell.init",
-                                              0,
-                                              "{s:s}",
-                                              "pty", "terminus.0") < 0) {
-                shell_log_errno ("flux_shell_add_event_context (pty)");
-                goto error;
-            }
-            if (capture) {
-                /*
-                 * If also capturing the pty output for an interactive
-                 *  pty, note this in the shell.init event context. This
-                 *  will hint to the pty reader that the terminal output
-                 *  is duplicated for rank 0.
-                 */
-                if (flux_shell_add_event_context (shell,
-                                                  "shell.init",
-                                                  0,
-                                                  "{s:i}",
-                                                  "capture", 1) < 0) {
-                    shell_log_errno ("flux_shell_add_event_context (capture)");
-                }
-            }
-            /*  Ensure that rank 0 pty waits for client to attach
-             *   in pty.interactive mode, even if pty.capture is also
-             *   specified.
-             */
+        if (interactive && rank == 0)
             flux_pty_wait_for_client (pty);
-        }
 
         /*  Enable capture of pty output to stdout if capture flag is set.
          *

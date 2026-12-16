@@ -98,14 +98,14 @@ test_expect_success 'pty: pty.ranks can take an idset' '
 	grep 1: ptyss.out &&
 	test_must_fail grep "not a tty" ptyss.out
 '
-test_expect_success 'pty: pty.interactive forces a pty on rank 0' '
+test_expect_success 'pty: pty.interactive forces a pty on task 0' '
 	id=$(flux submit \
 		-o pty.interactive -o pty.ranks=1 \
 		-n2 \
 		tty) &&
 	terminus_jobid $id list &&
 	$runpty flux job attach ${id} &&
-	flux job eventlog -p output ${id} | grep "adding pty to rank 0"
+	flux job eventlog -p output ${id} | grep "adding pty to task 0"
 '
 test_expect_success 'pty: -o pty.interactive and -o pty.capture can be used together' '
 	for i in $(seq 1 3); do
