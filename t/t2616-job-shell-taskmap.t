@@ -169,6 +169,22 @@ test_expect_success 'invalid manual taskmaps fail predictably' '
 		test_must_fail_or_be_terminated flux job attach $id
 	done
 '
+test_expect_success 'manual raw taskmap with an empty node is not compacted' '
+	test_must_fail_or_be_terminated \
+		flux run --taskmap=manual:"0;;1;2" -N3 -n3 true 2>raw-gap.err &&
+	test_debug "cat raw-gap.err" &&
+	grep "invalid taskmap: node 1 has no tasks" raw-gap.err
+'
+test_expect_success 'manual taskmap with a node without tasks fails' '
+	test_must_fail_or_be_terminated \
+		flux run --taskmap=manual:"[[0,1,2,1],[2,1,1,1]]" -N3 -n3 true \
+		2>empty-node.err &&
+	test_debug "cat empty-node.err" &&
+	grep "invalid taskmap: node 1 has no tasks" empty-node.err
+'
+test_expect_success 'flux job taskmap --to=raw shows a node without tasks' '
+	test "$(flux job taskmap --to=raw "[[0,1,2,1],[2,1,1,1]]")" = "0-1;;2"
+'
 test_expect_success 'invalid taskmap shell option fails' '
 	test_must_fail_or_be_terminated \
 		flux run -o taskmap.foo=bar true
