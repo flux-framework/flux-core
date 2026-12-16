@@ -126,6 +126,7 @@ TESTSCRIPTS = \
 	t0099-admin-system-scripts.t \
 	t0100-modprobe.t \
 	t0800-completion.t \
+	t0801-completion-tcsh.t \
 	t1000-kvs.t \
 	t1001-kvs-internals.t \
 	t1003-kvs-stress.t \
