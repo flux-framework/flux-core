@@ -1,7 +1,7 @@
 #!/bin/sh
 # reactor_run() is uninterruptible if callback makes synchronous RPC
 
-waitfile=${SHARNESS_TEST_SRCDIR}/scripts/waitfile.lua
+waitfile=${SHARNESS_TEST_SRCDIR}/scripts/waitfile.py
 
 log() { echo "t3432: $@" >&2; }
 die() { log "$@"; cat t3423.log >&2; exit 1; }

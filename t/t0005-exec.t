@@ -210,7 +210,7 @@ if test $(stdbuf --output=L sh -c 'ps -q $PPID -o comm=') != "stdbuf"; then
     test_set_prereq WORKING_STDBUF
 fi
 
-waitfile=$SHARNESS_TEST_SRCDIR/scripts/waitfile.lua
+waitfile=$SHARNESS_TEST_SRCDIR/scripts/waitfile.py
 test_expect_success WORKING_STDBUF 'signal forwarding works' '
 	cat >test_signal.sh <<-EOF &&
 	#!/bin/bash

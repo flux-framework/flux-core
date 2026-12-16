@@ -9,7 +9,7 @@ test_under_flux 4 job -Slog-stderr-level=1
 PMI_INFO=${FLUX_BUILD_DIR}/src/common/libpmi/test_pmi_info
 KVSTEST=${FLUX_BUILD_DIR}/src/common/libpmi/test_kvstest
 LPTEST="flux lptest"
-waitfile=${SHARNESS_TEST_SRCDIR}/scripts/waitfile.lua
+waitfile=${SHARNESS_TEST_SRCDIR}/scripts/waitfile.py
 
 test_expect_success 'job-shell: errors on unknown argument' '
 	id=$(flux submit hostname) &&

@@ -9,7 +9,7 @@ test_under_flux 2 job
 export FLUX_PYCLI_LOGLEVEL=10
 export FLUX_URI_RESOLVE_LOCAL=t
 runpty="${SHARNESS_TEST_SRCDIR}/scripts/runpty.py --line-buffer -f asciicast"
-waitfile="${SHARNESS_TEST_SRCDIR}/scripts/waitfile.lua"
+waitfile="${SHARNESS_TEST_SRCDIR}/scripts/waitfile.py"
 export SHELL=/bin/sh
 
 test_expect_success 'flux-pstree errors on invalid arguments' '

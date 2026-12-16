@@ -2,7 +2,7 @@
 # future/rpc.get() should be interruptible:
 
 SERVICE="t3186"
-waitfile=${SHARNESS_TEST_SRCDIR}/scripts/waitfile.lua
+waitfile=${SHARNESS_TEST_SRCDIR}/scripts/waitfile.py
 
 log() { echo "t3186: $@" >&2; }
 die() { log "$@"; exit 1; }

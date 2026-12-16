@@ -14,7 +14,7 @@ test_under_flux $SIZE full --config-path=$(pwd)/exclude.toml
 
 RPC=${FLUX_BUILD_DIR}/t/request/rpc
 RPC_STREAM=${FLUX_BUILD_DIR}/t/request/rpc_stream
-WAITFILE="${SHARNESS_TEST_SRCDIR}/scripts/waitfile.lua"
+WAITFILE="${SHARNESS_TEST_SRCDIR}/scripts/waitfile.py"
 IDSETUTIL=${FLUX_BUILD_DIR}/src/common/libidset/test_idsetutil
 
 # Usage: acquire_stream timeout outfile [end-event]

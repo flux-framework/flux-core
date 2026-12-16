@@ -11,7 +11,7 @@ test_under_flux 4 job
 RPC=${FLUX_BUILD_DIR}/t/request/rpc
 RPC_STREAM=${FLUX_BUILD_DIR}/t/request/rpc_stream
 WATCHSENTINEL=${FLUX_BUILD_DIR}/t/job-info/eventlog_watch_initial_sentinel
-waitfile="${SHARNESS_TEST_SRCDIR}/scripts/waitfile.lua"
+waitfile="${SHARNESS_TEST_SRCDIR}/scripts/waitfile.py"
 WATCHERS="flux python ${SHARNESS_TEST_SRCDIR}/job-info/watchers.py"
 WATCH_CANCEL="flux python ${SHARNESS_TEST_SRCDIR}/job-info/watch_cancel.py"
 

@@ -8,8 +8,6 @@ test_description='Test kvs eventlog get|append'
 
 test_under_flux 4 kvs
 
-waitfile=${SHARNESS_TEST_SRCDIR}/scripts/waitfile.lua
-
 test_expect_success 'flux kvs eventlog append --timestamp works' '
 	flux kvs eventlog append --timestamp=1 test.a name {\"data\":\"foo\"} &&
 	flux kvs eventlog get --unformatted test.a >get_a.out &&

@@ -34,7 +34,7 @@ test_expect_success HAVE_IMP 'flux exec --with-imp works' '
 	grep id=0 with-imp.out &&
 	grep "calling sleep 0" with-imp.out
 '
-waitfile=$SHARNESS_TEST_SRCDIR/scripts/waitfile.lua
+waitfile="flux python $SHARNESS_TEST_SRCDIR/scripts/waitfile.py"
 
 # Need to create a test output directory writable by flux user and
 # readable by current user

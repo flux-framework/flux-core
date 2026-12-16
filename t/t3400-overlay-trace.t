@@ -6,7 +6,7 @@ test_description='Test flux overlay trace'
 
 test_under_flux 4
 
-waitfile="${SHARNESS_TEST_SRCDIR}/scripts/waitfile.lua"
+waitfile="${SHARNESS_TEST_SRCDIR}/scripts/waitfile.py"
 
 test_expect_success 'flux overlay trace fails with extra positional argument' '
 	test_must_fail flux overlay trace x y
@@ -48,10 +48,10 @@ test_expect_success NO_CHAIN_LINT 'send one job-manager.kill (failing)' '
 	test_must_fail flux exec -r 1 flux job kill fuzzybunny
 '
 test_expect_success NO_CHAIN_LINT 'job-manager.kill request/response was captured' '
-	$waitfile -t 60 -c 2 -p "job%-manager.kill" trace.out
+	$waitfile -t 60 -c 2 -p job-manager.kill trace.out
 '
 test_expect_success NO_CHAIN_LINT 'job-manager.kill request/response was captured with --full' '
-	$waitfile -t 60 -c 2 -p "job%-manager.kill" trace2.out
+	$waitfile -t 60 -c 2 -p job-manager.kill trace2.out
 '
 test_expect_success NO_CHAIN_LINT 'stop background trace' '
 	pid=$(cat trace.pid) &&

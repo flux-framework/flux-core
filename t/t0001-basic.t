@@ -761,7 +761,7 @@ test_expect_success 'builtin test_size_large () works' '
 	test "$size" = "12345"
 '
 
-waitfile=${SHARNESS_TEST_SRCDIR}/scripts/waitfile.lua
+waitfile=${SHARNESS_TEST_SRCDIR}/scripts/waitfile.py
 test_expect_success 'scripts/waitfile works' '
 	flux start ${ARGS} $waitfile -v -t 5 -p "hello" waitfile.test.1 &
 	p=$! &&
@@ -771,13 +771,15 @@ test_expect_success 'scripts/waitfile works' '
 
 test_expect_success 'scripts/waitfile works after <1s' '
 	flux start ${ARGS} $waitfile -v -t 2 -p "hello" -P- waitfile.test.2 <<-EOF &
-	-- open file at 250ms, write pattern at 500ms
-	f:timer{ timeout = 250,
-	         handler = function () tf = io.open ("waitfile.test.2", "w") end
-	}
-	f:timer{ timeout = 500,
-	         handler = function () tf:write ("hello\n"); tf:flush() end
-	}
+	# open file at 250ms, write pattern at 500ms
+	def create(h, w, revents, args):
+	    global tf
+	    tf = open("waitfile.test.2", "w")
+	def write(h, w, revents, args):
+	    tf.write("hello\n")
+	    tf.flush()
+	f.timer_watcher_create(0.25, create).start()
+	f.timer_watcher_create(0.5, write).start()
 	EOF
 	p=$! &&
 	wait $p
@@ -785,16 +787,16 @@ test_expect_success 'scripts/waitfile works after <1s' '
 
 test_expect_success 'scripts/waitfile works after 1s' '
 	flux start ${ARGS} $waitfile -v -t 5 -p "hello" -P- waitfile.test.3 <<-EOF &
-	-- Wait 250ms and create file, at .5s write a line, at 1.1s write pattern:
-	f:timer{ timeout = 250,
-	         handler = function () tf = io.open ("waitfile.test.3", "w") end
-	       }
-	f:timer{ timeout = 500,
-	         handler = function () tf:write ("line one"); tf:flush()  end
-	       }
-	f:timer{ timeout = 1100,
-	         handler = function () tf:write ("hello\n"); tf:flush() end
-	       }
+	# Wait 250ms and create file, at .5s write a line, at 1.1s write pattern:
+	def create(h, w, revents, args):
+	    global tf
+	    tf = open("waitfile.test.3", "w")
+	def write(h, w, revents, data):
+	    tf.write(data)
+	    tf.flush()
+	f.timer_watcher_create(0.25, create).start()
+	f.timer_watcher_create(0.5, write, args="line one").start()
+	f.timer_watcher_create(1.1, write, args="hello\n").start()
 	EOF
 	p=$! &&
 	wait $p

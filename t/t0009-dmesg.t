@@ -5,7 +5,7 @@ test_description='Test broker log ring buffer'
 . `dirname $0`/sharness.sh
 
 RPC=${FLUX_BUILD_DIR}/t/request/rpc
-waitfile="${SHARNESS_TEST_SRCDIR}/scripts/waitfile.lua"
+waitfile="${SHARNESS_TEST_SRCDIR}/scripts/waitfile.py"
 
 test_under_flux 4 minimal -Slog-ring-size=8
 

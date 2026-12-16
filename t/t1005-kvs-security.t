@@ -16,8 +16,6 @@ echo "# $0: flux session size will be ${SIZE}"
 
 DIR=test.a.b
 
-waitfile=${SHARNESS_TEST_SRCDIR}/scripts/waitfile.lua
-
 # Just in case its set in the environment
 unset FLUX_KVS_NAMESPACE
 

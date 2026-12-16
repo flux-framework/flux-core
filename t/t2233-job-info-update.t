@@ -11,7 +11,7 @@ RPC_STREAM=${FLUX_BUILD_DIR}/t/request/rpc_stream
 INFO_LOOKUP=${FLUX_BUILD_DIR}/t/job-info/info_lookup
 UPDATE_LOOKUP=${FLUX_BUILD_DIR}/t/job-info/update_lookup
 UPDATE_WATCH=${FLUX_BUILD_DIR}/t/job-info/update_watch_stream
-WAITFILE="${SHARNESS_TEST_SRCDIR}/scripts/waitfile.lua"
+WAITFILE="${SHARNESS_TEST_SRCDIR}/scripts/waitfile.py"
 WATCHERS="flux python ${SHARNESS_TEST_SRCDIR}/job-info/watchers.py"
 WATCH_CANCEL="flux python ${SHARNESS_TEST_SRCDIR}/job-info/watch_cancel.py"
 

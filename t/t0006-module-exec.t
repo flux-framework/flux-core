@@ -10,7 +10,7 @@ testmod=$(realpath ${FLUX_BUILD_DIR}/t/module/.libs/testmod.so)
 heartbeatmod=$(realpath ${FLUX_BUILD_DIR}/src/modules/.libs/heartbeat.so)
 legacy=$(realpath ${FLUX_BUILD_DIR}/t/module/.libs/legacy.so)
 rpc_stream=${FLUX_BUILD_DIR}/t/request/rpc_stream
-waitfile="${SHARNESS_TEST_SRCDIR}/scripts/waitfile.lua"
+waitfile="${SHARNESS_TEST_SRCDIR}/scripts/waitfile.py"
 testloader="${FLUX_BUILD_DIR}/t/module/testloader"
 
 flux setattr log-stderr-level 6

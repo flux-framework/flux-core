@@ -16,7 +16,7 @@ unset FLUX_TERMINUS_SESSION
 userid=$(id -u)
 default_service="${userid}-terminus"
 runpty="${SHARNESS_TEST_SRCDIR}/scripts/runpty.py -f asciicast"
-waitfile="${SHARNESS_TEST_SRCDIR}/scripts/waitfile.lua"
+waitfile="${SHARNESS_TEST_SRCDIR}/scripts/waitfile.py"
 
 test_expect_success 'flux-terminus: list reports error with no server' '
 	name="list-no-server" &&

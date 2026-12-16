@@ -116,7 +116,7 @@ run_mini_bg() {
 	flux alloc --bg -n1 -v >sigint.log 2>&1 &
 	echo $! >sigint.pid
 }
-waitfile=$SHARNESS_TEST_SRCDIR/scripts/waitfile.lua
+waitfile=$SHARNESS_TEST_SRCDIR/scripts/waitfile.py
 test_expect_success NO_CHAIN_LINT 'flux alloc --bg can be interrupted' '
 	flux queue stop &&
 	test_when_finished "flux queue start" &&

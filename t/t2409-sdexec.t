@@ -35,7 +35,7 @@ sdexec="flux exec --service sdexec"
 lptest="flux lptest"
 rkill="flux sproc kill -s sdexec"
 rps="flux sproc ps -s sdexec"
-waitfile="${SHARNESS_TEST_SRCDIR}/scripts/waitfile.lua"
+waitfile="${SHARNESS_TEST_SRCDIR}/scripts/waitfile.py"
 
 # systemd 239 requires commands to be fully qualified, while 249 does not
 true=$(which true)

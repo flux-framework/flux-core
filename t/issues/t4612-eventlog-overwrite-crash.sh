@@ -1,6 +1,6 @@
 #!/bin/bash -e
 
-waitfile=${SHARNESS_TEST_SRCDIR}/scripts/waitfile.lua
+waitfile=${SHARNESS_TEST_SRCDIR}/scripts/waitfile.py
 
 echo pid=$pid
 flux resource list

@@ -7,7 +7,7 @@ test_description='Test flux job attach'
 test_under_flux 4 full -Slog-stderr-level=1
 
 runpty=$SHARNESS_TEST_SRCDIR/scripts/runpty.py
-waitfile="${SHARNESS_TEST_SRCDIR}/scripts/waitfile.lua"
+waitfile="${SHARNESS_TEST_SRCDIR}/scripts/waitfile.py"
 
 test_expect_success 'attach: submit one job' '
 	flux submit echo foo >jobid1
@@ -76,7 +76,7 @@ test_expect_success NO_CHAIN_LINT 'attach: --show-status notes stopped queue' '
 	jobid=$(flux submit hostname) &&
 	$runpty -f asciicast -o stopped-queue.out \
 		flux job attach --show-status $jobid &
-	waitfile.lua -v -t 15 -p "default queue stopped" stopped-queue.out &&
+	waitfile.py -v -t 15 -p "default queue stopped" stopped-queue.out &&
 	flux queue start &&
 	wait
 '
@@ -89,7 +89,7 @@ test_expect_success NO_CHAIN_LINT 'attach: --show-status notes stopped named que
 	jobid=$(flux submit -qbatch hostname) &&
 	$runpty -f asciicast -o stopped-batch.out \
 		flux job attach --show-status $jobid &
-	waitfile.lua -v -t 15 -p "batch queue stopped" stopped-batch.out &&
+	waitfile.py -v -t 15 -p "batch queue stopped" stopped-batch.out &&
 	flux queue start --all &&
 	wait &&
 	flux config load </dev/null &&
@@ -104,7 +104,7 @@ test_expect_success NO_CHAIN_LINT 'attach: --show-status does not duplicate queu
 	$runpty -f asciicast -o dup-check.out \
 		flux job attach --show-status $jobid &
 	pid=$! &&
-	waitfile.lua -v -t 15 -p "a queue stopped" dup-check.out &&
+	waitfile.py -v -t 15 -p "a queue stopped" dup-check.out &&
 	sleep 3 &&
 	flux queue start --all &&
 	wait $pid &&
@@ -143,7 +143,7 @@ test_expect_success NO_CHAIN_LINT 'attach: ignores non-fatal exceptions' '
 	jobid=$(flux submit hostname) &&
 	$runpty -f asciicast -o status-exception.out \
 		flux job attach --show-status $jobid &
-	waitfile.lua -v -t 15 -p "waiting for resources" status-exception.out &&
+	waitfile.py -v -t 15 -p "waiting for resources" status-exception.out &&
 	flux job raise --severity=2 --type=test -m test $(flux job last) &&
 	flux queue start &&
 	wait &&
