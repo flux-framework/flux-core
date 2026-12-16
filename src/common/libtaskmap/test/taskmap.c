@@ -19,6 +19,7 @@
 #include "taskmap_private.h"
 
 #include "src/common/libtap/tap.h"
+#include "ccan/str/str.h"
 
 struct test_args {
     const char *input;
@@ -65,6 +66,49 @@ struct test_vector rfc34_test_vectors[] = {
       "12-15;8-11;4-7;0-3" },
     { NULL, NULL },
 };
+
+/*  Raw task maps with empty fields, i.e. nodes with no tasks
+ */
+struct test_vector empty_node_vectors[] = {
+    { "[[1,1,2,1]]",
+      ";0-1" },
+    { "[[0,1,2,1],[2,1,1,1]]",
+      "0-1;;2" },
+    { "[[0,1,1,1],[2,2,1,1]]",
+      "0;;1;2" },
+    { "[[0,1,1,1],[3,1,1,1]]",
+      "0;;;1" },
+    { NULL, NULL },
+};
+
+static void empty_node_tests (void)
+{
+    struct test_vector *t;
+    for (t = &empty_node_vectors[0]; t->taskmap != NULL; t++) {
+        struct taskmap *map;
+        char *s;
+
+        map = taskmap_decode (t->expected, NULL);
+        ok (map != NULL,
+            "taskmap_decode (%s) works",
+            t->expected);
+        if (!map)
+            continue;
+        s = taskmap_encode (map, 0);
+        ok (s != NULL && streq (s, t->taskmap),
+            "taskmap_decode (%s) = %s",
+            t->expected,
+            s);
+        free (s);
+        s = taskmap_encode (map, TASKMAP_ENCODE_RAW);
+        ok (s != NULL && streq (s, t->expected),
+            "taskmap_encode (%s, RAW) = %s",
+            t->taskmap,
+            s);
+        free (s);
+        taskmap_destroy (map);
+    }
+}
 
 static void rfc34_tests ()
 {
@@ -795,6 +839,7 @@ int main (int ac, char **av)
     test_check ();
     test_deranged ();
     test_raw_decode_errors ();
+    empty_node_tests ();
     lookup_tests_decode ();
     lookup_tests_append ();
     lookup_tests_edge ();
