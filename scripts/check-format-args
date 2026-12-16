@@ -314,6 +314,10 @@ EXPECTED_DESC = {
     "LEN_INT": "int (length)", "LEN_SIZE": "size_t (length)",
     "LEN_INT_PTR": "int * (length)", "LEN_SIZE_PTR": "size_t * (length)",
 }
+# Vendored upstream code (and its tests, which deliberately pass bad
+# arguments) is not checked.
+VENDORED_DIRS = ("src/common/libjansson-pack/",)
+
 SIZE_BASES = {"size_t", "unsigned long", "long", "ssize_t"}
 
 
@@ -841,6 +845,8 @@ def analyze_ast(root, main_file, repo_root, directory):
         else:
             cfile_abs = os.path.abspath(os.path.join(directory, cfile))
         if not cfile_abs.startswith(repo_root):
+            continue
+        if os.path.relpath(cfile_abs, repo_root).startswith(VENDORED_DIRS):
             continue
         loc = "%s:%s:%s" % (os.path.relpath(cfile_abs, repo_root),
                             cline, ccol)
