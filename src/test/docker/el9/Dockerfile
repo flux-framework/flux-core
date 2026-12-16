@@ -73,6 +73,7 @@ RUN dnf -y install 'dnf-command(config-manager)' \
 	aspell-en \
 	glibc-langpack-en \
 	hwloc \
+	tcsh \
 	lcov \
  && dnf clean all
 
