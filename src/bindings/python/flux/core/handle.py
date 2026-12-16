@@ -21,6 +21,7 @@ from flux.core.watchers import (
     IdleWatcher,
     PrepareWatcher,
     SignalWatcher,
+    StatWatcher,
     TimerWatcher,
 )
 from flux.future import Future
@@ -291,6 +292,9 @@ class Flux(Wrapper):
             # comment
             events = FLUX_POLLIN | FLUX_POLLOUT | FLUX_POLLERR  # novm
         return FDWatcher(self, fd_int, events, callback, args=args)
+
+    def stat_watcher_create(self, path, callback, interval=0.0, args=None):
+        return StatWatcher(self, path, callback, interval=interval, args=args)
 
     def get_rank(self):
         rank = ffi.new("uint32_t [1]")

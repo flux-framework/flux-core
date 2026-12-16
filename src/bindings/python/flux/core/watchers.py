@@ -10,11 +10,19 @@
 
 import abc
 import errno
+import os
 import signal
 
 from flux.core.inner import ffi, lib, raw
 
-__all__ = ["TimerWatcher", "FDWatcher", "SignalWatcher", "CheckWatcher", "IdleWatcher"]
+__all__ = [
+    "TimerWatcher",
+    "FDWatcher",
+    "SignalWatcher",
+    "CheckWatcher",
+    "IdleWatcher",
+    "StatWatcher",
+]
 
 
 class Watcher(object):
@@ -253,6 +261,59 @@ class SignalWatcher(Watcher):
         #  method.
         if signal_int < 1 or signal_int >= signal.NSIG:
             raise OSError(errno.EINVAL, "invalid signal number")
+
+
+class StatWatcher(Watcher):
+    """Watcher that fires when the status of a file system path changes.
+
+    The callback is invoked as ``callback(handle, watcher, revents, args)``
+    when the status of ``path`` changes, including when the path is created
+    or removed. The callback may call :func:`os.stat` on ``watcher.path``
+    to obtain the current status.
+
+    A change is detected by comparing :func:`os.stat` results, and times
+    are compared with a resolution of one second. Therefore, a write that
+    does not change the file size may be missed if it occurs within the
+    same second as the previous change.
+
+    inotify(7) is used when available, otherwise ``path`` is polled every
+    ``interval`` seconds. An interval of zero selects a conservative default.
+    See :man3:`flux_stat_watcher_create`.
+
+    Args:
+        path (str, bytes, or os.PathLike): path to watch. ``watcher.path``
+            is always a str.
+        callback: function to call when the status of ``path`` changes
+        interval (float): polling interval in seconds, if inotify(7) is not
+            used (default: 0)
+        args: optional argument passed to ``callback``
+
+    Raises:
+        ValueError: ``path`` contains a NUL byte
+    """
+
+    def __init__(self, flux_handle, path, callback, interval=0.0, args=None):
+        self.path = os.fsdecode(path)
+        self.handle = None
+        if "\0" in self.path:
+            raise ValueError("embedded null byte in path")
+        self.interval = interval
+        self.callback = callback
+        self.args = args
+        #  N.B. libev does not copy the path, so keep a reference to
+        #  the C string for the lifetime of the watcher.
+        self._cpath = ffi.new("char[]", os.fsencode(self.path))
+        self.wargs = ffi.new_handle(self)
+        super(StatWatcher, self).__init__(
+            flux_handle,
+            raw.flux_stat_watcher_create(
+                raw.flux_get_reactor(flux_handle),
+                self._cpath,
+                float(interval),
+                lib.timeout_handler_wrapper,
+                self.wargs,
+            ),
+        )
 
 
 # vi: ts=4 sw=4 expandtab
