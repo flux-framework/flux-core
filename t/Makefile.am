@@ -496,6 +496,7 @@ dist_check_SCRIPTS = \
 	scripts/event-trace.lua \
 	scripts/event-trace-bypass.lua \
 	scripts/waitfile.lua \
+	scripts/waitfile.py \
 	scripts/t0004-event-helper.sh \
 	scripts/tssh \
 	scripts/sign-as.py \
