@@ -430,10 +430,12 @@ INPUT/OUTPUT
 
 .. option:: pty.interactive
 
-  Enable an interactive pty on rank 0, suitable for use with
-  :man1:`flux-job` ``attach``.
+  Enable an interactive pty on task 0, suitable for use with
+  :man1:`flux-job` ``attach``. The pty is created by the shell that runs
+  task 0, which need not be the first shell if the job has a custom task
+  mapping.
 
-  By default, only rank 0 gets a pty and output is not captured. Override
+  By default, only task 0 gets a pty and output is not captured. Override
   these defaults with additional pty options:
 
   .. code-block:: console
