@@ -1,0 +1,16 @@
+#
+# Copyright 2026 Lawrence Livermore National Security, LLC
+# (c.f. AUTHORS, NOTICE.LLNS, COPYING)
+#
+# This file is part of the Flux resource manager framework.
+# For details, see https://github.com/flux-framework.
+#
+# SPDX-License-Identifier: LGPL-3.0
+#
+# Enable flux completion in interactive tcsh. Packages may install this
+# file in the system csh startup files, e.g. as /etc/profile.d/flux.csh
+# on EL or /etc/csh/cshrc.d/flux on Debian. Plain csh lacks complete.
+#
+if ($?prompt && $?tcsh) then
+    if (-r "@fluxtcshcompletion@") source "@fluxtcshcompletion@"
+endif

@@ -80,7 +80,8 @@ clean-local:
 
 CLEANFILES = \
 	completions/flux \
-	completions/flux.tcsh
+	completions/flux.tcsh \
+	completions/flux.csh
 
 if WITH_PKG_CONFIG
 pkgconfig_DATA = flux-core.pc \
@@ -96,7 +97,8 @@ endif
 noinst_SCRIPTS = \
 	completions/get_core_commands.sh \
 	completions/flux.pre \
-	completions/flux.tcsh.in
+	completions/flux.tcsh.in \
+	completions/flux.csh.in
 
 EXTRA_DIST = \
 	gen-cmdhelp.py \
@@ -123,4 +125,12 @@ completions/flux.tcsh: completions/flux.tcsh.in
 	    $< > $@
 
 fluxcompletionsdir = $(fluxdatadir)/completions
-fluxcompletions_DATA = completions/flux.tcsh
+fluxcompletions_DATA = \
+	completions/flux.tcsh \
+	completions/flux.csh
+
+# For packages to install in the system csh startup files
+completions/flux.csh: completions/flux.csh.in
+	$(AM_V_GEN)$(MKDIR_P) completions && \
+	$(SED) 's|@fluxtcshcompletion@|$(fluxcompletionsdir)/flux.tcsh|g' \
+	    $< > $@
