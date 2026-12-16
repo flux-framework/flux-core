@@ -166,11 +166,15 @@ def int_class(base, enum_types=None):
 # Each returned expectation is (kind, spec, role) and consumes one argument.
 # kind selects the type predicate below.
 
-def parse_format(fmt, direction, exts=None):
+def parse_format(fmt, direction, info=None, exts=None):
     """Parse a jansson format string into a list of argument expectations.
 
     Returns (expectations, error).  On a structural parse problem error is a
     string and expectations is what was parsed so far.
+
+    If info is a list, one dict per expectation is appended to it with the
+    id of the enclosing container ("frame") and, for object keys, whether
+    the key is optional ("opt").
 
     exts maps extension letters to (pack_types, unpack_types), lists of C
     type strings, one per consumed argument (see load_extensions()). An
@@ -184,7 +188,13 @@ def parse_format(fmt, direction, exts=None):
     # container stack: each frame is [type, expecting] where type is 'obj',
     # 'arr' or 'top'; expecting is 'key'/'value' (obj only).  parent_obj_value
     # marks a frame opened as the value of an enclosing object.
-    stack = [["top", None, False]]
+    stack = [["top", None, False, 0]]
+    nframes = [0]
+
+    def add(e):
+        exps.append(e)
+        if info is not None:
+            info.append({"frame": cur()[3], "opt": False})
     i = 0
     n = len(fmt)
 
@@ -215,14 +225,16 @@ def parse_format(fmt, direction, exts=None):
             parent_obj_value = cur()[0] == "obj" and cur()[1] == "value"
             if is_key_position():
                 err = "object opened in key position"
-            stack.append(["obj", "key", parent_obj_value])
+            nframes[0] += 1
+            stack.append(["obj", "key", parent_obj_value, nframes[0]])
             i += 1
             continue
         if c == "[":
             parent_obj_value = cur()[0] == "obj" and cur()[1] == "value"
             if is_key_position():
                 err = "array opened in key position"
-            stack.append(["arr", None, parent_obj_value])
+            nframes[0] += 1
+            stack.append(["arr", None, parent_obj_value, nframes[0]])
             i += 1
             continue
         if c in "}]":
@@ -244,6 +256,11 @@ def parse_format(fmt, direction, exts=None):
             continue
         if c == "?":
             # optionality modifier for the following value; no argument.
+            # After an object key it makes the key optional (unpack).
+            if (info is not None and cur()[0] == "obj"
+                    and cur()[1] == "value" and info
+                    and info[-1]["frame"] == cur()[3]):
+                info[-1]["opt"] = True
             i += 1
             continue
 
@@ -257,19 +274,19 @@ def parse_format(fmt, direction, exts=None):
                 length = fmt[i]
                 i += 1
             if role == "key":
-                exps.append(("STR_IN", c, role))
+                add(("STR_IN", c, role))
             elif direction == "pack":
-                exps.append(("STR_IN", c, role))
+                add(("STR_IN", c, role))
                 if length == "#":
-                    exps.append(("LEN_INT", c, role))
+                    add(("LEN_INT", c, role))
                 elif length == "%":
-                    exps.append(("LEN_SIZE", c, role))
+                    add(("LEN_SIZE", c, role))
             else:  # unpack value
-                exps.append(("STR_OUT", c, role))
+                add(("STR_OUT", c, role))
                 if length == "#":
-                    exps.append(("LEN_INT_PTR", c, role))
+                    add(("LEN_INT_PTR", c, role))
                 elif length == "%":
-                    exps.append(("LEN_SIZE_PTR", c, role))
+                    add(("LEN_SIZE_PTR", c, role))
             if role == "value":
                 after_value()
             else:
@@ -281,17 +298,17 @@ def parse_format(fmt, direction, exts=None):
         if c == "n":
             consumed = False
         elif c == "b" or c == "i":
-            exps.append(("INT" if direction == "pack" else "INT_PTR", c, role))
+            add(("INT" if direction == "pack" else "INT_PTR", c, role))
         elif c == "I":
-            exps.append(("LLONG" if direction == "pack" else "LLONG_PTR",
+            add(("LLONG" if direction == "pack" else "LLONG_PTR",
                          c, role))
         elif c == "f":
-            exps.append(("DOUBLE" if direction == "pack" else "DOUBLE_PTR",
+            add(("DOUBLE" if direction == "pack" else "DOUBLE_PTR",
                          c, role))
         elif c == "F":
-            exps.append(("DOUBLE_PTR", c, role))   # unpack real-or-integer
+            add(("DOUBLE_PTR", c, role))   # unpack real-or-integer
         elif c in "oO":
-            exps.append(("JSON_IN" if direction == "pack" else "JSON_OUT",
+            add(("JSON_IN" if direction == "pack" else "JSON_OUT",
                          c, role))
         elif c == "&":
             # extension: prefix plus one letter, nothing in between (see
@@ -315,9 +332,7 @@ def parse_format(fmt, direction, exts=None):
                 types = exts[letter][0 if direction == "pack" else 1]
                 consumed = bool(types)
                 for t in types:
-                    exps.append(("EXT:%s:%s" % (direction, t),
-                                 "&" + letter,
-                                 role))
+                    add(("EXT:%s:%s" % (direction, t), "&" + letter, role))
         else:
             err = "unknown format specifier '%s'" % c
             consumed = False
@@ -795,6 +810,73 @@ def eval_int_const(node):
     return None
 
 
+# RFC 19: FLUIDs SHALL NOT be JSON numbers.  "jobid" is the F58 string
+# key that replaces the legacy integer "id" key in Flux protocols.
+JOBID_NUMERIC_SPECS = set("iIfFb")
+
+
+def check_jobid_keys(name,
+                     direction,
+                     exps,
+                     info,
+                     var_args,
+                     func,
+                     selecting_funcs):
+    """Check use of the "id"/"jobid" keys in one call (--jobid-transition).
+
+    During the RFC 19 transition, writers emit both the legacy integer "id"
+    and the F58 string "jobid", and readers accept either and reconcile them
+    with flux_job_id_select().  "id" is not always a jobid, so findings for
+    "id" alone are warnings.
+
+    Returns a list of (severity, message).
+    """
+    out = []
+    # map object frame -> {key: (value spec, key optional)}
+    objs = {}
+    for k, (kind_, spec, role) in enumerate(exps):
+        if role != "key" or k + 1 >= len(exps) or k >= len(var_args):
+            continue
+        key = find_string_literal(var_args[k])
+        if key not in ("id", "jobid"):
+            continue
+        spec = exps[k + 1][1]
+        objs.setdefault(info[k]["frame"], {})[key] = (spec, info[k]["opt"])
+    for keys in objs.values():
+        if "jobid" in keys and keys["jobid"][0] in JOBID_NUMERIC_SPECS:
+            out.append(("error",
+                        "%s() key \"jobid\" uses '%s'; RFC 19 forbids "
+                        "numeric jobids (use '&J', or 's' for a string)"
+                        % (name, keys["jobid"][0])))
+        if direction == "unpack" and "id" in keys and "jobid" in keys:
+            if not (keys["id"][1] and keys["jobid"][1]):
+                out.append(("error",
+                            "%s() unpacks \"id\" and \"jobid\": both "
+                            "keys must be optional (s?&J)" % name))
+            elif (keys["id"][0] == "&J" and keys["jobid"][0] == "&J"
+                    and func not in selecting_funcs):
+                out.append(("error",
+                            "%s() unpacks \"id\" and \"jobid\" but %s() "
+                            "does not call flux_job_id_select()"
+                            % (name, func or "caller")))
+        if (direction == "unpack" and "id" in keys and "jobid" not in keys
+                and keys["id"][0] in ("I", "&J")):
+            out.append(("warning",
+                        "%s() reads \"id\" but not \"jobid\" (if this "
+                        "is a jobid, accept both during the transition)"
+                        % name))
+        if direction == "pack" and "jobid" in keys and "id" not in keys:
+            out.append(("warning",
+                        "%s() writes \"jobid\" without legacy \"id\""
+                        % name))
+        if (direction == "pack" and "id" in keys and "jobid" not in keys
+                and keys["id"][0] in ("I", "&J")):
+            out.append(("warning",
+                        "%s() writes \"id\" but not \"jobid\" (if this "
+                        "is a jobid, add \"jobid\" with '&J')" % name))
+    return out
+
+
 def find_callee_name(node):
     if not isinstance(node, dict):
         return None
@@ -817,6 +899,7 @@ def analyze_ast(root,
                 main_file,
                 repo_root,
                 directory,
+                transition=False,
                 exts=None):
     """Walk one translation unit AST; return list of finding dicts."""
     # merged function table (auto-discovered wrappers + jansson core)
@@ -830,7 +913,8 @@ def analyze_ast(root,
 
     calls = []
     enum_types = set()          # typedef names whose underlying type is an enum
-    state = {"file": main_file, "line": 0, "col": 0}
+    state = {"file": main_file, "line": 0, "col": 0, "func": None}
+    selecting_funcs = set()     # functions that call flux_job_id_select()
 
     def update_loc(node):
         loc = node.get("loc")
@@ -879,22 +963,34 @@ def analyze_ast(root,
             return
         update_loc(node)
         kind = node.get("kind")
+        saved_func = state["func"]
         if kind == "FunctionDecl":
             record_funcdecl(node)
+            if any(c.get("kind") == "CompoundStmt"
+                   for c in node.get("inner", []) or []):
+                state["func"] = node.get("name")
         elif kind == "TypedefDecl":
             nm = node.get("name")
             q = (node.get("type", {}) or {}).get("qualType", "")
             if nm and "*" not in q and strip_quals(q).startswith("enum "):
                 enum_types.add(nm)
         elif kind == "CallExpr":
-            calls.append((node, state["file"], state["line"], state["col"]))
+            calls.append((node,
+                          state["file"],
+                          state["line"],
+                          state["col"],
+                          state["func"]))
+            inner = node.get("inner", []) or []
+            if inner and find_callee_name(inner[0]) == "flux_job_id_select":
+                selecting_funcs.add(state["func"])
         for c in node.get("inner", []) or []:
             walk(c)
+        state["func"] = saved_func
 
     walk(root)
 
     findings = []
-    for node, cfile, cline, ccol in calls:
+    for node, cfile, cline, ccol, func in calls:
         inner = node.get("inner", []) or []
         if not inner:
             continue
@@ -932,7 +1028,8 @@ def analyze_ast(root,
                                             enum_types))
             continue
 
-        exps, perr = parse_format(fmt, direction, exts)
+        info = []
+        exps, perr = parse_format(fmt, direction, info, exts)
 
         # In JSON_VALIDATE_ONLY mode, json_unpack_ex() consumes only object
         # keys (to navigate), never value outputs.  Detect via the flags
@@ -942,6 +1039,27 @@ def analyze_ast(root,
             flags = eval_int_flags(call_args[fmt_index - 1])
             if flags is not None and (flags & JSON_VALIDATE_ONLY):
                 exps = [e for e in exps if e[2] == "key"]
+
+        if transition and not perr:
+            for sev, msg in check_jobid_keys(
+                name,
+                direction,
+                exps,
+                info,
+                var_args,
+                func,
+                selecting_funcs,
+            ):
+                findings.append(
+                    {
+                        "loc": loc,
+                        "abs": cfile_abs,
+                        "line": cline,
+                        "col": ccol,
+                        "sev": sev,
+                        "msg": msg,
+                    }
+                )
 
         if perr:
             findings.append({
@@ -1136,7 +1254,7 @@ def dump_ast(entry, repo_root, clang):
 
 
 def process_entry(args_tuple):
-    entry, repo_root, clang, exts = args_tuple
+    entry, repo_root, clang, transition, exts = args_tuple
     directory = entry.get("directory", repo_root)
     main_file = os.path.abspath(os.path.join(directory, entry["file"]))
     root, err = dump_ast(entry, repo_root, clang)
@@ -1149,6 +1267,7 @@ def process_entry(args_tuple):
             main_file,
             repo_root,
             directory,
+            transition,
             exts,
         )
     except Exception as e:
@@ -1167,6 +1286,10 @@ def main():
     ap.add_argument("--clang", default=None, help="path to clang binary")
     ap.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 4)
     ap.add_argument("-v", "--verbose", action="store_true")
+    ap.add_argument("--jobid-transition",
+                    action="store_true",
+                    help="warn about \"id\" readers and writers that do "
+                         "not also handle \"jobid\" (RFC 19 transition)")
     ap.add_argument("-Wwarn-as-error", dest="werror", action="store_true",
                     help="treat parser warnings as errors too")
     args = ap.parse_args()
@@ -1201,7 +1324,7 @@ def main():
         seen_files.add(key)
         if args.files and not any(s in key for s in args.files):
             continue
-        work.append((e, repo_root, clang))
+        work.append((e, repo_root, clang, args.jobid_transition))
 
     if not work:
         sys.exit("error: no matching translation units")
