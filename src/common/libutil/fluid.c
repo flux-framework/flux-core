@@ -206,7 +206,7 @@ static int fluid_f58_encode (char *buf, int bufsz, fluid_t id, bool plain)
 
 #if !ASSUME_BROKEN_LOCALE
     /* Use alternate "f" prefix if locale is not multibyte */
-    if (!is_utf8_locale() || plain)
+    if (plain || !is_utf8_locale ())
         prefix = f58_alt_prefix;
 #endif
 
