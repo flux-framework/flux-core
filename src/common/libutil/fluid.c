@@ -236,22 +236,28 @@ static int fluid_f58_encode (char *buf, int bufsz, fluid_t id, bool plain)
 
 static int b58decode (const char *str, uint64_t *idp)
 {
-    int64_t id = 0;
-    int64_t scale = 1;
-    int len = strlen (str);
-    if (len == 0) {
+    uint64_t id = 0;
+
+    if (*str == '\0') {
         errno = EINVAL;
         return -1;
     }
-    for (int i = len - 1; i >= 0; i--) {
-        int8_t c = b58digits_map[(int8_t)str[i]];
-        if (c == -1) {
+    for (const char *p = str; *p != '\0'; p++) {
+        unsigned char ch = *p;
+        int8_t c;
+
+        if (ch >= sizeof (b58digits_map)
+            || (c = b58digits_map[ch]) == -1) {
             /* invalid base58 digit */
             errno = EINVAL;
             return -1;
         }
-        id += c * scale;
-        scale *= 58;
+        if (id > (UINT64_MAX - c) / 58) {
+            /* value does not fit in 64 bits */
+            errno = EINVAL;
+            return -1;
+        }
+        id = id * 58 + c;
     }
     *idp = id;
     return 0;
