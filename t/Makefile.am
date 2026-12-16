@@ -495,7 +495,6 @@ dist_check_SCRIPTS = \
 	python/tap \
 	scripts/event-trace.lua \
 	scripts/event-trace-bypass.lua \
-	scripts/waitfile.lua \
 	scripts/waitfile.py \
 	scripts/t0004-event-helper.sh \
 	scripts/tssh \
