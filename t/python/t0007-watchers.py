@@ -14,6 +14,7 @@ import gc
 import os
 import signal
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -217,6 +218,66 @@ class TestFdWatcher(unittest.TestCase):
                 writer.flush()
                 rc = self.f.reactor_run()
                 self.assertTrue(rc < 0)
+
+
+class TestWatcherMethods(unittest.TestCase):
+    @classmethod
+    def setUpClass(self):
+        self.f = flux.Flux()
+
+    def test_is_active(self):
+        w = self.f.timer_watcher_create(10, lambda *x: None)
+        self.assertFalse(w.is_active())
+        w.start()
+        self.assertTrue(w.is_active())
+        w.stop()
+        self.assertFalse(w.is_active())
+        w.destroy()
+
+    def test_is_referenced(self):
+        with self.f.timer_watcher_create(10, lambda *x: None) as w:
+            self.assertTrue(w.is_referenced())
+            w.unref()
+            self.assertFalse(w.is_referenced())
+            w.ref()
+            self.assertTrue(w.is_referenced())
+
+    def test_next_wakeup_timer(self):
+        with self.f.timer_watcher_create(100, lambda *x: None) as w:
+            #  next_wakeup is relative to the reactor's cached time, so
+            #  only check that it is roughly 100s in the future.
+            self.assertAlmostEqual(w.next_wakeup() - time.time(), 100, delta=5)
+
+    def test_next_wakeup_invalid(self):
+        with self.f.idle_watcher_create() as w:
+            with self.assertRaises(OSError):
+                w.next_wakeup()
+
+    def test_timer_again(self):
+        count = 0
+
+        def cb(handle, watcher, revents, args):
+            nonlocal count
+            count += 1
+            if count == 3:
+                watcher.stop()
+
+        #  again() on a repeating timer starts it
+        w = self.f.timer_watcher_create(100, cb, repeat=0.01)
+        self.assertFalse(w.is_active())
+        self.assertIs(w.again(), w)
+        self.assertTrue(w.is_active())
+        self.assertLess(w.next_wakeup() - time.time(), 5)
+        self.f.reactor_run()
+        self.assertEqual(count, 3)
+        w.destroy()
+
+    def test_timer_again_no_repeat(self):
+        #  again() on a timer with no repeat value stops it
+        with self.f.timer_watcher_create(100, lambda *x: None) as w:
+            self.assertTrue(w.is_active())
+            w.again()
+            self.assertFalse(w.is_active())
 
 
 class TestStatWatcher(unittest.TestCase):
