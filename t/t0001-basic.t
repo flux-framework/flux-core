@@ -801,6 +801,46 @@ test_expect_success 'scripts/waitfile works after 1s' '
 	p=$! &&
 	wait $p
 '
+test_expect_success 'scripts/waitfile fails on timeout' '
+	test_must_fail $waitfile -t 0.1 waitfile.missing 2>waitfile.err &&
+	grep "Timeout after 0.1s" waitfile.err
+'
+test_expect_success 'scripts/waitfile matches empty file with no pattern' '
+	: >waitfile.empty &&
+	$waitfile -t 5 waitfile.empty
+'
+test_expect_success 'scripts/waitfile --quiet suppresses output' '
+	echo hello >waitfile.quiet &&
+	$waitfile -q -t 5 -p hello waitfile.quiet >waitfile.quiet.out &&
+	test_must_be_empty waitfile.quiet.out
+'
+test_expect_success 'scripts/waitfile --count counts matches across writes' '
+	$waitfile -v -t 5 -c 3 -p "^tick" -P- waitfile.count <<-EOF
+	def tick(h, w, revents, args):
+	    with open("waitfile.count", "a") as fp:
+	        fp.write("tick\n")
+	f.timer_watcher_create(0.1, tick, repeat=0.1).start()
+	EOF
+'
+test_expect_success 'scripts/waitfile counts a partial line match once' '
+	test_must_fail $waitfile -v -t 1 -c 2 -p hello -P- waitfile.partial <<-EOF
+	def write(h, w, revents, data):
+	    with open("waitfile.partial", "a") as fp:
+	        fp.write(data)
+	f.timer_watcher_create(0.1, write, args="hello").start()
+	f.timer_watcher_create(0.3, write, args="\n").start()
+	f.timer_watcher_create(0.5, write, args="x\n").start()
+	EOF
+'
+test_expect_success 'scripts/waitfile rereads truncated file' '
+	echo "longer old line" >waitfile.trunc &&
+	$waitfile -v -t 5 -p new -P- waitfile.trunc <<-EOF
+	def write(h, w, revents, args):
+	    with open("waitfile.trunc", "w") as fp:
+	        fp.write("new\n")
+	f.timer_watcher_create(0.1, write).start()
+	EOF
+'
 # test for issue #1025
 test_expect_success 'instance can stop cleanly with subscribers (#1025)' '
 	flux start ${ARGS} -s2 bash -c "nohup flux event sub heartbeat.pulse &"
