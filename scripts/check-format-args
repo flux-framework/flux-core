@@ -166,12 +166,19 @@ def int_class(base, enum_types=None):
 # Each returned expectation is (kind, spec, role) and consumes one argument.
 # kind selects the type predicate below.
 
-def parse_format(fmt, direction):
+def parse_format(fmt, direction, exts=None):
     """Parse a jansson format string into a list of argument expectations.
 
     Returns (expectations, error).  On a structural parse problem error is a
     string and expectations is what was parsed so far.
+
+    exts maps extension letters to (pack_types, unpack_types), lists of C
+    type strings, one per consumed argument (see load_extensions()). An
+    extension is written as the fixed prefix '&' followed immediately by
+    its letter ("&J"); the letter is in its own namespace and may equal a
+    native one. The expectation's spec is the two-character "&J".
     """
+    exts = exts or {}
     exps = []
     err = None
     # container stack: each frame is [type, expecting] where type is 'obj',
@@ -286,6 +293,31 @@ def parse_format(fmt, direction):
         elif c in "oO":
             exps.append(("JSON_IN" if direction == "pack" else "JSON_OUT",
                          c, role))
+        elif c == "&":
+            # extension: prefix plus one letter, nothing in between (see
+            # load_extensions()); one expectation per declared argument
+            # type
+            letter = fmt[i + 1] if i + 1 < n else ""
+            if letter.isalpha():
+                i += 1      # the letter is part of this specifier
+            if not letter.isalpha():
+                # Stop: anything after a malformed extension would be
+                # misparsed, and jansson rejects the format anyway.
+                return exps, ("'&' must be followed directly by an "
+                              "extension letter")
+            if role == "key":
+                err = "extension '&%s' used as an object key" % letter
+                consumed = False
+            elif letter not in exts:
+                err = "unknown format specifier '&%s'" % letter
+                consumed = False
+            else:
+                types = exts[letter][0 if direction == "pack" else 1]
+                consumed = bool(types)
+                for t in types:
+                    exps.append(("EXT:%s:%s" % (direction, t),
+                                 "&" + letter,
+                                 role))
         else:
             err = "unknown format specifier '%s'" % c
             consumed = False
@@ -319,6 +351,41 @@ EXPECTED_DESC = {
 VENDORED_DIRS = ("src/common/libjansson-pack/",)
 
 SIZE_BASES = {"size_t", "unsigned long", "long", "ssize_t"}
+FLUID_BASES = {"flux_jobid_t", "fluid_t", "uint64_t",
+               "unsigned long long", "unsigned long long int"}
+
+
+def check_ext_arg(direction, decl, t, const_val):
+    """Check argument type t against an extension's declared type decl.
+
+    Pack: a non-pointer decl is checked like 'i' (int-width) or 'I'
+    (guaranteed 64-bit), so a narrower or platform-width argument is
+    rejected. Unpack: the target must be exactly the declared pointer
+    type, except that the 64-bit unsigned spellings are interchangeable.
+    """
+    dbase, ddepth, _ = type_base_depth(decl)
+    base, depth, arr = type_base_depth(t)
+    if direction == "pack" and ddepth == 0:
+        cls = int_class(dbase)
+        if cls == "llong":
+            if const_val is not None and dbase in FLUID_BASES:
+                return const_val >= 0, "negative %s constant" % decl
+            return check_arg("LLONG", t, None, const_val)
+        if cls == "int":
+            return check_arg("INT", t, None, const_val)
+    if direction == "pack" and ddepth > 0 and base == "void" and depth == 1:
+        return True, ""                 # NULL
+    if depth != ddepth:
+        return False, ""
+    if base == dbase or (base in FLUID_BASES and dbase in FLUID_BASES):
+        return True, ""
+    return False, ""
+
+
+def expected_desc(kind):
+    if kind.startswith("EXT:"):
+        return kind.split(":", 2)[2]
+    return EXPECTED_DESC.get(kind, kind)
 
 
 def check_arg(kind, t, enum_types=None, const_val=None):
@@ -358,6 +425,10 @@ def check_arg(kind, t, enum_types=None, const_val=None):
             note = ("platform-dependent width ('long'/'size_t' is 32-bit on "
                     "ILP32); use int64_t/json_int_t")
         return False, note
+
+    if kind.startswith("EXT:"):
+        direction, decl = kind.split(":", 2)[1:]
+        return check_ext_arg(direction, decl, t, const_val)
 
     if kind == "LEN_SIZE":
         if depth == 0 and base in SIZE_BASES:
@@ -596,7 +667,7 @@ def check_dbus_call(name, direction, fmt, var_args, loc, cfile_abs,
                 extra = "; " + note if note else ""
                 add("error",
                     "%s() arg 1 for '%s' expects %s but got %r%s"
-                    % (name, fmt, EXPECTED_DESC.get(kind, kind), t, extra))
+                    % (name, fmt, expected_desc(kind), t, extra))
         return findings
 
     if len(fmt) > 255:
@@ -742,7 +813,11 @@ def arg_type(node):
     return (node.get("type", {}) or {}).get("qualType", "?")
 
 
-def analyze_ast(root, main_file, repo_root, directory):
+def analyze_ast(root,
+                main_file,
+                repo_root,
+                directory,
+                exts=None):
     """Walk one translation unit AST; return list of finding dicts."""
     # merged function table (auto-discovered wrappers + jansson core)
     table = {}
@@ -857,7 +932,7 @@ def analyze_ast(root, main_file, repo_root, directory):
                                             enum_types))
             continue
 
-        exps, perr = parse_format(fmt, direction)
+        exps, perr = parse_format(fmt, direction, exts)
 
         # In JSON_VALIDATE_ONLY mode, json_unpack_ex() consumes only object
         # keys (to navigate), never value outputs.  Detect via the flags
@@ -900,7 +975,7 @@ def analyze_ast(root, main_file, repo_root, directory):
                 "sev": "error",
                 "msg": "%s() arg %d for '%s'%s expects %s but got %r%s"
                        % (name, argno, spec, rolestr,
-                          EXPECTED_DESC.get(kind_, kind_), t, extra),
+                          expected_desc(kind_), t, extra),
             })
 
     return findings
@@ -942,33 +1017,140 @@ def clang_args_for(entry):
     return keep
 
 
-def process_entry(args_tuple):
-    entry, repo_root, clang = args_tuple
+# Format specifier extensions
+#
+# jpack (src/common/libutil/jpack.c) adds "&X" format specifiers to jansson
+# pack and unpack. They are described by one table there, "ext_table", whose
+# initializer also records the C type of the argument(s) each letter takes
+# (struct jext in src/common/libjansson-pack/jext.h: spec, name, flags,
+# pack_type, unpack_type, ...). The table is the single source of truth,
+# so rather than copying it here, read it from the clang AST of that file.
+# Every translation unit is checked against the same table, so this runs
+# once before the workers start.
+
+EXT_TABLE_SOURCE = "src/common/libutil/jpack.c"
+EXT_TABLE_NAME = "ext_table"
+
+
+def _literal(node):
+    """Return the literal value under implicit casts, or None."""
+    while node is not None:
+        k = node.get("kind")
+        if k == "StringLiteral":
+            return codecs.decode(node["value"][1:-1], "unicode_escape")
+        if k == "CharacterLiteral":
+            return chr(node["value"])
+        if k in ("IntegerLiteral", "ImplicitValueInitExpr"):
+            return None
+        inner = node.get("inner")
+        node = inner[0] if inner else None
+    return None
+
+
+def _split_types(s):
+    return [t.strip() for t in (s or "").split(",") if t.strip()]
+
+
+def extensions_from_ast(root):
+    """Return {letter: (pack_types, unpack_types)} from ext_table in AST."""
+    exts = {}
+
+    def walk(node):
+        if node.get("kind") == "VarDecl" and node.get("name") == EXT_TABLE_NAME:
+            for init in node.get("inner", []):
+                if init.get("kind") != "InitListExpr":
+                    continue
+                for entry in init.get("inner", []):
+                    f = [_literal(x) for x in entry.get("inner", [])]
+                    f += [None] * (5 - len(f))
+                    if f[0]:
+                        exts[f[0]] = (_split_types(f[3]), _split_types(f[4]))
+        for c in node.get("inner", []):
+            walk(c)
+    walk(root)
+    return exts
+
+
+def load_extensions(entries, repo_root, clang):
+    """Find jpack.c in the compile database and read its extension table.
+
+    Returns (exts, error). A missing source or table is not fatal (the
+    tree may not contain jpack), but extension letters will then be
+    reported as unknown format specifiers.
+    """
+    for e in entries:
+        directory = e.get("directory", repo_root)
+        path = os.path.abspath(os.path.join(directory, e.get("file", "")))
+        if os.path.relpath(path, repo_root) != EXT_TABLE_SOURCE:
+            continue
+        root, err = dump_ast(e, repo_root, clang)
+        if err:
+            return {}, "could not read extension table: %s" % err
+        exts = extensions_from_ast(root)
+        if not exts:
+            return {}, "%s: no %s found" % (EXT_TABLE_SOURCE, EXT_TABLE_NAME)
+        return exts, None
+    return {}, (
+        "%s not in compile database; format extensions unknown"
+        % EXT_TABLE_SOURCE
+    )
+
+
+def dump_ast(entry, repo_root, clang):
+    """Run clang on one compile_commands entry and return (ast, error)."""
     directory = entry.get("directory", repo_root)
     src = entry["file"]
-    main_file = os.path.abspath(os.path.join(directory, src))
-    cmd = [clang, "-w", "-ferror-limit=0", "-fsyntax-only",
-           "-Xclang", "-ast-dump=json"]
+    cmd = [
+        clang,
+        "-w",
+        "-ferror-limit=0",
+        "-fsyntax-only",
+        "-Xclang",
+        "-ast-dump=json",
+    ]
     cmd += clang_args_for(entry)
     cmd.append(src)
     try:
-        proc = subprocess.run(cmd, cwd=directory,
-                              stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                              universal_newlines=True, timeout=300)
+        proc = subprocess.run(
+            cmd,
+            cwd=directory,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            universal_newlines=True,
+            timeout=300,
+        )
     except subprocess.TimeoutExpired:
-        return ([], "%s: clang timed out" % src)
+        return None, "%s: clang timed out" % src
     except Exception as e:
-        return ([], "%s: clang failed: %s" % (src, e))
+        return None, "%s: clang failed: %s" % (src, e)
     out = proc.stdout
     if not out.strip():
-        return ([], "%s: clang produced no AST (%s)"
-                % (src, proc.stderr.strip().splitlines()[-1:] or ""))
+        return None, "%s: clang produced no AST (%s)" % (
+            src,
+            proc.stderr.strip().splitlines()[-1:] or "",
+        )
     try:
-        root = json.loads(out)
+        return json.loads(out), None
     except Exception as e:
-        return ([], "%s: could not parse AST JSON: %s" % (src, e))
+        return None, "%s: could not parse AST JSON: %s" % (src, e)
+
+
+def process_entry(args_tuple):
+    entry, repo_root, clang, exts = args_tuple
+    directory = entry.get("directory", repo_root)
+    main_file = os.path.abspath(os.path.join(directory, entry["file"]))
+    root, err = dump_ast(entry, repo_root, clang)
+    if err:
+        return ([], err)
+    src = entry["file"]
     try:
-        findings = analyze_ast(root, main_file, repo_root, directory)
+        findings = analyze_ast(
+            root,
+            main_file,
+            repo_root,
+            directory,
+            exts,
+        )
     except Exception as e:
         return ([], "%s: analysis error: %s" % (src, e))
     return (findings, None)
@@ -1023,6 +1205,11 @@ def main():
 
     if not work:
         sys.exit("error: no matching translation units")
+
+    exts, exterr = load_extensions(entries, repo_root, clang)
+    if exterr:
+        print("warning: " + exterr, file=sys.stderr)
+    work = [w + (exts,) for w in work]
 
     if args.verbose:
         print("checking %d translation units with %s (-j %d)"
