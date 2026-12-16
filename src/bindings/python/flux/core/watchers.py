@@ -62,6 +62,30 @@ class Watcher(object):
         raw.flux_watcher_unref(self.handle)
         return self
 
+    def is_active(self):
+        """Return True if the watcher has been started and not stopped."""
+        return bool(raw.flux_watcher_is_active(self.handle))
+
+    def is_referenced(self):
+        """Return True if the watcher holds a reference on the reactor.
+
+        All watchers are referenced unless :meth:`unref` is called.
+        """
+        return bool(raw.flux_watcher_is_referenced(self.handle))
+
+    def next_wakeup(self):
+        """Return the absolute time that the watcher is next due to fire.
+
+        Only timer and periodic watchers support this method.
+
+        Raises:
+            OSError: the watcher is not a timer or periodic watcher
+        """
+        result = raw.flux_watcher_next_wakeup(self.handle)
+        if result < 0:
+            raise OSError(errno.EINVAL, "watcher type has no next wakeup")
+        return result
+
     def destroy(self):
         #  Remove this watcher from its owning Flux handle
         #  if the handle is still around. A try/except block
@@ -119,6 +143,15 @@ class TimerWatcher(Watcher):
             repeat = self.repeat
         raw.flux_timer_watcher_reset(self.handle, float(after), float(repeat))
         self.start()
+
+    def again(self):
+        """Restart a repeating timer so that it next fires after ``repeat``.
+
+        If the timer has no repeat value, it is stopped. This is useful
+        for an inactivity timeout that is pushed back on each activity.
+        """
+        raw.flux_timer_watcher_again(self.handle)
+        return self
 
 
 @ffi.def_extern()
