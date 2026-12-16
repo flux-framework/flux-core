@@ -24,6 +24,9 @@ shell_service() {
     flux job wait-event -f json -p exec $1 shell.init | \
         jq -r '.context["service"]'
 }
+shell_init_context() {
+    flux job wait-event -p exec -f json $1 shell.init | jq -c .context
+}
 terminus_jobid() {
     test $# -lt 2 && return 1
     local jobid=$1
@@ -106,6 +109,49 @@ test_expect_success 'pty: pty.interactive forces a pty on task 0' '
 	terminus_jobid $id list &&
 	$runpty flux job attach ${id} &&
 	flux job eventlog -p output ${id} | grep "adding pty to task 0"
+'
+test_expect_success 'pty: pty.interactive works if task 0 is not on the first node' '
+	id=$(flux submit -N2 -n2 -o pty.interactive \
+		--taskmap=manual:"[[1,1,1,1],[0,1,1,1]]" \
+		sh -c "echo \$FLUX_TASK_RANK: \$(tty)") &&
+	shell_init_context $id | jq -e ".[\"pty-rank\"] == 1" &&
+	run_timeout 30 $runpty -o remap.out flux job attach $id &&
+	test_debug "cat remap.out" &&
+	grep "0: /dev/pts" remap.out &&
+	flux job status $id
+'
+test_expect_success 'pty: --read-only attach fails with remapped task 0' '
+	id=$(flux submit -N2 -n2 -o pty.interactive \
+		--taskmap=manual:"[[1,1,1,1],[0,1,1,1]]" tty) &&
+	flux job wait-event -p exec $id shell.init &&
+	test_must_fail flux job attach --read-only $id 2>ro.err &&
+	grep "Cannot connect to pty in readonly mode" ro.err &&
+	flux cancel $id &&
+	flux job wait-event $id clean
+'
+test_expect_success 'pty: pty.interactive pty-rank is the leader by default' '
+	id=$(flux submit -N2 -n2 -o pty.interactive tty) &&
+	shell_init_context $id \
+		| jq -e ".[\"pty-rank\"] == .[\"leader-rank\"]
+			and .pty == \"terminus.0\"" &&
+	run_timeout 30 $runpty flux job attach $id
+'
+test_expect_success 'pty: pty.interactive with pty.ranks and remapped task 0' '
+	id=$(flux submit -N2 -n2 -o pty.interactive -o pty.ranks=1 \
+		--taskmap=manual:"[[1,1,1,1],[0,1,1,1]]" \
+		sh -c "echo \$FLUX_TASK_RANK: \$(tty)") &&
+	shell_init_context $id | jq -e ".[\"pty-rank\"] == 1" &&
+	run_timeout 30 $runpty -o remap2.out flux job attach $id &&
+	grep "0: /dev/pts" remap2.out
+'
+test_expect_success 'pty: pty.interactive and pty.capture with remapped task 0' '
+	id=$(flux submit -N2 -n2 -o pty.interactive -o pty.capture \
+		--taskmap=manual:"[[1,1,1,1],[0,1,1,1]]" \
+		sh -c "echo \$FLUX_TASK_RANK: \$(tty)") &&
+	shell_init_context $id \
+		| jq -e ".[\"pty-rank\"] == 1 and .capture == 1" &&
+	run_timeout 30 $runpty -o remap3.out flux job attach $id &&
+	grep "0: /dev/pts" remap3.out
 '
 test_expect_success 'pty: -o pty.interactive and -o pty.capture can be used together' '
 	for i in $(seq 1 3); do
