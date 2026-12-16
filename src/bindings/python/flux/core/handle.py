@@ -19,6 +19,7 @@ from flux.core.watchers import (
     CheckWatcher,
     FDWatcher,
     IdleWatcher,
+    PeriodicWatcher,
     PrepareWatcher,
     SignalWatcher,
     StatWatcher,
@@ -273,6 +274,9 @@ class Flux(Wrapper):
 
     def timer_watcher_create(self, after, callback, repeat=0.0, args=None):
         return TimerWatcher(self, after, callback, repeat=repeat, args=args)
+
+    def periodic_watcher_create(self, offset, callback, interval=0.0, args=None):
+        return PeriodicWatcher(self, offset, callback, interval=interval, args=args)
 
     def prepare_watcher_create(self, callback, args=None):
         return PrepareWatcher(self, callback, args=args)

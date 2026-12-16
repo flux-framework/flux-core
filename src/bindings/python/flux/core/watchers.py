@@ -22,6 +22,7 @@ __all__ = [
     "CheckWatcher",
     "IdleWatcher",
     "StatWatcher",
+    "PeriodicWatcher",
 ]
 
 
@@ -151,6 +152,60 @@ class TimerWatcher(Watcher):
         for an inactivity timeout that is pushed back on each activity.
         """
         raw.flux_timer_watcher_again(self.handle)
+        return self
+
+
+class PeriodicWatcher(Watcher):
+    """Watcher that fires at wall clock times.
+
+    With an ``interval`` of zero, the watcher fires once when the wall clock
+    reaches the absolute time ``offset`` (in seconds since the epoch), then
+    stops. Otherwise it fires at ``offset + N * interval`` for the smallest
+    such time in the future, then every ``interval`` seconds thereafter.
+
+    Unlike a :class:`TimerWatcher`, which fires after time has elapsed, a
+    periodic watcher follows changes to the system clock. The callback is
+    invoked as ``callback(handle, watcher, revents, args)``.
+    See :man3:`flux_periodic_watcher_create`.
+
+    Raises:
+        OSError: ``offset`` or ``interval`` is negative
+    """
+
+    def __init__(self, flux_handle, offset, callback, interval=0.0, args=None):
+        self.callback = callback
+        self.args = args
+        self.handle = None
+        self.wargs = ffi.new_handle(self)
+        super(PeriodicWatcher, self).__init__(
+            flux_handle,
+            raw.flux_periodic_watcher_create(
+                raw.flux_get_reactor(flux_handle),
+                float(offset),
+                float(interval),
+                ffi.NULL,
+                lib.timeout_handler_wrapper,
+                self.wargs,
+            ),
+        )
+
+    def reset(self, next_wakeup, interval=0.0):
+        """Reconfigure the watcher to next fire at ``next_wakeup`` and start it.
+
+        The watcher then fires every ``interval`` seconds if ``interval`` is
+        nonzero.
+
+        Raises:
+            OSError: ``interval`` is negative
+        """
+        #  N.B. flux_periodic_watcher_reset() cannot fail, so check here
+        #  to avoid a libev assertion on a negative interval.
+        if interval < 0:
+            raise OSError(errno.EINVAL, "interval must not be negative")
+        raw.flux_periodic_watcher_reset(
+            self.handle, float(next_wakeup), float(interval), ffi.NULL
+        )
+        self.start()
         return self
 
 
