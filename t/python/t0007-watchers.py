@@ -13,7 +13,9 @@
 import gc
 import os
 import signal
+import tempfile
 import unittest
+from pathlib import Path
 
 import flux
 from subflux import rerun_under_flux
@@ -215,6 +217,95 @@ class TestFdWatcher(unittest.TestCase):
                 writer.flush()
                 rc = self.f.reactor_run()
                 self.assertTrue(rc < 0)
+
+
+class TestStatWatcher(unittest.TestCase):
+    @classmethod
+    def setUpClass(self):
+        self.f = flux.Flux()
+
+    def setUp(self):
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.path = os.path.join(self.tmpdir.name, "testfile")
+        #  Fail the test instead of hanging if a stat watcher never fires
+        self.timeout = self.f.timer_watcher_create(
+            10, lambda h, w, r, a: h.reactor_stop_error()
+        ).start()
+
+    def tearDown(self):
+        self.timeout.destroy()
+        self.tmpdir.cleanup()
+
+    def run_steps(self, steps):
+        """Run each step in turn, starting with the first immediately
+        and each subsequent step after the stat watcher fires.
+        Return the list of sizes seen by the stat watcher callback.
+        """
+        sizes = []
+
+        def cb(handle, watcher, revents, args):
+            try:
+                sizes.append(os.stat(watcher.path).st_size)
+            except FileNotFoundError:
+                sizes.append(None)
+            if steps:
+                steps.pop(0)()
+            else:
+                handle.reactor_stop()
+
+        with self.f.stat_watcher_create(self.path, cb, interval=0.1) as w:
+            self.assertEqual(w.path, self.path)
+            steps.pop(0)()
+            rc = self.f.reactor_run()
+            self.assertTrue(rc >= 0)
+        return sizes
+
+    def append(self, data):
+        with open(self.path, "a") as fp:
+            fp.write(data)
+
+    def test_stat_watcher_create_modify_remove(self):
+        sizes = self.run_steps(
+            [
+                lambda: self.append(""),
+                lambda: self.append("hello\n"),
+                lambda: os.truncate(self.path, 0),
+                lambda: os.unlink(self.path),
+            ]
+        )
+        self.assertEqual(sizes, [0, 6, 0, None])
+
+    def test_stat_watcher_path_types(self):
+        for path in (self.path, Path(self.path), os.fsencode(self.path)):
+            with self.f.stat_watcher_create(path, lambda *x: None) as w:
+                self.assertIsInstance(w.path, str)
+                self.assertEqual(w.path, self.path)
+
+    def test_stat_watcher_path_nul(self):
+        for path in ("a\0b", b"a\0b"):
+            with self.assertRaises(ValueError):
+                self.f.stat_watcher_create(path, lambda *x: None)
+
+    def test_stat_watcher_args(self):
+        result = []
+
+        def cb(handle, watcher, revents, args):
+            result.append(args)
+            handle.reactor_stop()
+
+        with self.f.stat_watcher_create(self.path, cb, interval=0.1, args="foo"):
+            self.append("")
+            self.f.reactor_run()
+        self.assertEqual(result, ["foo"])
+
+    def test_stat_watcher_exception(self):
+        def cb(handle, watcher, revents, args):
+            raise RuntimeError("stat watcher test")
+
+        with self.f.stat_watcher_create(self.path, cb, interval=0.1):
+            self.append("")
+            with self.assertRaises(RuntimeError):
+                self.f.reactor_run()
 
 
 class TestIssue3973(unittest.TestCase):
