@@ -280,6 +280,74 @@ class TestWatcherMethods(unittest.TestCase):
             self.assertFalse(w.is_active())
 
 
+class TestPeriodicWatcher(unittest.TestCase):
+    @classmethod
+    def setUpClass(self):
+        self.f = flux.Flux()
+
+    def test_periodic_invalid(self):
+        with self.assertRaises(OSError):
+            self.f.periodic_watcher_create(-1, lambda *x: None)
+        with self.assertRaises(OSError):
+            self.f.periodic_watcher_create(0, lambda *x: None, interval=-1)
+
+    def test_periodic_oneshot(self):
+        result = []
+
+        def cb(handle, watcher, revents, args):
+            result.append(args)
+
+        t0 = time.time()
+        with self.f.periodic_watcher_create(t0 + 0.1, cb, args="foo") as w:
+            self.assertAlmostEqual(w.next_wakeup(), t0 + 0.1, places=3)
+            self.f.reactor_run()
+            self.assertFalse(w.is_active())
+        self.assertEqual(result, ["foo"])
+        self.assertGreaterEqual(time.time(), t0 + 0.1)
+
+    def test_periodic_interval(self):
+        count = 0
+
+        def cb(handle, watcher, revents, args):
+            nonlocal count
+            count += 1
+            if count == 3:
+                watcher.stop()
+
+        with self.f.periodic_watcher_create(0, cb, interval=0.01):
+            self.f.reactor_run()
+        self.assertEqual(count, 3)
+
+    def test_periodic_reset(self):
+        called = False
+
+        def cb(handle, watcher, revents, args):
+            nonlocal called
+            called = True
+
+        w = self.f.periodic_watcher_create(time.time() + 100, cb)
+        next_wakeup = time.time() + 0.1
+        self.assertIs(w.reset(next_wakeup), w)
+        self.assertTrue(w.is_active())
+        self.assertAlmostEqual(w.next_wakeup(), next_wakeup, places=3)
+        self.f.reactor_run()
+        self.assertTrue(called)
+        w.destroy()
+
+    def test_periodic_reset_invalid(self):
+        with self.f.periodic_watcher_create(time.time() + 100, lambda *x: None) as w:
+            with self.assertRaises(OSError):
+                w.reset(time.time() + 100, interval=-1)
+
+    def test_periodic_exception(self):
+        def cb(handle, watcher, revents, args):
+            raise RuntimeError("periodic watcher test")
+
+        with self.f.periodic_watcher_create(time.time(), cb):
+            with self.assertRaises(RuntimeError):
+                self.f.reactor_run()
+
+
 class TestStatWatcher(unittest.TestCase):
     @classmethod
     def setUpClass(self):
