@@ -131,6 +131,17 @@ void test_f58 (void)
         "fluid_decode ('f1230', FLUID_STRING_F58) returns EINVAL");
     ok (fluid_decode ("x1", &id, type) < 0 && errno == EINVAL,
         "fluid_decode ('x1', FLUID_STRING_F58) returns EINVAL");
+
+    /* Malformed F58 must be rejected, not decoded to some other id.
+     */
+    ok (fluid_decode ("fjpXCZedGfVR", &id, type) < 0 && errno == EINVAL,
+        "fluid_decode ('fjpXCZedGfVR') (UINT64_MAX + 1) returns EINVAL");
+    ok (fluid_decode ("fzzzzzzzzzzz", &id, type) < 0 && errno == EINVAL,
+        "fluid_decode ('fzzzzzzzzzzz') (too large) returns EINVAL");
+    ok (fluid_decode ("f\xc3\xa9", &id, type) < 0 && errno == EINVAL,
+        "fluid_decode ('f' + non-ASCII) returns EINVAL");
+    ok (fluid_decode ("f1\x80", &id, type) < 0 && errno == EINVAL,
+        "fluid_decode ('f1' + 0x80) returns EINVAL");
 }
 
 struct fluid_parse_test {
