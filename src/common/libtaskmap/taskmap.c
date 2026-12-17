@@ -547,7 +547,6 @@ static struct taskmap *taskmap_decode_raw (const char *s, flux_error_t *errp)
 {
     char *tok;
     char *p;
-    char *q;
     char *cpy = NULL;
     struct taskmap *map = NULL;
     zlistx_t *l = NULL;
@@ -565,12 +564,16 @@ static struct taskmap *taskmap_decode_raw (const char *s, flux_error_t *errp)
         goto error;
     }
 
+    /*  Each field is the idset of tasks of the next node. An empty field
+     *  is a node with no tasks, so use strsep(), which does not skip empty
+     *  fields like strtok_r() does.
+     */
     p = cpy;
-
-    while ((tok = strtok_r (p, ";", &q))) {
-        if (raw_task_list_append (l, tok, nodeid++, errp) < 0)
+    while ((tok = strsep (&p, ";"))) {
+        if (strlen (tok) > 0
+            && raw_task_list_append (l, tok, nodeid, errp) < 0)
             goto error;
-        p = NULL;
+        nodeid++;
     }
 
     /* sort by taskid */
@@ -898,9 +901,15 @@ static char *taskmap_encode_raw (const struct taskmap *map, int flags)
     for (int i = 0; i < nnodes; i++) {
         const struct idset *ids = NULL;
         char *s = NULL;
-        if (!(ids = taskmap_taskids (map, i))
-            || !(s = idset_encode (ids, flags))
-            || append_to_zlistx (l, s) < 0) {
+        /*  A node with no tasks is an empty field.
+         */
+        if (!(ids = taskmap_taskids (map, i))) {
+            if (errno != ENOENT || !(s = strdup ("")))
+                goto error;
+        }
+        else if (!(s = idset_encode (ids, flags)))
+            goto error;
+        if (append_to_zlistx (l, s) < 0) {
             ERRNO_SAFE_WRAP (free, s);
             goto error;
         }

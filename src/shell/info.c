@@ -264,6 +264,14 @@ int shell_info_set_taskmap (struct shell_info *info,
         shell_log_error ("invalid taskmap: mapping is unknown");
         return -1;
     }
+    /*  The job shell requires a task on every node of the job.
+     */
+    for (int i = 0; i < info->shell_size; i++) {
+        if (taskmap_ntasks (map, i) < 0) {
+            shell_log_error ("invalid taskmap: node %d has no tasks", i);
+            return -1;
+        }
+    }
     if (info->taskmap
         && taskmap_check (info->taskmap, map, &error) < 0) {
         shell_log_error ("invalid taskmap: %s", error.text);
