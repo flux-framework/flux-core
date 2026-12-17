@@ -10,11 +10,20 @@
 
 import abc
 import errno
+import os
 import signal
 
 from flux.core.inner import ffi, lib, raw
 
-__all__ = ["TimerWatcher", "FDWatcher", "SignalWatcher", "CheckWatcher", "IdleWatcher"]
+__all__ = [
+    "TimerWatcher",
+    "FDWatcher",
+    "SignalWatcher",
+    "CheckWatcher",
+    "IdleWatcher",
+    "StatWatcher",
+    "PeriodicWatcher",
+]
 
 
 class Watcher(object):
@@ -53,6 +62,30 @@ class Watcher(object):
     def unref(self):
         raw.flux_watcher_unref(self.handle)
         return self
+
+    def is_active(self):
+        """Return True if the watcher has been started and not stopped."""
+        return bool(raw.flux_watcher_is_active(self.handle))
+
+    def is_referenced(self):
+        """Return True if the watcher holds a reference on the reactor.
+
+        All watchers are referenced unless :meth:`unref` is called.
+        """
+        return bool(raw.flux_watcher_is_referenced(self.handle))
+
+    def next_wakeup(self):
+        """Return the absolute time that the watcher is next due to fire.
+
+        Only timer and periodic watchers support this method.
+
+        Raises:
+            OSError: the watcher is not a timer or periodic watcher
+        """
+        result = raw.flux_watcher_next_wakeup(self.handle)
+        if result < 0:
+            raise OSError(errno.EINVAL, "watcher type has no next wakeup")
+        return result
 
     def destroy(self):
         #  Remove this watcher from its owning Flux handle
@@ -104,13 +137,83 @@ class TimerWatcher(Watcher):
 
         Updates the timer values and re-arms it from scratch, even if it is
         already running.  Parameters default to the values passed at creation.
+
+        Raises:
+            OSError: ``repeat`` is negative
         """
         if after is None:
             after = self.after
         if repeat is None:
             repeat = self.repeat
+        #  N.B. flux_timer_watcher_reset() cannot fail, so check here
+        #  to avoid a libev assertion on a negative repeat value.
+        if repeat < 0:
+            raise OSError(errno.EINVAL, "repeat must not be negative")
         raw.flux_timer_watcher_reset(self.handle, float(after), float(repeat))
         self.start()
+
+    def again(self):
+        """Restart a repeating timer so that it next fires after ``repeat``.
+
+        If the timer has no repeat value, it is stopped. This is useful
+        for an inactivity timeout that is pushed back on each activity.
+        """
+        raw.flux_timer_watcher_again(self.handle)
+        return self
+
+
+class PeriodicWatcher(Watcher):
+    """Watcher that fires at wall clock times.
+
+    With an ``interval`` of zero, the watcher fires once when the wall clock
+    reaches the absolute time ``offset`` (in seconds since the epoch), then
+    stops. Otherwise it fires at ``offset + N * interval`` for the smallest
+    such time in the future, then every ``interval`` seconds thereafter.
+
+    Unlike a :class:`TimerWatcher`, which fires after time has elapsed, a
+    periodic watcher follows changes to the system clock. The callback is
+    invoked as ``callback(handle, watcher, revents, args)``.
+    See :man3:`flux_periodic_watcher_create`.
+
+    Raises:
+        OSError: ``offset`` or ``interval`` is negative
+    """
+
+    def __init__(self, flux_handle, offset, callback, interval=0.0, args=None):
+        self.callback = callback
+        self.args = args
+        self.handle = None
+        self.wargs = ffi.new_handle(self)
+        super(PeriodicWatcher, self).__init__(
+            flux_handle,
+            raw.flux_periodic_watcher_create(
+                raw.flux_get_reactor(flux_handle),
+                float(offset),
+                float(interval),
+                ffi.NULL,
+                lib.timeout_handler_wrapper,
+                self.wargs,
+            ),
+        )
+
+    def reset(self, next_wakeup, interval=0.0):
+        """Reconfigure the watcher to next fire at ``next_wakeup`` and start it.
+
+        The watcher then fires every ``interval`` seconds if ``interval`` is
+        nonzero.
+
+        Raises:
+            OSError: ``interval`` is negative
+        """
+        #  N.B. flux_periodic_watcher_reset() cannot fail, so check here
+        #  to avoid a libev assertion on a negative interval.
+        if interval < 0:
+            raise OSError(errno.EINVAL, "interval must not be negative")
+        raw.flux_periodic_watcher_reset(
+            self.handle, float(next_wakeup), float(interval), ffi.NULL
+        )
+        self.start()
+        return self
 
 
 @ffi.def_extern()
@@ -253,6 +356,59 @@ class SignalWatcher(Watcher):
         #  method.
         if signal_int < 1 or signal_int >= signal.NSIG:
             raise OSError(errno.EINVAL, "invalid signal number")
+
+
+class StatWatcher(Watcher):
+    """Watcher that fires when the status of a file system path changes.
+
+    The callback is invoked as ``callback(handle, watcher, revents, args)``
+    when the status of ``path`` changes, including when the path is created
+    or removed. The callback may call :func:`os.stat` on ``watcher.path``
+    to obtain the current status.
+
+    A change is detected by comparing :func:`os.stat` results, and times
+    are compared with a resolution of one second. Therefore, a write that
+    does not change the file size may be missed if it occurs within the
+    same second as the previous change.
+
+    inotify(7) is used when available, otherwise ``path`` is polled every
+    ``interval`` seconds. An interval of zero selects a conservative default.
+    See :man3:`flux_stat_watcher_create`.
+
+    Args:
+        path (str, bytes, or os.PathLike): path to watch. ``watcher.path``
+            is always a str.
+        callback: function to call when the status of ``path`` changes
+        interval (float): polling interval in seconds, if inotify(7) is not
+            used (default: 0)
+        args: optional argument passed to ``callback``
+
+    Raises:
+        ValueError: ``path`` contains a NUL byte
+    """
+
+    def __init__(self, flux_handle, path, callback, interval=0.0, args=None):
+        self.path = os.fsdecode(path)
+        self.handle = None
+        if "\0" in self.path:
+            raise ValueError("embedded null byte in path")
+        self.interval = interval
+        self.callback = callback
+        self.args = args
+        #  N.B. libev does not copy the path, so keep a reference to
+        #  the C string for the lifetime of the watcher.
+        self._cpath = ffi.new("char[]", os.fsencode(self.path))
+        self.wargs = ffi.new_handle(self)
+        super(StatWatcher, self).__init__(
+            flux_handle,
+            raw.flux_stat_watcher_create(
+                raw.flux_get_reactor(flux_handle),
+                self._cpath,
+                float(interval),
+                lib.timeout_handler_wrapper,
+                self.wargs,
+            ),
+        )
 
 
 # vi: ts=4 sw=4 expandtab
