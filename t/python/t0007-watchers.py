@@ -67,6 +67,25 @@ class TestTimer(unittest.TestCase):
             self.assertEqual(ret, 0, msg="Reactor exit")
             self.assertTrue(timer_ran[0], msg="Timer did not run successfully")
 
+    def test_timer_reset(self):
+        called = False
+
+        def cb(handle, watcher, revents, args):
+            nonlocal called
+            called = True
+
+        with self.f.timer_watcher_create(100, cb) as w:
+            w.reset(0.01)
+            self.assertTrue(w.is_active())
+            self.assertLess(w.next_wakeup() - time.time(), 5)
+            self.f.reactor_run()
+            self.assertTrue(called)
+
+    def test_timer_reset_invalid(self):
+        with self.f.timer_watcher_create(100, lambda *x: None) as w:
+            with self.assertRaises(OSError):
+                w.reset(0.1, repeat=-1)
+
     def test_timer_callback_exception(self):
         def cb(x, y, z, w):
             raise RuntimeError("this is a test")
