@@ -130,6 +130,24 @@ test_expect_success 'tbon.interface-hint from parent can be overridden' '
 	    flux getattr tbon.interface-hint >childhint2.out &&
 	grep default-route childhint2.out
 '
+test_expect_success 'tbon.interface-hint from parent is overridden by config' '
+	flux start -Stbon.interface-hint=hostname \
+	    flux alloc -N1 --conf=tbon.interface-hint=default-route \
+	    flux getattr tbon.interface-hint >childhint3.out &&
+	grep default-route childhint3.out
+'
+test_expect_success 'tbon.interface-hint from parent is overridden by environment' '
+	flux start -Stbon.interface-hint=hostname \
+	    flux alloc -N1 --env=FLUX_IPADDR_INTERFACE=lo \
+	    flux getattr tbon.interface-hint >childhint4.out &&
+	grep -x lo childhint4.out
+'
+test_expect_success 'empty FLUX_IPADDR_INTERFACE keeps the parent hint' '
+	flux start -Stbon.interface-hint=hostname \
+	    flux alloc -N1 --env=FLUX_IPADDR_INTERFACE= \
+	    flux getattr tbon.interface-hint >childhint5.out &&
+	grep -x hostname childhint5.out
+'
 test_expect_success 'tbon.parent-endpoint cannot be read on rank 0' '
 	test_must_fail flux start ${ARGS} -s2 flux getattr tbon.parent-endpoint
 '

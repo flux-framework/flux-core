@@ -139,6 +139,29 @@ static int setattr_constrained_resources (struct bootstrap *boot,
     return rc;
 }
 
+/* Return true if TOML config or a legacy environment variable provides
+ * tbon.interface-hint.  Both take precedence over the value inherited from
+ * the enclosing instance, and are applied later by the overlay.
+ */
+static bool interface_hint_is_configured (flux_t *h)
+{
+    const char *env;
+    json_t *val;
+
+    if (flux_conf_unpack (flux_get_conf (h),
+                          NULL,
+                          "{s:{s:o}}",
+                          "tbon",
+                            "interface-hint", &val) == 0)
+        return true;
+    /* An empty FLUX_IPADDR_INTERFACE is not a usable hint, so leave the
+     * inherited value in place.
+     */
+    if ((env = getenv ("FLUX_IPADDR_INTERFACE")))
+        return *env != '\0';
+    return getenv ("FLUX_IPADDR_HOSTNAME") != NULL;
+}
+
 /* Initialize some broker attributes using information obtained during
  * bootstrap, such as pre-put values from the PMI KVS.
  */
@@ -188,11 +211,13 @@ static int bootstrap_setattrs_early (struct bootstrap *boot,
             return -1;
     }
 
-    /* If running under Flux, and not already set, setattr tbon.interface-hint
-     * from PMI flux.tbon.interface-hint, if available.
+    /* If running under Flux, and not already set or configured, setattr
+     * tbon.interface-hint from PMI flux.tbon-interface-hint, if available.
      * This is finalized later by the overlay.
      */
-    if (boot->under_flux && !getattr (attrs, "tbon.interface-hint")) {
+    if (boot->under_flux
+        && !getattr (attrs, "tbon.interface-hint")
+        && !interface_hint_is_configured (boot->ctx->h)) {
         char *val = lookup (boot->upmi, "flux.tbon-interface-hint");
         int rc;
 
