@@ -400,7 +400,6 @@ static int pty_init (flux_plugin_t *p,
     return 0;
 error:
     idset_destroy (targets);
-    flux_terminus_server_destroy (t);
     return -1;
 }
 
