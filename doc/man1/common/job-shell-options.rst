@@ -32,7 +32,7 @@
        :envvar:`FLUX_JOB_TMPDIR`.
 
    * - :option:`pty.interactive`
-     - Enable a pty on rank 0 for :program:`flux job attach`.
+     - Enable a pty on task 0 for :program:`flux job attach`.
 
    * - :option:`exit-timeout`
      - Start fatal job exception timer after first task exits

@@ -151,6 +151,41 @@ running.
 These barriers are critical for plugins that need to coordinate actions
 across shells.
 
+Exec Eventlog Events
+--------------------
+
+After the initialization barrier, the leader shell posts a ``shell.init``
+event to the job exec eventlog. The event signals that the shell services
+are available, and its context contains the following keys:
+
+**leader-rank**
+  Broker rank of the leader shell.
+
+**service**
+  Name of the shell service, used to build topics for shell services
+  such as ``input`` and ``terminus``.
+
+**size**
+  Number of shells in the job.
+
+**pty**
+  Name of the interactive pty session, ``terminus.0``. Present only if
+  the ``pty.interactive`` shell option is set. See
+  :man7:`flux-shell-options`.
+
+**pty-rank**
+  Broker rank of the shell that runs task 0, which serves the interactive
+  pty. Present only if ``pty`` is.
+
+**capture**
+  Set to 1 if the output of the interactive pty is also captured. Present
+  only if ``pty`` is and the ``pty.capture`` shell option is enabled.
+
+After the start barrier, the leader shell posts a ``shell.start`` event,
+whose context contains the RFC 34 task map of the job as ``taskmap``.
+
+Shell plugins may add other keys to the context of these events.
+
 .. _io_handling:
 
 I/O Handling
