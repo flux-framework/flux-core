@@ -137,11 +137,18 @@ class TimerWatcher(Watcher):
 
         Updates the timer values and re-arms it from scratch, even if it is
         already running.  Parameters default to the values passed at creation.
+
+        Raises:
+            OSError: ``repeat`` is negative
         """
         if after is None:
             after = self.after
         if repeat is None:
             repeat = self.repeat
+        #  N.B. flux_timer_watcher_reset() cannot fail, so check here
+        #  to avoid a libev assertion on a negative repeat value.
+        if repeat < 0:
+            raise OSError(errno.EINVAL, "repeat must not be negative")
         raw.flux_timer_watcher_reset(self.handle, float(after), float(repeat))
         self.start()
 
