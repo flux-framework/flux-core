@@ -15,6 +15,7 @@
 #if HAVE_CONFIG_H
 #include "config.h"
 #endif
+#include <stdlib.h>
 #include <flux/core.h>
 #include <flux/taskmap.h>
 
@@ -23,30 +24,43 @@
 char *taskmap_cyclic (const struct taskmap *orig, int stride)
 {
     struct taskmap *map = NULL;
+    int *avail = NULL;
     char *result = NULL;
     int ntasks;
     int nnodes;
 
-    if (!(map = taskmap_create ()))
-        goto error;
-
     ntasks = taskmap_total_ntasks (orig);
     nnodes = taskmap_nnodes (orig);
+    if (ntasks < 0
+        || nnodes < 0
+        || !(map = taskmap_create ())
+        || !(avail = calloc (nnodes, sizeof (*avail))))
+        goto error;
+
+    /*  Count the tasks of each node that are not yet assigned in the new
+     *  map, rather than asking the new map, since taskmap_ntasks() fails
+     *  for a node that is not in it yet.
+     */
+    for (int i = 0; i < nnodes; i++) {
+        if ((avail[i] = taskmap_ntasks (orig, i)) < 0)
+            goto error;
+    }
     while (ntasks > 0) {
         for (int i = 0; i < nnodes; i++) {
             int ppn = stride;
-            int avail = taskmap_ntasks (orig, i) - taskmap_ntasks (map, i);
-            if (avail == 0)
+            if (avail[i] == 0)
                 continue;
-            if (ppn > avail)
-                ppn = avail;
+            if (ppn > avail[i])
+                ppn = avail[i];
             if (taskmap_append (map, i, 1, ppn) < 0)
                 goto error;
+            avail[i] -= ppn;
             ntasks -= ppn;
         }
     }
     result = taskmap_encode (map, TASKMAP_ENCODE_WRAPPED);
 error:
+    free (avail);
     taskmap_destroy (map);
     return result;
 }
