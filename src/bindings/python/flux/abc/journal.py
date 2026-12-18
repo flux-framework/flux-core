@@ -268,9 +268,16 @@ class JournalConsumerBase(ABC):
         .. note::
             If :func:`start` is called more than once the stream of events
             will be restarted using the original options passed to the
-            constructor. This may cause duplicate events, or missed events
-            if *full* is False since no history will be included.
+            constructor. The previous stream is canceled, and any of its
+            events which have not yet been returned are discarded. The new
+            backlog may repeat events that were already returned.
         """
+        if self.rpc is not None:
+            #  Cancel the previous stream and stop its callback, so that
+            #  its remaining responses are not mixed with the new stream:
+            self.stop()
+            self.rpc.stop()
+        self.backlog.clear()
         self.processing_backlog = self.expect_sentinel
         self.rpc = self.handle.rpc(
             self.topic, self.request_payload, 0, FLUX_RPC_STREAMING
