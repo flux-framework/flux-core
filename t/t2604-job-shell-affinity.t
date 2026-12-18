@@ -159,6 +159,12 @@ test_expect_success MULTICORE 'flux-shell: issue #7174 reproducer' '
 	    >7174.out 2>&1 &&
 	grep "adjusted cores from 0-1 to 0" 7174.out
 '
+test_expect_success MULTICORE 'flux-shell: #7174 adjusted cores are in rank info' '
+	flux run -N2 -n3 -c1 --label-io echo "{{node.cores}} {{node.ncores}}" \
+	    >7174-rankinfo.out 2>&1 &&
+	test_debug "cat 7174-rankinfo.out" &&
+	grep "^2: 0 1$" 7174-rankinfo.out
+'
 test_expect_success MULTICORE 'flux-shell: no #7174 workaround with node exclusive' '
 	flux run -xN2 -n3 -c1 -o cpu-affinity=verbose hostname \
 	    >7174-exclusive.out 2>&1 &&
