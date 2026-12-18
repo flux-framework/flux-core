@@ -94,7 +94,8 @@ class JournalConsumer(JournalConsumerBase):
     or the registered callback will return None.
 
     When the consumer is first started, historical data (events in the
-    past) will be sent from the job manager unless *full* is set to False.
+    past) will be sent from the job manager. If *full* is True, history
+    includes inactive jobs, otherwise only active jobs are included.
     These events are stored until all historical events are processed,
     then are time ordered before returning them via :func:`poll` or to
     the callback registered by :func:`set_callback`.
@@ -104,12 +105,12 @@ class JournalConsumer(JournalConsumerBase):
     *since* parameter. Timestamps should be unique so :func:`poll` or the
     callback will start with the newest event after the *since* timestamp.
 
-    When *full* is True, the job manager sends a sentinel event in
-    the journal stream to demarcate the transition between history
-    and current events. If *include_sentinel* is set to True,
-    then an empty event will be returned by :func:`poll` or the
-    registered callback to represent the sentinel. An empty event can
-    be compared to :data:`flux.job.journal.SENTINEL_EVENT` or by using the
+    The job manager sends a sentinel event in the journal stream to
+    demarcate the transition between history and current events. If
+    *include_sentinel* is set to True, then an empty event will be
+    returned by :func:`poll` or the registered callback to represent
+    the sentinel. An empty event can be compared to
+    :data:`flux.job.journal.SENTINEL_EVENT` or by using the
     :func:`JournalEvent.is_empty` method. The default behavior is to
     suppress the sentinel.
 
@@ -129,6 +130,11 @@ class JournalConsumer(JournalConsumerBase):
     @property
     def request_payload(self):
         return {"full": self.full}
+
+    @property
+    def expect_sentinel(self):
+        """The job manager sends a backlog and sentinel even if *full* is False"""
+        return True
 
     def is_empty_response(self, resp):
         """Return True if resp is the sentinel response

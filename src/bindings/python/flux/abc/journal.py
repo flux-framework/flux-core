@@ -113,6 +113,10 @@ class JournalConsumerBase(ABC):
       * :data:`SENTINEL_EVENT`, which is a class constant representing the
         sentinel event for this class.
 
+      * :data:`expect_sentinel`, which is True if the journal service
+        will send a backlog terminated by a sentinel response (the default
+        is the value of *full*).
+
     """
 
     SENTINEL_EVENT = JournalEventBase({})
@@ -156,11 +160,11 @@ class JournalConsumerBase(ABC):
         self.cb = None
         self.cb_args = []
         self.cb_kwargs = {}
-        self.processing_inactive = self.full
+        self.processing_backlog = False
         self.include_sentinel = include_sentinel
 
     def __sort_backlog(self):
-        self.processing_inactive = False
+        self.processing_backlog = False
         self.backlog = deque(sorted(self.backlog, key=lambda x: x.timestamp))
         if self.include_sentinel:
             self.backlog.append(self.SENTINEL_EVENT)
@@ -244,6 +248,16 @@ class JournalConsumerBase(ABC):
         """Appropriate request payload for this journal RPC"""
         return {}
 
+    @property
+    def expect_sentinel(self):
+        """True if the journal service sends a backlog and sentinel
+
+        If True, events are held until the sentinel response is received
+        (as determined by :meth:`is_empty_response`), then released in
+        timestamp order. The default is the value of *full*.
+        """
+        return self.full
+
     def start(self):
         """Start the stream of events by sending a request
 
@@ -257,6 +271,7 @@ class JournalConsumerBase(ABC):
             constructor. This may cause duplicate events, or missed events
             if *full* is False since no history will be included.
         """
+        self.processing_backlog = self.expect_sentinel
         self.rpc = self.handle.rpc(
             self.topic, self.request_payload, 0, FLUX_RPC_STREAMING
         )
@@ -299,9 +314,9 @@ class JournalConsumerBase(ABC):
         if self.rpc is None:
             raise RuntimeError("poll() called before start()")
 
-        if self.processing_inactive:
+        if self.processing_backlog:
             # process backlog. Time order events once done:
-            while self.processing_inactive:
+            while self.processing_backlog:
                 resp = self.rpc.wait_for(timeout).get()
                 if self.is_empty_response(resp):
                     self.__sort_backlog()
@@ -322,7 +337,7 @@ class JournalConsumerBase(ABC):
         return self.__next_event()
 
     def __user_cb_flush(self):
-        if self.processing_inactive:
+        if self.processing_backlog:
             #  all events are accumulated in the backlog while we're still
             #  processing history so that those events can be sorted in
             #  timestamp order:
@@ -333,7 +348,7 @@ class JournalConsumerBase(ABC):
     def __cb(self, future):
         try:
             resp = future.get()
-            if self.processing_inactive and self.is_empty_response(resp):
+            if self.processing_backlog and self.is_empty_response(resp):
                 self.__sort_backlog()
             else:
                 self.__enqueue_response(resp)
