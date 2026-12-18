@@ -130,6 +130,15 @@ class JournalConsumer(JournalConsumerBase):
     def request_payload(self):
         return {"full": self.full}
 
+    def is_empty_response(self, resp):
+        """Return True if resp is the sentinel response
+
+        Backlog responses may have an empty events array, e.g. if all
+        events for a job were filtered, so only a response with an id
+        of -1 is the sentinel.
+        """
+        return resp["id"] == -1
+
     def process_response(self, resp):
         """Process a single job manager journal response
 
