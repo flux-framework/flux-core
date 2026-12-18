@@ -62,7 +62,7 @@ class JournalConsumerBase(ABC):
     which allow clients to obtain a stream of events, possibly including
     historical data.
 
-    Subclasses of :obj`JournalConsumerBase` should be implemented to more
+    Subclasses of :obj:`JournalConsumerBase` should be implemented to more
     completely handle the specifics of a given interface, but all such
     subclasses will follow the interface documented here.
 
@@ -71,27 +71,33 @@ class JournalConsumerBase(ABC):
     with any other optional parameters described below. The :func:`start`
     method should then be called, which sends the initial RPC. To stop the
     stream of events, call the :func:`stop` method. After all events have
-    been processed :func:`poll` or the registered callback will return None.
+    been processed, :func:`poll` returns None, or the registered callback
+    is called with None.
 
-    When the consumer is first started, historical data (events in the past)
-    will be sent from the journal service unless *full* is set to False.
-    These events are stored until all historical events are processed,
-    then are time ordered before returning them via :func:`poll` or to
-    the callback registered by :func:`set_callback`.
+    When the consumer is first started, the journal service may send
+    historical data (events in the past), called the backlog, followed by
+    a sentinel response. What the backlog contains, and how *full* affects
+    it, depends on the journal service. See the documentation for the
+    specific subclass.
+
+    If :data:`expect_sentinel` is True, events in the backlog are held
+    until the sentinel is received, then sorted by timestamp before they
+    are returned via :func:`poll` or passed to the callback registered
+    by :func:`set_callback`. If the stream ends before the sentinel is
+    received, the held events are released in timestamp order, followed
+    by None. Events received after the sentinel are returned as they arrive.
 
     To avoid processing previously seen events with a new instance of this
     class, the timestamp of the newest processed event can be passed via the
     *since* parameter. Timestamps should be unique so :func:`poll` or the
     callback will start with the newest event after the *since* timestamp.
 
-    When *full* is True, a compliant journal service sends a sentinel
-    event in the journal stream to demarcate the transition between
-    history and current events. If *include_sentinel* is set to True,
-    then an empty event will be returned by :func:`poll` or the
-    registered callback to represent the sentinel. An empty event
-    can be compared to :data:`self.SENTINEL_EVENT` or by using the
-    :func:`JournalEventBase.is_empty` method. The default behavior is to
-    suppress the sentinel.
+    The sentinel demarcates the transition between history and current events.
+    If *include_sentinel* is set to True, then an empty event will be returned
+    by :func:`poll` or passed to the registered callback to represent the
+    sentinel. An empty event can be compared to :data:`self.SENTINEL_EVENT`
+    or by using the :func:`JournalEventBase.is_empty` method. The default
+    behavior is to suppress the sentinel.
 
     Subclasses of :obj:`JournalConsumerBase` must implement the following
     abstract methods, see method documentation for details:
@@ -137,10 +143,11 @@ class JournalConsumerBase(ABC):
             flux_handle (:obj:`~flux.Flux`): A Flux handle
             topic (str): The journal RPC topic string
             cancel_topic (:obj:`str`, optional): The RPC topic string to cancel
-                an active journal request. If not set, it will defuault to
+                an active journal request. If not set, it will default to
                 topic + "-cancel".
-            full (bool, optional): Whether to return full history, if the
-                journal interface supports it. Defaults to True.
+            full (bool, optional): Request the full backlog from the
+                journal service. The meaning depends on the journal
+                service. Defaults to True.
             since (float, optional): Return only events that have a timestamp
                 greater than ``since``.
             include_sentinel (bool, optional): Return an empty event upon
@@ -351,9 +358,9 @@ class JournalConsumerBase(ABC):
     def poll(self, timeout=-1.0):
         """Synchronously get the next journal event
 
-        if *full* is True, then this call will not return until all
-        historical events have been processed. Historical events will sorted
-        in time order and returned once per :func:`poll` call.
+        If :data:`expect_sentinel` is True, then the first call will not
+        return until the entire backlog has been received. Backlog events
+        are sorted in time order and returned one per :func:`poll` call.
 
         :func:`start` must be called before this function.
 
@@ -361,8 +368,13 @@ class JournalConsumerBase(ABC):
             timeout (float): Only wait *timeout* seconds for the next event.
                 If the timeout expires then a :exc:`TimeoutError` is raised.
                 A *timeout* of -1.0 disables any timeout.
+        Returns:
+            The next event, or None if the stream has ended. Once None
+            is returned, later calls also return None.
         Raises:
             RuntimeError:  :func:`poll` was called before :func:`start`.
+            OSError: The journal service responded with an error. The
+                stream is ended, and later calls raise the same error.
         """
         if self.rpc is None:
             raise RuntimeError("poll() called before start()")
@@ -431,9 +443,16 @@ class JournalConsumerBase(ABC):
         >>> def event_cb(event)
         >>>     # do something with event
 
-        After a :obj:`JournalConsumer` is stopped and the final event is
-        received, *event_cb* will be called with an *event* of None, which
-        signals the end of the event stream.
+        After the consumer is stopped and the final event is received,
+        *event_cb* will be called with an *event* of None, which signals
+        the end of the event stream. If the journal service responds with
+        an error, the reactor is stopped and :exc:`OSError` is raised
+        from :func:`~flux.core.handle.Flux.reactor_run`. If *event_cb*
+        raises an exception, the reactor is stopped and the exception is
+        raised from :func:`~flux.core.handle.Flux.reactor_run`. In both
+        cases the stream is then ended, the callback is not called again,
+        and :func:`poll` raises the same exception. Call :func:`start` to
+        start a new stream.
         """
         self.cb = event_cb
         self.cb_args = args
