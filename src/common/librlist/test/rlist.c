@@ -1379,6 +1379,30 @@ struct property_test property_tests[] = {
         "{ \"not\": [{\"ranks\": [\"0-4\"]}] }",
         "rank[5-10]/core[0-1]",
     },
+    {
+        "constraint: property=power matches a stored power=450 (name=value)",
+        "1-10", "0-1", "foo[1-10]",
+        "{\"power=450\": \"1-3\", \"bar\": \"7\"}",
+        NULL,
+        "{\"properties\": [\"power\"]}",
+        "rank[1-3]/core[0-1]",
+    },
+    {
+        "constraint: the literal power=450 still matches too",
+        "1-10", "0-1", "foo[1-10]",
+        "{\"power=450\": \"1-3\", \"bar\": \"7\"}",
+        NULL,
+        "{\"properties\": [\"power=450\"]}",
+        "rank[1-3]/core[0-1]",
+    },
+    {
+        "constraint: a leading '=' is not a split",
+        "1-10", "0-1", "foo[1-10]",
+        "{\"=450\": \"1-3\"}",
+        NULL,
+        "{\"properties\": [\"450\"]}",
+        "",
+    },
     { 0 }
 };
 
