@@ -44,7 +44,11 @@ class ResourceJournalEvent(JournalEventBase):
 class ResourceJournalConsumer(JournalConsumerBase):
     """Class for consuming the resource journal
 
-    See :obj:`journal.JournalConsumerBase` for documentation of the
+    When started, the backlog contains the events in the resource
+    eventlog that are newer than *since*, followed by the sentinel,
+    then new events as they are posted.
+
+    See :obj:`flux.abc.JournalConsumerBase` for documentation of the
     journal consumer interface.
     """
 
