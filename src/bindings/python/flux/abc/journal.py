@@ -102,12 +102,8 @@ class JournalConsumerBase(ABC):
         one event entry from the same response and the `**kwargs` obtained
         from above, and should return an object of a class derived from
          :obj:`JournalEventBase`
-
-    Subclasses may optionally implement the following methods:
-
-      * :meth:`flux.abc.JournalConsumerBase.is_empty_response`, which is
-        used to determine if a journal response message is to be considered
-        the "empty" sentinel response.
+      * :meth:`flux.abc.JournalConsumerBase.is_empty_response`, which
+        returns True if a journal response is the sentinel response.
 
     Finally, subclasses may optionally override the following properties:
 
@@ -227,9 +223,21 @@ class JournalConsumerBase(ABC):
                     # then callback is already set
                     pass
 
+    @abstractmethod
     def is_empty_response(self, resp):
-        """Return True if resp is "empty" """
-        return len(resp["events"]) == 0
+        """Return True if resp is the sentinel response
+
+        The sentinel marks the end of the backlog. Only the journal
+        service protocol defines how to tell it apart from a backlog
+        response, which may have an empty ``events`` array, so each
+        subclass must implement this method.
+
+        Args:
+            resp (dict): The payload of a single journal response.
+        Returns:
+            bool
+        """
+        raise NotImplementedError
 
     @property
     def request_payload(self):
