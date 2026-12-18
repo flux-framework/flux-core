@@ -75,6 +75,7 @@ RUN dnf -y install 'dnf-command(config-manager)' \
 	hunspell-en \
 	glibc-langpack-en \
 	hwloc \
+	tcsh \
 	lcov \
  && dnf clean all
 

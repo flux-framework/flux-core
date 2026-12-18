@@ -1312,3 +1312,5 @@ FileType
 pathlib
 FluxArgumentParser
 undescribed
+tcshrc
+autolist

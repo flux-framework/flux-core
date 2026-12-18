@@ -1,0 +1,16 @@
+#
+# Copyright 2026 Lawrence Livermore National Security, LLC
+# (c.f. AUTHORS, NOTICE.LLNS, COPYING)
+#
+# This file is part of the Flux resource manager framework.
+# For details, see https://github.com/flux-framework.
+#
+# SPDX-License-Identifier: LGPL-3.0
+#
+# tcsh completion for flux (tcsh 6.16 or later). Add to ~/.tcshrc:
+#   source @fluxtcshcompletion@
+# Each completion runs the bash completion script, which completes the
+# COMMAND_LINE that tcsh sets. BASH_ENV is cleared so that bash reads no
+# startup file.
+#
+complete flux 'p,*,`env BASH_ENV= bash --norc --noprofile @fluxbashcompletion@`,'
