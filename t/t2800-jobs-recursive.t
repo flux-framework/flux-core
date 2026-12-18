@@ -10,7 +10,7 @@ flux version | grep -q libflux-security && test_set_prereq FLUX_SECURITY
 export FLUX_PYCLI_LOGLEVEL=10
 export FLUX_URI_RESOLVE_LOCAL=t
 runpty="${SHARNESS_TEST_SRCDIR}/scripts/runpty.py --line-buffer -f asciicast"
-waitfile="${SHARNESS_TEST_SRCDIR}/scripts/waitfile.lua"
+waitfile="${SHARNESS_TEST_SRCDIR}/scripts/waitfile.py"
 sign_as=${SHARNESS_TEST_SRCDIR}/scripts/sign-as.py
 
 submit_fake_user_instance()

@@ -11,7 +11,7 @@ test_under_flux 4 kvs
 RPC=${FLUX_BUILD_DIR}/t/request/rpc
 RPC_STREAM=${FLUX_BUILD_DIR}/t/request/rpc_stream
 
-waitfile=${SHARNESS_TEST_SRCDIR}/scripts/waitfile.lua
+waitfile=${SHARNESS_TEST_SRCDIR}/scripts/waitfile.py
 
 test_expect_success 'flux kvs get --watch --count=1 works' '
 	flux kvs put test.a=42 &&

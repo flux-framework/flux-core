@@ -332,7 +332,7 @@ test_expect_success 'coprocess does not inherit FLUX_IMP_EXEC_USERID' '
 	}" &&
 	FLUX_IMP_EXEC_USERID=$(id -u) \
 	    flux start flux run -o userrc=$(pwd)/impenv.lua \
-	    ${SHARNESS_TEST_SRCDIR}/scripts/waitfile.lua \
+	    ${SHARNESS_TEST_SRCDIR}/scripts/waitfile.py \
 	    --timeout=30 --pattern=IMP_USERID= impenv.log &&
 	test_debug "cat impenv.log" &&
 	grep "IMP_USERID=unset" impenv.log

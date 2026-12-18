@@ -7,7 +7,7 @@ test_description='Test flux top command'
 test_under_flux 4 full
 
 runpty="${SHARNESS_TEST_SRCDIR}/scripts/runpty.py"
-waitfile="${SHARNESS_TEST_SRCDIR}/scripts/waitfile.lua"
+waitfile="${SHARNESS_TEST_SRCDIR}/scripts/waitfile.py"
 testssh="${SHARNESS_TEST_SRCDIR}/scripts/tssh"
 
 export FLUX_URI_RESOLVE_LOCAL=t

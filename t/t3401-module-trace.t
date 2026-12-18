@@ -6,7 +6,7 @@ test_description='Test flux module trace'
 
 test_under_flux 1
 
-waitfile="${SHARNESS_TEST_SRCDIR}/scripts/waitfile.lua"
+waitfile="${SHARNESS_TEST_SRCDIR}/scripts/waitfile.py"
 
 # Usage: sync_trace modname tracefile retries
 sync_trace() {
@@ -64,13 +64,13 @@ test_expect_success NO_CHAIN_LINT 'send one job-manager.kill (failing)' '
 	test_must_fail flux job kill fuzzybunny
 '
 test_expect_success NO_CHAIN_LINT 'job-manager.kill request/response was captured' '
-	$waitfile -t 60 -c 2 -p "job%-manager.kill" trace.out
+	$waitfile -t 60 -c 2 -p job-manager.kill trace.out
 '
 test_expect_success NO_CHAIN_LINT 'job-manager.kill request/response was captured with --full' '
-	$waitfile -t 60 -c 2 -p "job%-manager.kill" trace1a.out
+	$waitfile -t 60 -c 2 -p job-manager.kill trace1a.out
 '
 test_expect_success NO_CHAIN_LINT 'job-manager.kill request/response was captured with no module name' '
-	$waitfile -t 60 -c 2 -p "job%-manager.kill" trace1b.out
+	$waitfile -t 60 -c 2 -p job-manager.kill trace1b.out
 '
 
 test_expect_success NO_CHAIN_LINT 'stop background trace' '

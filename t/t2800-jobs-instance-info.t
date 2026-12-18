@@ -7,7 +7,7 @@ test_description='Test flux jobs command with instance.* attributes'
 test_under_flux 4 job
 
 export FLUX_URI_RESOLVE_LOCAL=t
-waitfile="${SHARNESS_TEST_SRCDIR}/scripts/waitfile.lua"
+waitfile="${SHARNESS_TEST_SRCDIR}/scripts/waitfile.py"
 
 #  Launch some test instance jobs with varying characteristics
 #

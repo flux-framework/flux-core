@@ -8,7 +8,7 @@ test_under_flux 2 job
 
 export FLUX_PYCLI_LOGLEVEL=10
 export SHELL=/bin/sh
-waitfile="${SHARNESS_TEST_SRCDIR}/scripts/waitfile.lua"
+waitfile="${SHARNESS_TEST_SRCDIR}/scripts/waitfile.py"
 runpty="${SHARNESS_TEST_SRCDIR}/scripts/runpty.py -f asciicast --line-buffer"
 
 test_expect_success 'flux-watch: does nothing with no args' '

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Run an 3 level nested instance, with a test job at the final level
 
-waitfile=$SHARNESS_TEST_SRCDIR/scripts/waitfile.lua
+waitfile=$SHARNESS_TEST_SRCDIR/scripts/waitfile.py
 
 cat <<EOF >test.py
 import signal

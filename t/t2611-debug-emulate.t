@@ -5,7 +5,7 @@ test_description='Test parallel debugger support in emulation mode'
 . `dirname $0`/sharness.sh
 
 stall="${SHARNESS_TEST_DIRECTORY}/debug/stall"
-waitfile="${SHARNESS_TEST_SRCDIR}/scripts/waitfile.lua"
+waitfile="${SHARNESS_TEST_SRCDIR}/scripts/waitfile.py"
 
 stop_tasks_test()     {
 	jq '.attributes.system.shell.options."stop-tasks-in-exec" = 1';

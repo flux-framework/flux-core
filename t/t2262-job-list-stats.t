@@ -6,7 +6,7 @@ test_description='Test streaming flux job statistics RPC'
 
 test_under_flux 1
 
-waitfile="${SHARNESS_TEST_SRCDIR}/scripts/waitfile.lua"
+waitfile="${SHARNESS_TEST_SRCDIR}/scripts/waitfile.py"
 
 get_watchers() {
 	flux module stats job-list | jq -r .stats_watchers

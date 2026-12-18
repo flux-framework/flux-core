@@ -9,7 +9,7 @@ test_under_flux 4 full -Slog-stderr-level=1
 # Set CLIMain log level to logging.DEBUG (10), to enable stack traces
 export FLUX_PYCLI_LOGLEVEL=10
 
-waitfile=${SHARNESS_TEST_SRCDIR}/scripts/waitfile.lua
+waitfile=${SHARNESS_TEST_SRCDIR}/scripts/waitfile.py
 
 test_expect_success 'flux run fails with error message' '
 	test_must_fail flux run 2>usage.err &&

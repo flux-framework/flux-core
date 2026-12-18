@@ -128,7 +128,7 @@ test_expect_success NO_CHAIN_LINT 'watch eventlog in the background waiting on d
 	flux resource eventlog -HF --wait=drain >bgeventlog &
 	echo $! >bgpid &&
 	# ensure RPC is established before moving on
-	waitfile.lua -vt 15 bgeventlog
+	waitfile.py -vt 15 bgeventlog
 '
 test_expect_success NO_CHAIN_LINT 'drain rank 1' '
 	flux resource drain 1
