@@ -332,7 +332,12 @@ class JournalConsumerBase(ABC):
 
         If the stream has already ended, for example after an error,
         this function does nothing.
+
+        Raises:
+            RuntimeError:  :func:`stop` was called before :func:`start`.
         """
+        if self.rpc is None:
+            raise RuntimeError("stop() called before start()")
         if self.eof:
             #  The stream has already ended, nothing to cancel
             return
