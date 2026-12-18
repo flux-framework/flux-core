@@ -29,6 +29,7 @@
 #include "src/common/libflux/plugin_private.h"
 #include "src/common/libczmqcontainers/czmq_containers.h"
 #include "src/common/libutil/aux.h"
+#include "src/common/libutil/jpack.h"
 #ifndef HAVE_SECURE_GETENV
 #include "src/common/libmissing/secure_getenv.h"
 #endif
@@ -381,10 +382,10 @@ int flux_plugin_conf_unpack (flux_plugin_t *p, const char *fmt, ...)
     if (!p->conf)
         return plugin_seterror (p, ENOENT, "No plugin conf set");
     va_start (ap, fmt);
-    rc = json_vunpack_ex (p->conf, &err, 0, fmt, ap);
+    rc = jvunpack_ex (p->conf, &err, 0, fmt, ap);
     va_end (ap);
     if (rc < 0)
-        return plugin_seterror (p, errno, "unpack error: %s", err.text);
+        return plugin_seterror (p, EINVAL, "unpack error: %s", err.text);
     return rc;
 }
 
@@ -573,7 +574,7 @@ int flux_plugin_arg_vpack (flux_plugin_arg_t *args,
     arg_clear_error (args);
     if (!args || !fmt)
         return arg_seterror (args, EINVAL, NULL);
-    if (!(o = json_vpack_ex (&args->error, 0, fmt, ap)))
+    if (!(o = jvpack_ex (&args->error, 0, fmt, ap)))
         return -1;
     return arg_set (args, flags, o);
 }
@@ -601,7 +602,7 @@ int flux_plugin_arg_vunpack (flux_plugin_arg_t *args,
     if (!fmt || !args)
         return arg_seterror (args, EINVAL, NULL);
     op = arg_get (args, flags);
-    return json_vunpack_ex (*op, &args->error, 0, fmt, ap);
+    return jvunpack_ex (*op, &args->error, 0, fmt, ap);
 }
 
 int flux_plugin_arg_unpack (flux_plugin_arg_t *args,

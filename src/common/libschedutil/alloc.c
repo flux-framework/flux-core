@@ -15,6 +15,7 @@
 #include <jansson.h>
 
 #include "src/common/libutil/errno_safe.h"
+#include "src/common/libutil/jpack.h"
 #include "schedutil_private.h"
 #include "init.h"
 #include "alloc.h"
@@ -38,7 +39,7 @@ static int schedutil_alloc_respond_pack (flux_t *h,
     if (fmt) {
         json_t *o;
         va_start (ap, fmt);
-        o = json_vpack_ex (NULL, 0, fmt, ap);
+        o = jvpack_ex (NULL, 0, fmt, ap);
         va_end (ap);
         if (!o || json_object_update (payload, o) < 0) {
             json_decref (o);
@@ -67,7 +68,7 @@ int schedutil_alloc_respond_annotate_pack (schedutil_t *util,
     int rc;
 
     va_start (ap, fmt);
-    annotations = json_vpack_ex (NULL, 0, fmt, ap);
+    annotations = jvpack_ex (NULL, 0, fmt, ap);
     va_end (ap);
     if (!annotations) {
         errno = EINVAL;
@@ -172,7 +173,7 @@ static struct alloc *alloc_create (const flux_msg_t *msg,
         return NULL;
     ctx->msg = flux_msg_incref (msg);
     if (fmt) {
-        if (!(ctx->annotations = json_vpack_ex (NULL, 0, fmt, ap)))
+        if (!(ctx->annotations = jvpack_ex (NULL, 0, fmt, ap)))
             goto error;
     }
     if (!(ctx->R = json_loads (R, 0, NULL))) {

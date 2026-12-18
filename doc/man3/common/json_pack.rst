@@ -51,6 +51,12 @@ the corresponding argument or arguments.
 **f** (real)['double']
    Convert a C double to JSON real.
 
+**&J** (string)['flux_jobid_t']
+   Convert a Flux job ID (or other FLUID) to a JSON string in F58
+   encoding, as recommended by RFC 19. This is a Flux extension to the
+   Jansson format. Flux extensions are written as an ampersand followed
+   immediately by one letter, with nothing in between.
+
 **o** (any value)['json_t \*']
    Output any given JSON value as-is. If the value is added to an array
    or object, the reference to the value passed to **o** is stolen by the
@@ -84,6 +90,6 @@ the corresponding argument or arguments.
 
 Whitespace, **:** (colon) and **,** (comma) are ignored.
 
-These descriptions came from the Jansson 2.11 manual.
+These descriptions came from the Jansson 2.11 manual, except for **&J**.
 
 See also: Jansson API: Building Values: http://jansson.readthedocs.io/en/2.11/apiref.html#building-values

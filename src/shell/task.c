@@ -43,6 +43,7 @@
 #include "internal.h"
 #include "task.h"
 #include "info.h"
+#include "src/common/libutil/jpack.h"
 
 struct channel_watcher {
     flux_shell_task_io_f cb;
@@ -393,7 +394,7 @@ int flux_shell_task_info_vunpack (flux_shell_task_t *task,
     }
     if (!(o = get_task_object (task)))
         return -1;
-    return json_vunpack_ex (o, &err, 0, fmt, ap);
+    return jvunpack_ex (o, &err, 0, fmt, ap);
 }
 
 int flux_shell_task_info_unpack (flux_shell_task_t *task,
