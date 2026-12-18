@@ -498,6 +498,29 @@ Event and Exception Callbacks
   **Example**: The output plugin uses this callback to adjust the number of
   remote shells from which it expects EOF when a shell is lost.
 
+**shell.kill**
+  Called before the shell sends a signal to its tasks, e.g. when a
+  signal is forwarded to the shell, a ``kill`` event is received, or the
+  shell exits on a fatal error.  It is called even if no tasks are
+  running, and it is not called again from within a callback, e.g. one
+  that calls :man3:`flux_shell_fatal`.
+
+  **Available data**: The signal number (``signum``).
+
+  **Timing**: The signal is sent as soon as the callbacks return, so
+  work that must precede it has to finish within the callback.  The
+  callback delays the signal, so it must not block for long or wait on
+  the tasks.  On SIGKILL, the shell exits as soon as the tasks are
+  signaled, so the callback should do no more than what the tasks need
+  to die.
+
+  **Use cases**: Releasing resources that would otherwise prevent tasks
+  from handling the signal or being reaped.
+
+  **Example**: A plugin that holds tasks under :linux:man2:`ptrace`
+  detaches from them so that the signal reaches them, or on SIGKILL
+  kills the tracer so that the kernel detaches them.
+
 **shell.resource-update**
   Called when the job's resource set R is updated. This can occur when the
   resource set expiration is modified (e.g., job time limit extension).

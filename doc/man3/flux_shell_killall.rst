@@ -22,6 +22,9 @@ Sends the signal :var:`sig` to all processes running in :var:`shell`. No
 errors are set, but the call returns immediately if :var:`shell` is NULL
 or if :var:`sig` is zero or negative.
 
+Before the signal is sent, the ``shell.kill`` plugin callback is called
+with :var:`sig`.  See :man7:`flux-shell-plugins`.
+
 
 RETURN VALUE
 ============
