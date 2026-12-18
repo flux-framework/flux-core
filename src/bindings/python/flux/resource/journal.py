@@ -57,6 +57,14 @@ class ResourceJournalConsumer(JournalConsumerBase):
             include_sentinel=include_sentinel,
         )
 
+    def is_empty_response(self, resp):
+        """Return True if resp is the sentinel response
+
+        The resource journal never sends a backlog response with no
+        events, so the sentinel is the response with an empty events array.
+        """
+        return len(resp["events"]) == 0
+
     def process_response(self, resp):
         """Process a single response from the resource journal"""
         return {"R": resp.get("R")}
