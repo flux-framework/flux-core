@@ -1433,11 +1433,34 @@ static void shell_initialize (flux_shell_t *shell)
         shell_die_errno (1, "shell_load_builtins");
 }
 
+static void shell_kill_callback (flux_shell_t *shell, int signum)
+{
+    /* A callback may itself signal the tasks, e.g. by calling shell_die(),
+     * so the callbacks are not reentered.  The signal is still sent.
+     */
+    static bool active = false;
+    flux_plugin_arg_t *args;
+
+    if (active)
+        return;
+    active = true;
+    if (!(args = flux_plugin_arg_create ())
+        || flux_plugin_arg_pack (args,
+                                 FLUX_PLUGIN_ARG_IN,
+                                 "{s:i}",
+                                 "signum", signum) < 0
+        || plugstack_call (shell->plugstack, "shell.kill", args) < 0)
+        shell_log_error ("shell.kill callback failed");
+    flux_plugin_arg_destroy (args);
+    active = false;
+}
+
 void flux_shell_killall (flux_shell_t *shell, int signum)
 {
     struct shell_task *task;
     if (!shell ||  signum <= 0 || !shell->tasks)
         return;
+    shell_kill_callback (shell, signum);
     task = zlist_first (shell->tasks);
     while (task) {
         if (shell_task_running (task) && shell_task_kill (task, signum) < 0)
