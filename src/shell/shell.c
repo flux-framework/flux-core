@@ -655,6 +655,24 @@ static char *get_rank_task_idset (struct taskmap *map, int nodeid)
     return idset_encode (ids, IDSET_FLAG_RANGE);
 }
 
+/* Drop cached rank info objects after the taskmap or the resources of
+ * this rank change during shell initialization, so they are rebuilt from
+ * the current values. Rank info built before this, e.g. by a plugin that
+ * the initrc loads, has the wrong task ids or resources, so it must not be
+ * kept. This frees strings that a plugin may have unpacked from it, which
+ * is why rank info is only valid from the shell.init callback onward
+ * (see flux_shell_get_info(3)). This is done only before shell.init.
+ */
+static void rank_info_invalidate (flux_shell_t *shell)
+{
+    char key [128];
+
+    for (int rank = 0; rank < shell->info->shell_size; rank++) {
+        (void) snprintf (key, sizeof (key), "shell::rinfo%d", rank);
+        (void) flux_shell_aux_set (shell, key, NULL, NULL);
+    }
+}
+
 static json_t *flux_shell_get_rank_info_object (flux_shell_t *shell, int rank)
 {
     json_t *o;
@@ -1723,6 +1741,7 @@ static int shell_taskmap (flux_shell_t *shell)
             shell_die (1, "taskmap=%s: %s", value, error.text);
         if (shell_info_set_taskmap (shell->info, taskmap) < 0)
             shell_die (1, "failed to set new shell taskmap");
+        rank_info_invalidate (shell);
         return 0;
     }
 
@@ -1767,6 +1786,10 @@ static int shell_taskmap (flux_shell_t *shell)
         shell_log_errno ("unable to update taskmap");
         goto out;
     }
+    /* Rank info built before this, e.g. by an initrc plugin, has the
+     * task ids of the old taskmap, so drop it.
+     */
+    rank_info_invalidate (shell);
     if (shell->info->shell_rank == 0)
         shell_debug ("taskmap uptdated to %s", newmap);
     rc = 0;
@@ -1834,6 +1857,10 @@ static int shell_adjust_resources_per_task (flux_shell_t *shell)
         /* Update rank info
          */
         info->rankinfo = ri;
+        /* Rank info built before this, e.g. by an initrc plugin, has the
+         * resources from before normalize, so drop it.
+         */
+        rank_info_invalidate (shell);
     }
     return 0;
 }
