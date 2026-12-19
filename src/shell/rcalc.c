@@ -531,6 +531,7 @@ static int rankinfo_adjust_cores (struct rankinfo *ri, int total)
         if (!(ri->adjusted_cores = idset_encode (ri->cpuset,
                                                  IDSET_FLAG_RANGE)))
             return -1;
+        ri->ncores = total;
     }
     return 0;
 }

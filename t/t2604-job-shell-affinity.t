@@ -159,6 +159,28 @@ test_expect_success MULTICORE 'flux-shell: issue #7174 reproducer' '
 	    >7174.out 2>&1 &&
 	grep "adjusted cores from 0-1 to 0" 7174.out
 '
+test_expect_success MULTICORE 'flux-shell: #7174 adjusted cores are in rank info' '
+	flux run -N2 -n3 -c1 --label-io echo "{{node.cores}} {{node.ncores}}" \
+	    >7174-rankinfo.out 2>&1 &&
+	test_debug "cat 7174-rankinfo.out" &&
+	grep "^2: 0 1$" 7174-rankinfo.out
+'
+test_expect_success MULTICORE 'flux-shell: #7174 binding ignores rank info read early' '
+	cat >7174-early.lua <<-EOF &&
+	local cores = shell.rankinfo.resources.cores
+	EOF
+	flux run -N2 -n3 -c1 -o userrc=7174-early.lua \
+	    -o cpu-affinity=verbose hostname >7174-early.out 2>&1 &&
+	flux run -N2 -n3 -c1 -o cpu-affinity=verbose hostname \
+	    >7174-early.expected 2>&1 &&
+	test_debug "cat 7174-early.out 7174-early.expected" &&
+	grep "adjusted cores from 0-1 to 0" 7174-early.out &&
+	grep "flux-shell\[1\]: cpu-affinity: cpus:" 7174-early.expected \
+	    | sed "s/.*cpus: //" >7174-early.cpus.expected &&
+	grep "flux-shell\[1\]: cpu-affinity: cpus:" 7174-early.out \
+	    | sed "s/.*cpus: //" >7174-early.cpus &&
+	test_cmp 7174-early.cpus.expected 7174-early.cpus
+'
 test_expect_success MULTICORE 'flux-shell: no #7174 workaround with node exclusive' '
 	flux run -xN2 -n3 -c1 -o cpu-affinity=verbose hostname \
 	    >7174-exclusive.out 2>&1 &&
