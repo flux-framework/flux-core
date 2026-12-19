@@ -83,6 +83,12 @@ that shell rank, :var:`taskids` is a list of task id assignments for those
 tasks (an RFC 22 idset string), and :var:`resources` is a dictionary of
 resource name to resource ids assigned to the shell rank.
 
+Rank info, and strings unpacked from it, are only valid from the
+``shell.init`` plugin callback onward. Before that, e.g. when a plugin is
+loaded by the initrc or in its :func:`flux_plugin_init` function, the
+taskmap and the resources of each rank are not final, so values obtained
+earlier may change or become invalid.
+
 :func:`flux_shell_info_unpack` and :func:`flux_shell_rank_info_unpack`
 accomplish the same thing with Jansson-style formatting arguments.
 
