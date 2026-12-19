@@ -10,6 +10,7 @@
 
 """Abstract classes for journal consumer interfaces"""
 
+import copy
 import errno
 import time
 from abc import ABC, abstractmethod
@@ -162,6 +163,7 @@ class JournalConsumerBase(ABC):
         self.cb_kwargs = {}
         self.processing_backlog = False
         self.eof = False
+        self.error = None
         self.include_sentinel = include_sentinel
 
     def __sort_backlog(self, sentinel=True):
@@ -224,6 +226,26 @@ class JournalConsumerBase(ABC):
             self.__sort_backlog()
         else:
             self.__enqueue_response(resp)
+
+    def __set_error(self, exc, cancel=False):
+        #  The stream has failed. Drop any held events, cancel the
+        #  request if it is still active, and save the error so that
+        #  later calls to poll() raise it again:
+        if cancel and not self.eof:
+            self.stop()
+        self.backlog.clear()
+        self.processing_backlog = False
+        self.eof = True
+        self.error = exc
+
+    def __raise_error(self):
+        #  Raise a copy of the saved error, so that its traceback does
+        #  not grow on each call:
+        try:
+            exc = copy.copy(self.error)
+        except Exception:
+            exc = self.error
+        raise exc from None
 
     def __next_event(self):
         return self.backlog.popleft()
@@ -291,6 +313,7 @@ class JournalConsumerBase(ABC):
         self.backlog.clear()
         self.processing_backlog = self.expect_sentinel
         self.eof = False
+        self.error = None
         self.rpc = self.handle.rpc(
             self.topic, self.request_payload, 0, FLUX_RPC_STREAMING
         )
@@ -306,7 +329,13 @@ class JournalConsumerBase(ABC):
         either :func:`poll` or the defined callback. After all events have
         been processed an *event* of None will be returned by :func:`poll`
         or the defined callback.
+
+        If the stream has already ended, for example after an error,
+        this function does nothing.
         """
+        if self.eof:
+            #  The stream has already ended, nothing to cancel
+            return
         self.handle.rpc(
             self.cancel_topic,
             {"matchtag": self.rpc.pimpl.get_matchtag()},
@@ -336,13 +365,18 @@ class JournalConsumerBase(ABC):
         #  While processing the backlog, events are accumulated so they
         #  can be sorted in timestamp order once the sentinel is received:
         while self.processing_backlog or not self.backlog:
+            if self.error is not None:
+                self.__raise_error()
             if self.eof:
                 #  End of stream already reached and all events consumed
                 return None
+            #  A timeout here is not an error in the stream:
+            self.rpc.wait_for(timeout)
             try:
-                resp = self.rpc.wait_for(timeout).get()
+                resp = self.rpc.get()
             except OSError as exc:
                 if exc.errno != errno.ENODATA:
+                    self.__set_error(exc)
                     raise
                 resp = None
             else:
@@ -368,12 +402,20 @@ class JournalConsumerBase(ABC):
             #  Do not reset the future after a terminal response, since
             #  that would keep a reference to it that is never released.
             if exc.errno != errno.ENODATA:
+                self.__set_error(exc)
                 raise
             resp = None
         else:
             future.reset()
         self.__handle_response(resp)
-        self.__user_cb_flush()
+        try:
+            self.__user_cb_flush()
+        except Exception as exc:
+            #  The exception stops the reactor and the future, so the
+            #  callback will not be called again. Cancel the request and
+            #  end the stream so the consumer does not appear to be active.
+            self.__set_error(exc, cancel=True)
+            raise
 
     def set_callback(self, event_cb, *args, **kwargs):
         """Register callback *event_cb* to be called for each journal event
