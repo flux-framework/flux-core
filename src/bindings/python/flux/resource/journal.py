@@ -44,7 +44,11 @@ class ResourceJournalEvent(JournalEventBase):
 class ResourceJournalConsumer(JournalConsumerBase):
     """Class for consuming the resource journal
 
-    See :obj:`journal.JournalConsumerBase` for documentation of the
+    When started, the backlog contains the events in the resource
+    eventlog that are newer than *since*, followed by the sentinel,
+    then new events as they are posted.
+
+    See :obj:`flux.abc.JournalConsumerBase` for documentation of the
     journal consumer interface.
     """
 
@@ -56,6 +60,14 @@ class ResourceJournalConsumer(JournalConsumerBase):
             since=since,
             include_sentinel=include_sentinel,
         )
+
+    def is_empty_response(self, resp):
+        """Return True if resp is the sentinel response
+
+        The resource journal never sends a backlog response with no
+        events, so the sentinel is the response with an empty events array.
+        """
+        return len(resp["events"]) == 0
 
     def process_response(self, resp):
         """Process a single response from the resource journal"""

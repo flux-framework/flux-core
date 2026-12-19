@@ -90,34 +90,55 @@ class JournalConsumer(JournalConsumerBase):
     :obj:`~flux.Flux` handle, along with any other optional parameters
     described below. The :func:`start` method should then be called,
     which sends the initial RPC. To stop the stream of events, call the
-    :func:`stop` method. After all events have been processed :func:`poll`
-    or the registered callback will return None.
+    :func:`stop` method. After all events have been processed,
+    :func:`poll` returns None, or the registered callback is called
+    with None.
 
-    When the consumer is first started, historical data (events in the
-    past) will be sent from the job manager unless *full* is set to False.
-    These events are stored until all historical events are processed,
-    then are time ordered before returning them via :func:`poll` or to
-    the callback registered by :func:`set_callback`.
+    When the consumer is first started, the job manager always sends
+    historical data (events in the past), called the backlog. The backlog
+    contains the events so far for every active job. If *full* is True,
+    which is the default, the backlog also contains the events of inactive
+    jobs that are still held by the job manager. The *full* flag only
+    determines whether inactive jobs are included. It does not disable
+    the backlog.
+
+    Backlog events are stored until the entire backlog is received,
+    then sorted by timestamp before they are returned via :func:`poll`
+    or passed to the callback registered by :func:`set_callback`.
+    Events after the backlog are returned as they occur.
 
     To avoid processing previously seen events with a new instance of this
     class, the timestamp of the newest processed event can be passed via the
     *since* parameter. Timestamps should be unique so :func:`poll` or the
     callback will start with the newest event after the *since* timestamp.
 
-    When *full* is True, the job manager sends a sentinel event in
-    the journal stream to demarcate the transition between history
-    and current events. If *include_sentinel* is set to True,
-    then an empty event will be returned by :func:`poll` or the
+    The job manager sends a sentinel event in the journal stream to
+    demarcate the transition between history and current events,
+    regardless of *full*. If *include_sentinel* is set to True, then
+    an empty event will be returned by :func:`poll` or passed to the
     registered callback to represent the sentinel. An empty event can
-    be compared to :data:`flux.job.journal.SENTINEL_EVENT` or by using the
-    :func:`JournalEvent.is_empty` method. The default behavior is to
-    suppress the sentinel.
+    be compared to :data:`flux.job.journal.SENTINEL_EVENT` or by using
+    the :func:`JournalEvent.is_empty` method. The default behavior is
+    to suppress the sentinel.
 
     """
 
     SENTINEL_EVENT = SENTINEL_EVENT
 
     def __init__(self, flux_handle, full=True, since=0.0, include_sentinel=False):
+        """Initialize a :obj:`JournalConsumer` instance
+
+        Args:
+            flux_handle (:obj:`~flux.Flux`): A Flux handle
+            full (bool, optional): Include inactive jobs in the backlog.
+                If False, the backlog includes only active jobs.
+                Defaults to True.
+            since (float, optional): Return only events that have a timestamp
+                greater than ``since``.
+            include_sentinel (bool, optional): Return
+                :data:`flux.job.journal.SENTINEL_EVENT` at the end of the
+                backlog. The default is to suppress this event.
+        """
         super().__init__(
             flux_handle,
             "job-manager.events-journal",
@@ -129,6 +150,20 @@ class JournalConsumer(JournalConsumerBase):
     @property
     def request_payload(self):
         return {"full": self.full}
+
+    @property
+    def expect_sentinel(self):
+        """The job manager sends a backlog and sentinel even if *full* is False"""
+        return True
+
+    def is_empty_response(self, resp):
+        """Return True if resp is the sentinel response
+
+        Backlog responses may have an empty events array, e.g. if all
+        events for a job were filtered, so only a response with an id
+        of -1 is the sentinel.
+        """
+        return resp["id"] == -1
 
     def process_response(self, resp):
         """Process a single job manager journal response
