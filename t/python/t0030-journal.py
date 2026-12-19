@@ -160,6 +160,7 @@ class TestJournalConsumer(unittest.TestCase):
             if event is None:
                 # End of stream
                 self.fh.reactor_stop()
+                return
             new_events.append(event)
             if event.name == "clean":
                 consumer.stop()
