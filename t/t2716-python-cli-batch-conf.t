@@ -119,6 +119,13 @@ test_expect_success 'flux-batch parse error in named config is caught' '
 	test_debug "cat named-parse-error.out" &&
 	grep 'conf=test:.*test.toml' named-parse-error.out
 '
+test_expect_success 'relative paths in XDG_CONFIG_DIRS are ignored' '
+	XDG_CONFIG_DIRS="d2:$(pwd)/d" \
+		flux batch --conf=test -n1 --dry-run --wrap hostname \
+		  >named-relative.json &&
+	jq -e ".attributes.system.files[\"conf.json\"].data.resource.exclude == \"0\"" \
+		<named-relative.json
+'
 test_expect_success 'flux-batch --conf=KEY=VAL works' '
 	flux batch --conf=resource.noverify=true -n1 --dry-run \
 		--wrap hostname >conf3.json &&
