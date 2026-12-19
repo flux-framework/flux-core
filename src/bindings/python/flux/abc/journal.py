@@ -161,12 +161,13 @@ class JournalConsumerBase(ABC):
         self.cb_args = []
         self.cb_kwargs = {}
         self.processing_backlog = False
+        self.eof = False
         self.include_sentinel = include_sentinel
 
-    def __sort_backlog(self):
+    def __sort_backlog(self, sentinel=True):
         self.processing_backlog = False
         self.backlog = deque(sorted(self.backlog, key=lambda x: x.timestamp))
-        if self.include_sentinel:
+        if sentinel and self.include_sentinel:
             self.backlog.append(self.SENTINEL_EVENT)
 
     @abstractmethod
@@ -203,17 +204,26 @@ class JournalConsumerBase(ABC):
         """
         return JournalEventBase(entry)
 
-    def __enqueue_response(self, resp, *args):
-        if resp is None:
-            # End of data, enqueue None:
-            self.backlog.append(None)
-            return
-
+    def __enqueue_response(self, resp):
         kwargs = self.process_response(resp)
         for entry in resp["events"]:
             event = self.create_event(entry, **kwargs)
             if event.timestamp > self.since:
                 self.backlog.append(event)
+
+    def __handle_response(self, resp):
+        if resp is None:
+            #  End of stream. If the stream ended before the sentinel,
+            #  release the backlog anyway (without a sentinel event), then
+            #  enqueue None to signal the end of the stream:
+            if self.processing_backlog:
+                self.__sort_backlog(sentinel=False)
+            self.eof = True
+            self.backlog.append(None)
+        elif self.processing_backlog and self.is_empty_response(resp):
+            self.__sort_backlog()
+        else:
+            self.__enqueue_response(resp)
 
     def __next_event(self):
         return self.backlog.popleft()
@@ -275,10 +285,12 @@ class JournalConsumerBase(ABC):
         if self.rpc is not None:
             #  Cancel the previous stream and stop its callback, so that
             #  its remaining responses are not mixed with the new stream:
-            self.stop()
+            if not self.eof:
+                self.stop()
             self.rpc.stop()
         self.backlog.clear()
         self.processing_backlog = self.expect_sentinel
+        self.eof = False
         self.rpc = self.handle.rpc(
             self.topic, self.request_payload, 0, FLUX_RPC_STREAMING
         )
@@ -321,25 +333,21 @@ class JournalConsumerBase(ABC):
         if self.rpc is None:
             raise RuntimeError("poll() called before start()")
 
-        if self.processing_backlog:
-            # process backlog. Time order events once done:
-            while self.processing_backlog:
-                resp = self.rpc.wait_for(timeout).get()
-                if self.is_empty_response(resp):
-                    self.__sort_backlog()
-                else:
-                    self.__enqueue_response(resp)
-                self.rpc.reset()
-
-        while not self.backlog:
+        #  While processing the backlog, events are accumulated so they
+        #  can be sorted in timestamp order once the sentinel is received:
+        while self.processing_backlog or not self.backlog:
+            if self.eof:
+                #  End of stream already reached and all events consumed
+                return None
             try:
                 resp = self.rpc.wait_for(timeout).get()
             except OSError as exc:
                 if exc.errno != errno.ENODATA:
                     raise
                 resp = None
-            self.__enqueue_response(resp)
-            self.rpc.reset()
+            else:
+                self.rpc.reset()
+            self.__handle_response(resp)
 
         return self.__next_event()
 
@@ -355,16 +363,17 @@ class JournalConsumerBase(ABC):
     def __cb(self, future):
         try:
             resp = future.get()
-            if self.processing_backlog and self.is_empty_response(resp):
-                self.__sort_backlog()
-            else:
-                self.__enqueue_response(resp)
-            self.__user_cb_flush()
         except OSError as exc:
-            if exc.errno == errno.ENODATA:
-                self.__enqueue_response(None)
-        finally:
+            #  Errors other than ENODATA are raised from the reactor.
+            #  Do not reset the future after a terminal response, since
+            #  that would keep a reference to it that is never released.
+            if exc.errno != errno.ENODATA:
+                raise
+            resp = None
+        else:
             future.reset()
+        self.__handle_response(resp)
+        self.__user_cb_flush()
 
     def set_callback(self, event_cb, *args, **kwargs):
         """Register callback *event_cb* to be called for each journal event

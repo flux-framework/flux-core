@@ -103,6 +103,8 @@ class TestResourceJournalConsumer(unittest.TestCase):
         new_events = []
 
         def new_cb(event):
+            if event is None:
+                return
             if event.name == "drain":
                 consumer.stop()
                 self.fh.reactor_stop()
@@ -142,7 +144,7 @@ class TestResourceJournalConsumer(unittest.TestCase):
         def cb(event):
             if event is None:
                 self.fh.reactor_stop()
-            if event.is_empty():
+            elif event.is_empty():
                 consumer.stop()
 
         consumer = ResourceJournalConsumer(self.fh, include_sentinel=True)
@@ -178,7 +180,7 @@ class TestResourceJournalConsumer(unittest.TestCase):
         def cb(event):
             if event is None:
                 self.fh.reactor_stop()
-            if event.is_empty():
+            elif event.is_empty():
                 consumer.stop()
 
         consumer = ResourceJournalConsumer(self.fh, include_sentinel=True)
@@ -195,7 +197,7 @@ class TestResourceJournalConsumer(unittest.TestCase):
         def cb2(event):
             if event is None:
                 self.fh.reactor_stop()
-            if event.is_empty():
+            elif event.is_empty():
                 consumer.stop()
 
         consumer = ResourceJournalConsumer(self.fh, include_sentinel=True)
@@ -256,7 +258,9 @@ class TestResourceJournalConsumer(unittest.TestCase):
         """Test that a consumer gets new events after history is processed"""
 
         def cb(event, wait):
-            if event.is_empty():
+            if event is None:
+                self.fh.reactor_stop()
+            elif event.is_empty():
                 # history processed, now drain a rank
                 print("got sentinel event, draining rank 0")
                 self.fh.rpc(
