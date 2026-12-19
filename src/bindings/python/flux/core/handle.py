@@ -363,6 +363,19 @@ class Flux(Wrapper):
             return get_treedict(self._cached_config, key, default)
         return self._cached_config
 
+    def __reactor_run(self, reactor, flags):
+        try:
+            return self.flux_reactor_run(reactor, flags)
+        except OSError:
+            #  If a Python callback raised an exception, it was saved and
+            #  the reactor was stopped with an error. Usually errno is 0
+            #  and flux_reactor_run() returns -1, so reactor_run() raises
+            #  the saved exception. If errno happens to be set, the wrapper
+            #  raises an unrelated OSError instead, so raise the saved
+            #  exception here.
+            Flux.raise_if_exception()
+            raise
+
     def reactor_run(self, reactor=None, flags=0):
         """
         Run reactor associated with this Flux handle or reactor argument
@@ -379,7 +392,8 @@ class Flux(Wrapper):
         #   of signal watcher from multiple threads.
         #
         if threading.current_thread() != threading.main_thread():
-            rc = self.flux_reactor_run(reactor, flags)
+            rc = self.__reactor_run(reactor, flags)
+            #  Raise any exception saved by a callback (see __reactor_run())
             Flux.raise_if_exception()
             return rc
 
@@ -398,9 +412,10 @@ class Flux(Wrapper):
                 #  active watchers and msghandlers are complete.
                 #
                 w.unref()
-                rc = self.flux_reactor_run(reactor, flags)
+                rc = self.__reactor_run(reactor, flags)
             if reactor_interrupted:
                 raise KeyboardInterrupt
+            #  Raise any exception saved by a callback (see __reactor_run())
             Flux.raise_if_exception()
 
         # If rc > 0, we need to subtract our added SIGINT watcher, which
