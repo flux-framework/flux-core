@@ -958,6 +958,9 @@ void check_encode (void)
     free (buf);
     ok (flux_msg_get_type (msg2, &type) == 0 && type == FLUX_MSGTYPE_REQUEST,
         "decoded expected message type");
+    errno = 0;
+    ok (flux_msg_decode (smallbuf, 0) == NULL && errno == EPROTO,
+        "flux_msg_decode fails with EPROTO on empty buffer");
     ok (flux_msg_get_topic (msg2, &topic) == 0 && streq (topic, "foo.bar"),
         "decoded expected topic string");
     ok (flux_msg_has_payload (msg2) == false,
