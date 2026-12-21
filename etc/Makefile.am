@@ -78,7 +78,10 @@ endif
 clean-local:
 	-rm -rf flux
 
-CLEANFILES=completions/flux
+CLEANFILES = \
+	completions/flux \
+	completions/flux.tcsh \
+	completions/flux.csh
 
 if WITH_PKG_CONFIG
 pkgconfig_DATA = flux-core.pc \
@@ -93,7 +96,9 @@ endif
 
 noinst_SCRIPTS = \
 	completions/get_core_commands.sh \
-	completions/flux.pre
+	completions/flux.pre \
+	completions/flux.tcsh.in \
+	completions/flux.csh.in
 
 EXTRA_DIST = \
 	gen-cmdhelp.py \
@@ -103,10 +108,29 @@ EXTRA_DIST = \
 completions/flux: completions/flux.pre completions/get_core_commands.sh \
 		$(top_srcdir)/src/cmd/Makefile.am \
 		$(top_srcdir)/src/broker/Makefile.am
-	$(AM_V_GEN)test -d completions || mkdir completions && \
+	$(AM_V_GEN)$(MKDIR_P) completions && \
 	$(SED) 's|@fluxbashcompletiondir@|$(fluxbashcompletiondir)|' $< > $@ && \
 	$(srcdir)/completions/get_core_commands.sh \
 	$(top_srcdir)/src/cmd/Makefile.am \
-	$(top_srcdir)/src/broker/Makefile.am >> $@
+	$(top_srcdir)/src/broker/Makefile.am >> $@ && \
+	echo '[[ $${BASH_SOURCE[0]} != "$$0" ]] || _flux_tcsh' >> $@
 
 bashcomp_DATA =	completions/flux
+
+# The tcsh completion runs the bash completion script
+completions/flux.tcsh: completions/flux.tcsh.in
+	$(AM_V_GEN)$(MKDIR_P) completions && \
+	$(SED) -e 's|@fluxbashcompletion@|$(bashcompdir)/flux|' \
+	    -e 's|@fluxtcshcompletion@|$(fluxcompletionsdir)/flux.tcsh|' \
+	    $< > $@
+
+fluxcompletionsdir = $(fluxdatadir)/completions
+fluxcompletions_DATA = \
+	completions/flux.tcsh \
+	completions/flux.csh
+
+# For packages to install in the system csh startup files
+completions/flux.csh: completions/flux.csh.in
+	$(AM_V_GEN)$(MKDIR_P) completions && \
+	$(SED) 's|@fluxtcshcompletion@|$(fluxcompletionsdir)/flux.tcsh|g' \
+	    $< > $@

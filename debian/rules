@@ -24,3 +24,5 @@ override_dh_autoreconf:
 override_dh_auto_install:
 	dh_auto_install
 	find . -name '*.la' -delete
+	install -D -m 644 debian/flux-core/usr/share/flux/completions/flux.csh \
+		debian/flux-core/etc/csh/cshrc.d/flux

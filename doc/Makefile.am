@@ -407,7 +407,8 @@ MAN7_FILES_PRIMARY = \
 	man7/flux-shell-plugins.7 \
 	man7/flux-shell-options.7 \
 	man7/flux-environment.7 \
-	man7/flux-bash-completion.7
+	man7/flux-bash-completion.7 \
+	man7/flux-tcsh-completion.7
 
 
 RST_FILES  = \

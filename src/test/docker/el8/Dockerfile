@@ -74,6 +74,7 @@ RUN yum -y update \
 	aspell-en \
 	glibc-langpack-en \
 	hwloc \
+	tcsh \
  && yum clean all
 
 #  Set default /usr/bin/python to python3
