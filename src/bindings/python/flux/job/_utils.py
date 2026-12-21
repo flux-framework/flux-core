@@ -21,6 +21,7 @@ import signal
 import sys
 from collections import ChainMap
 from itertools import chain
+from pathlib import Path
 from string import Template
 from urllib.parse import parse_qs, urlparse
 
@@ -30,6 +31,7 @@ except ModuleNotFoundError:
     from flux.utils import tomli as tomllib
 
 from flux import util
+from flux.conf_builtin import conf_builtin_get
 from flux.constraint.parser import ConstraintParser
 from flux.util import dict_merge, get_treedict, set_treedict
 
@@ -386,9 +388,23 @@ class BatchConfig:
         self.config = dict_merge(self.config, conf)
         return self
 
+    @staticmethod
+    def searchpath():
+        """Return the named config search path in order of precedence
+
+        The XDG config directories are followed by the "config"
+        subdirectory of the Flux data directory, where packages may
+        install named configs.
+
+        N.B. the data directory is searched for named configs only, not
+        for the format configs of UtilConfig, which have no drop-in use.
+        """
+        datadir = conf_builtin_get("datadir")
+        return util.xdg_searchpath(subdir="config") + [Path(datadir, "config")]
+
     def _find_config(self, name):
-        # Find a named config as either TOML or JSON in XDG search path
-        for path in util.xdg_searchpath(subdir="config"):
+        # Find a named config as either TOML or JSON in the search path
+        for path in self.searchpath():
             # Take the first matching filename preferring TOML:
             for ext in (".toml", ".json"):
                 filename = f"{path}/{name}{ext}"

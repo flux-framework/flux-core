@@ -1776,14 +1776,23 @@ def dict_merge(src, new):
 def xdg_searchpath(subdir=""):
     """
     Build standard Flux config search path based on XDG specification
+
+    The path is in order of precedence: the user directory
+    (XDG_CONFIG_HOME), then the system directories (XDG_CONFIG_DIRS).
+    Per the XDG specification, relative paths in XDG variables are
+    ignored.
     """
     #  Start with XDG_CONFIG_HOME (or ~/.config) since it is the
     #  highest precedence:
-    confdirs = [os.getenv("XDG_CONFIG_HOME") or f"{Path.home()}/.config"]
+    home = os.getenv("XDG_CONFIG_HOME")
+    if not home or not os.path.isabs(home):
+        home = f"{Path.home()}/.config"
+    confdirs = [home]
 
     #  Append XDG_CONFIG_DIRS as colon separated path (or /etc/xdg)
     #  Note: colon separated paths are in order of precedence.
-    confdirs += (os.getenv("XDG_CONFIG_DIRS") or "/etc/xdg").split(":")
+    dirs = [d for d in os.getenv("XDG_CONFIG_DIRS", "").split(":") if os.path.isabs(d)]
+    confdirs += dirs or ["/etc/xdg"]
 
     #  Append "/flux" (with optional subdir) to all members of
     #  confdirs to build searchpath:

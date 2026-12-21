@@ -36,6 +36,11 @@
        :envvar:`XDG_CONFIG_DIRS` is not set. Note that :envvar:`XDG_CONFIG_DIRS`
        may be a colon-separated path.
 
+     - The ``config`` subdirectory of the Flux data directory, e.g.
+       ``/usr/share/flux/config``. Packages may install named configurations
+       here. A configuration of the same name in any of the above directories
+       takes precedence.
+
 .. option:: --bg
 
    *(alloc only)* Do not interactively attach to the instance. Instead,

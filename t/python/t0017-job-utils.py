@@ -14,8 +14,11 @@ import os
 import signal
 import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 import subflux  # noqa: F401 - sets up PYTHONPATH
+from flux.conf_builtin import conf_builtin_get
 from flux.job import BatchConfig
 from flux.job._utils import decode_signal
 from pycotap import TAPTestRunner
@@ -92,6 +95,47 @@ class TestBatchConfig(unittest.TestCase):
         bc2 = BatchConfig()
         bc1.update("a=1")
         self.assertIsNone(bc2.config)
+
+
+class TestBatchConfigSearchPath(unittest.TestCase):
+    def test_datadir_is_last(self):
+        env = {"XDG_CONFIG_HOME": "/h", "XDG_CONFIG_DIRS": "/a"}
+        with patch.dict(os.environ, env):
+            self.assertEqual(
+                BatchConfig.searchpath(),
+                [
+                    Path("/h/flux/config"),
+                    Path("/a/flux/config"),
+                    Path(conf_builtin_get("datadir"), "config"),
+                ],
+            )
+
+    def test_datadir_config_is_found(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            confdir = Path(tmpdir, "config")
+            confdir.mkdir()
+            Path(confdir, "test.toml").write_text("[a]\nb = 1\n")
+            env = {"XDG_CONFIG_HOME": "/noexist", "XDG_CONFIG_DIRS": "/noexist"}
+            with patch.dict(os.environ, env), patch(
+                "flux.job._utils.conf_builtin_get", return_value=tmpdir
+            ):
+                bc = BatchConfig().update("test")
+            self.assertEqual(bc.config, {"a": {"b": 1}})
+
+    def test_xdg_config_overrides_datadir_config(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            datadir = Path(tmpdir, "data")
+            Path(datadir, "config").mkdir(parents=True)
+            Path(datadir, "config", "test.toml").write_text("[a]\nb = 1\n")
+            home = Path(tmpdir, "home")
+            Path(home, "flux", "config").mkdir(parents=True)
+            Path(home, "flux", "config", "test.toml").write_text("[a]\nb = 2\n")
+            env = {"XDG_CONFIG_HOME": str(home), "XDG_CONFIG_DIRS": "/noexist"}
+            with patch.dict(os.environ, env), patch(
+                "flux.job._utils.conf_builtin_get", return_value=str(datadir)
+            ):
+                bc = BatchConfig().update("test")
+            self.assertEqual(bc.config, {"a": {"b": 2}})
 
 
 class TestDecodeSignal(unittest.TestCase):

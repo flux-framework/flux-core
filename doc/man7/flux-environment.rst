@@ -310,12 +310,13 @@ and the :ref:`flux_jobs_configuration` section of :man1:`flux-jobs`.
 
    A colon-separated, preference-ordered list of base directories to search for
    configuration files in addition to the :envvar:`XDG_CONFIG_HOME` base
-   directory.  If unset, ``/etc/xdg`` is used.
+   directory. Relative paths are ignored. If unset, or if it contains no
+   absolute paths, ``/etc/xdg`` is used.
 
 .. envvar:: XDG_CONFIG_HOME
 
-   The base directory for user-specific configuration files.  If unset,
-   ``$HOME/.config`` is used.
+   The base directory for user-specific configuration files. If unset, or
+   if not an absolute path, ``$HOME/.config`` is used.
 
 .. envvar:: FLUX_JOBS_FORMAT_DEFAULT
             FLUX_RESOURCE_STATUS_FORMAT

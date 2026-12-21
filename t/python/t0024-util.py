@@ -20,6 +20,7 @@ import time
 import unittest
 from collections import namedtuple
 from datetime import datetime
+from pathlib import Path
 from unittest.mock import patch
 
 import subflux  # noqa: F401 - To set up PYTHONPATH
@@ -33,6 +34,7 @@ from flux.util import (
     parse_datetime,
     parse_timestamp,
     set_treedict,
+    xdg_searchpath,
 )
 from pycotap import TAPTestRunner
 
@@ -842,6 +844,37 @@ class TestColorAction(unittest.TestCase):
         args = self.parse(["--color"])
         self.assertEqual(args.color, "always")
         self.assertIsInstance(args.color, ColorAction.ColorWhen)
+
+
+class TestXDGSearchPath(unittest.TestCase):
+    def searchpath(self, home=None, dirs=None, subdir=""):
+        env = {"XDG_CONFIG_HOME": home or "", "XDG_CONFIG_DIRS": dirs or ""}
+        with patch.dict(os.environ, env):
+            return xdg_searchpath(subdir=subdir)
+
+    def test_order(self):
+        self.assertEqual(
+            self.searchpath("/h", "/a:/b", subdir="config"),
+            [Path("/h/flux/config"), Path("/a/flux/config"), Path("/b/flux/config")],
+        )
+
+    def test_defaults(self):
+        self.assertEqual(
+            self.searchpath(),
+            [Path(Path.home(), ".config/flux"), Path("/etc/xdg/flux")],
+        )
+
+    def test_relative_paths_ignored(self):
+        self.assertEqual(
+            self.searchpath("rel", "a:/b:"),
+            [Path(Path.home(), ".config/flux"), Path("/b/flux")],
+        )
+
+    def test_all_relative_dirs_use_default(self):
+        self.assertEqual(
+            self.searchpath("/h", "a:b"),
+            [Path("/h/flux"), Path("/etc/xdg/flux")],
+        )
 
 
 if __name__ == "__main__":
