@@ -35,7 +35,6 @@ struct watcher {
     bool mute;                  // true if response should be suppressed
     bool responded;             // true if watcher has responded atleast once
     bool initial_rpc_sent;      // flag is initial watch rpc sent
-    bool initial_rpc_received;  // flag is initial watch rpc received
     bool initial_sentinel_sent; // flag that initial data sent
     bool finished;              // flag indicates if watcher is finished
     int initial_rootseq;        // initial rootseq returned by initial rpc
@@ -718,9 +717,6 @@ static void handle_lookup_response (flux_future_t *f,
     json_t *val;
 
     if (flux_future_aux_get (f, "initial")) {
-
-        w->initial_rpc_received = true;
-
         /* First check for ENOENT */
         if (!flux_rpc_get_unpack (f,
                                   "{ s:i s:i }",
