@@ -799,6 +799,46 @@ static void test_issue_5923 (flux_reactor_t *r)
         "issue5923: and_then_cb was not called");
 }
 
+static void issue8017_and_then_cb (flux_future_t *f, void *arg)
+{
+    flux_future_destroy (f);
+}
+
+static void issue8017_set_flag (void *arg)
+{
+    bool *flag = arg;
+    *flag = true;
+}
+
+/*  Destroying the "next" future returned by flux_future_and_then(3)
+ *   after flux_future_continue(3) has been called on its previous future
+ *   must also destroy the continued future, so that its continuation
+ *   cannot fulfill the destroyed "next" future (issue #8017).
+ */
+static void test_issue_8017 (flux_reactor_t *r)
+{
+    flux_future_t *prev, *next, *f;
+    bool destroyed = false;
+
+    if (!(prev = flux_future_create (NULL, NULL)))
+        BAIL_OUT ("flux_future_create failed");
+    flux_future_set_reactor (prev, r);
+    if (!(next = flux_future_and_then (prev, issue8017_and_then_cb, NULL)))
+        BAIL_OUT ("flux_future_and_then failed");
+    if (!(f = future_timeout (0.01)))
+        BAIL_OUT ("future_timeout failed");
+    if (flux_future_aux_set (f, NULL, &destroyed, issue8017_set_flag) < 0)
+        BAIL_OUT ("flux_future_aux_set failed");
+
+    ok (flux_future_continue (prev, f) == 0,
+        "issue8017: flux_future_continue works");
+    flux_future_destroy (next);
+    ok (destroyed,
+        "issue8017: destroying next destroys the continued future");
+    ok (flux_reactor_run (r, 0) == 0,
+        "issue8017: flux_reactor_run returns 0");
+}
+
 int main (int argc, char *argv[])
 {
     flux_reactor_t *reactor;
@@ -829,6 +869,7 @@ int main (int argc, char *argv[])
     test_future_fulfill_next (reactor);
 
     test_issue_5923 (reactor);
+    test_issue_8017 (reactor);
 
     flux_reactor_destroy (reactor);
 
