@@ -29,9 +29,7 @@ flux_msg_t *iovec_to_msg (struct msg_iovec *iov, int iovcnt)
     unsigned int index = 0;
     flux_msg_t *msg;
 
-    assert (iov);
-
-    if (iovcnt < 1) {
+    if (!iov || iovcnt < 1) {
         errno = EPROTO;
         return NULL;
     }

@@ -128,6 +128,25 @@ void test_eof (void)
     close (pfd[0]);
 }
 
+/* Send a frame with an empty message and ensure the receiving end
+ * fails with EPROTO.
+ */
+void test_empty (void)
+{
+    int pfd[2];
+    uint32_t hdr[2] = { 0xffee0012, 0 }; // IOBUF_MAGIC, size 0
+
+    if (pipe2 (pfd, O_CLOEXEC) < 0)
+        BAIL_OUT ("pipe2 failed");
+    if (write (pfd[1], hdr, sizeof (hdr)) != sizeof (hdr))
+        BAIL_OUT ("write failed");
+    errno = 0;
+    ok (recvfd (pfd[0], NULL) == NULL && errno == EPROTO,
+        "recvfd fails with EPROTO on an empty message");
+    close (pfd[1]);
+    close (pfd[0]);
+}
+
 struct io {
     zlist_t *queue;
     struct iobuf iobuf;
@@ -342,6 +361,7 @@ int main (int argc, char *argv[])
     test_basic ();
     test_large ();
     test_eof ();
+    test_empty ();
     test_nonblock (1024, 1024);
     test_nonblock (4096, 256);
     test_nonblock (16384, 64);

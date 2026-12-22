@@ -59,6 +59,9 @@ EINVAL
 ENOMEM
    Out of memory.
 
+EPROTO
+   :var:`buf` does not contain a valid message.
+
 
 RESOURCES
 =========
