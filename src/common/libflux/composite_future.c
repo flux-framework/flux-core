@@ -307,20 +307,9 @@ struct chained_future {
     bool continued;
     flux_future_t *next;
     flux_future_t *prev;
-    zlistx_t *pending;  /* futures passed to flux_future_continue(3) */
+    flux_future_t *pending; /* future passed to flux_future_continue(3) */
     struct continuation_info and_then;
     struct continuation_info or_then;
-};
-
-/*  A future passed to flux_future_continue(3) that has not yet fulfilled
- *   cf->next. It is kept on cf->pending so that it can be destroyed along
- *   with cf->next, since its continuation would otherwise fulfill a
- *   destroyed future.
- */
-struct continued_future {
-    struct chained_future *cf;
-    flux_future_t *f;
-    void *handle;       /* entry in cf->pending, NULL once removed */
 };
 
 /*
@@ -408,7 +397,6 @@ static void chained_future_decref (struct chained_future *cf)
 {
     if (--cf->refcount == 0) {
         int saved_errno = errno;
-        zlistx_destroy (&cf->pending);
         free (cf);
         errno = saved_errno;
     }
@@ -456,71 +444,21 @@ error:
     fulfill_next (f, cf->next);
 }
 
-static void continued_future_unlink (struct continued_future *cont)
-{
-    if (cont->handle) {
-        zlistx_delete (cont->cf->pending, cont->handle);
-        cont->handle = NULL;
-    }
-}
-
-/*  Destructor for a continued_future, called when its future is destroyed
- */
-static void continued_future_destroy (struct continued_future *cont)
-{
-    if (cont) {
-        int saved_errno = errno;
-        continued_future_unlink (cont);
-        chained_future_decref (cont->cf);
-        free (cont);
-        errno = saved_errno;
-    }
-}
-
-/*  Track future `f`, passed to flux_future_continue(3) on the previous
- *   future of `cf`, until it fulfills cf->next.
- */
-static struct continued_future *continued_future_create (
-    struct chained_future *cf,
-    flux_future_t *f)
-{
-    struct continued_future *cont;
-
-    if (!cf->pending && !(cf->pending = zlistx_new ())) {
-        errno = ENOMEM;
-        return NULL;
-    }
-    if (!(cont = calloc (1, sizeof (*cont))))
-        return NULL;
-    cont->cf = cf;
-    cont->f = f;
-    if (!(cont->handle = zlistx_add_end (cf->pending, cont))) {
-        free (cont);
-        errno = ENOMEM;
-        return NULL;
-    }
-    cf->refcount++;
-    if (flux_future_aux_set (f,
-                             NULL,
-                             cont,
-                             (flux_free_f) continued_future_destroy) < 0) {
-        continued_future_destroy (cont);
-        return NULL;
-    }
-    return cont;
-}
-
 /*  Continuation for a future passed to flux_future_continue(3): fulfill
- *   cf->next with it (unless cf->next has been destroyed), then release
- *   the reference that flux_future_continue(3) took.
+ *   cf->next with it, then release the reference that
+ *   flux_future_continue(3) took. If `f` is no longer pending, cf->next
+ *   was destroyed first and destroyed our reference to `f` with it, so
+ *   there is nothing left to do (`f` is alive only because another holder
+ *   has a reference to it).
  */
 static void continued_fulfill_next (flux_future_t *f, void *arg)
 {
-    struct continued_future *cont = arg;
-    struct chained_future *cf = cont->cf;
+    struct chained_future *cf = arg;
 
-    continued_future_unlink (cont);
-    if (cf->next && flux_future_fulfill_with (cf->next, f) < 0)
+    if (cf->pending != f)
+        return;
+    cf->pending = NULL;
+    if (flux_future_fulfill_with (cf->next, f) < 0)
         flux_future_fatal_error (cf->next,
                                  errno,
                                  "continued_fulfill_next: fulfill_with failed");
@@ -535,17 +473,15 @@ static void cf_next_destroy (struct chained_future *cf)
     flux_future_destroy (cf->prev);
     cf->prev = NULL;
 
-    /*  Likewise destroy any future passed to flux_future_continue(3)
-     *   that has not yet fulfilled cf->next, so that its continuation
-     *   cannot run on the destroyed cf->next.
+    /*  Likewise destroy a future passed to flux_future_continue(3) that
+     *   has not yet fulfilled cf->next, so that its continuation cannot
+     *   run on the destroyed cf->next.
      */
     cf->next = NULL;
     if (cf->pending) {
-        struct continued_future *cont;
-        while ((cont = zlistx_first (cf->pending))) {
-            continued_future_unlink (cont);
-            flux_future_destroy (cont->f);
-        }
+        flux_future_t *f = cf->pending;
+        cf->pending = NULL;
+        flux_future_destroy (f);
     }
 
     /*  Release reference on cf taken by cf->next
@@ -675,9 +611,17 @@ static struct chained_future *chained_future_get (flux_future_t *f)
 int flux_future_continue (flux_future_t *prev, flux_future_t *f)
 {
     struct chained_future *cf = chained_future_get (prev);
-    struct continued_future *cont;
     if (cf == NULL || !cf->next) {
         errno = EINVAL;
+        return -1;
+    }
+    /*  cf->next can be fulfilled by only one future. Fail early if another
+     *   future is already pending, rather than fail later with a confusing
+     *   fatal error on cf->next. Continuing again with the same future is
+     *   allowed.
+     */
+    if (f && cf->pending && cf->pending != f) {
+        errno = EEXIST;
         return -1;
     }
     cf->continued = true;
@@ -694,19 +638,33 @@ int flux_future_continue (flux_future_t *prev, flux_future_t *f)
     if (f == prev)
         return flux_future_fulfill_with (cf->next, f);
 
+    if (cf->pending == f)
+        return 0;
+
     /*  Ensure that the reactor/handle for f matches the current reactor
      *   context for the previous future `prev`.
      */
     future_propagate_context (prev, f);
 
-    /*  Set the "next" future in the chain (prev->next) to be fulfilled
-     *   by the provided future `f` once it is fulfilled. Track `f` so that
-     *   it is destroyed if cf->next is destroyed first.
+    /*  `f` holds a reference on cf, since `f` may outlive cf->next
+     *   (e.g. if another holder has a reference to it).
      */
-    if (!(cont = continued_future_create (cf, f)))
+    cf->refcount++;
+    if (flux_future_aux_set (f,
+                             NULL,
+                             cf,
+                             (flux_free_f) chained_future_decref) < 0) {
+        chained_future_decref (cf);
         return -1;
-    if (flux_future_then (f, -1., continued_fulfill_next, cont) < 0) {
-        continued_future_unlink (cont);
+    }
+
+    /*  Set the "next" future in the chain (prev->next) to be fulfilled
+     *   by the provided future `f` once it is fulfilled. Track `f` as
+     *   pending so that it is destroyed if cf->next is destroyed first.
+     */
+    cf->pending = f;
+    if (flux_future_then (f, -1., continued_fulfill_next, cf) < 0) {
+        cf->pending = NULL;
         return -1;
     }
     return 0;
