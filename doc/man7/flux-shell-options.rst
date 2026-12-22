@@ -252,6 +252,10 @@ CPU AFFINITY
     the default and prevents tasks from being scheduled on cores outside
     the job allocation.
 
+    If the scheduler assigned RFC 20 task slots in *R*, the shell and all of
+    its tasks are bound to the cores of its slot groups. To bind each task
+    within its own slot group, use ``per-task``.
+
   **off**
     Disable CPU affinity completely. Tasks may float across all system cores.
     Useful when using external affinity tools like
@@ -271,6 +275,10 @@ CPU AFFINITY
       $ flux run -n 4 -o cpu-affinity=per-task myapp
 
     For a 4-task job on a node with 8 cores, each task receives 2 cores.
+
+    If the scheduler assigned RFC 20 task slots in *R*, the shell is bound
+    to the cores of its slot groups, and the tasks of each group are
+    distributed over the cores of the group.
 
   **map:LIST**
     Explicitly specify CPU binding for each task using a semicolon-delimited
@@ -320,6 +328,10 @@ GPU AFFINITY
     Set the GPU visibility variable to include all GPUs allocated to the job.
     All tasks see the same GPU set.
 
+    If the scheduler assigned RFC 20 task slots in *R*, all tasks see the
+    GPUs of the slot groups of the shell. To give each task only GPUs of its
+    own slot group, use ``per-task``.
+
     .. code-block:: console
 
       $ flux run -o gpu-affinity=on myapp
@@ -340,6 +352,10 @@ GPU AFFINITY
     .. code-block:: console
 
       $ flux run -n 4 -o gpu-affinity=per-task myapp
+
+    If the scheduler assigned RFC 20 task slots in *R*, only the GPUs of
+    the shell's slot groups are used, and the GPUs of each group are
+    divided among the tasks of the group.
 
   **map:LIST**
     Explicitly specify GPU assignment for each task using a semicolon-delimited
@@ -595,6 +611,18 @@ TASK MAPPING
   .. code-block:: console
 
     $ flux submit --taskmap=cyclic myapp
+
+.. option:: per-resource
+
+  Distribute tasks per resource instead of per task slot. This option is
+  an object with required key ``type``, either ``node`` or ``core``, and
+  optional key ``count``, the number of tasks to run per resource of that
+  type (default 1). It is set by the per-resource options of
+  :man1:`flux-submit`, such as :option:`flux-submit --tasks-per-node`.
+
+  The shell creates one task slot per resource of ``type`` from all
+  resources in *R*. Any RFC 20 task slots assigned by the scheduler in
+  *R* are ignored.
 
 PMI CONFIGURATION
 =================
