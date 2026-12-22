@@ -166,18 +166,35 @@ def int_class(base, enum_types=None):
 # Each returned expectation is (kind, spec, role) and consumes one argument.
 # kind selects the type predicate below.
 
-def parse_format(fmt, direction):
+def parse_format(fmt, direction, info=None, exts=None):
     """Parse a jansson format string into a list of argument expectations.
 
     Returns (expectations, error).  On a structural parse problem error is a
     string and expectations is what was parsed so far.
+
+    If info is a list, one dict per expectation is appended to it with the
+    id of the enclosing container ("frame") and, for object keys, whether
+    the key is optional ("opt").
+
+    exts maps extension letters to (pack_types, unpack_types), lists of C
+    type strings, one per consumed argument (see load_extensions()). An
+    extension is written as the fixed prefix '&' followed immediately by
+    its letter ("&J"); the letter is in its own namespace and may equal a
+    native one. The expectation's spec is the two-character "&J".
     """
+    exts = exts or {}
     exps = []
     err = None
     # container stack: each frame is [type, expecting] where type is 'obj',
     # 'arr' or 'top'; expecting is 'key'/'value' (obj only).  parent_obj_value
     # marks a frame opened as the value of an enclosing object.
-    stack = [["top", None, False]]
+    stack = [["top", None, False, 0]]
+    nframes = [0]
+
+    def add(e):
+        exps.append(e)
+        if info is not None:
+            info.append({"frame": cur()[3], "opt": False})
     i = 0
     n = len(fmt)
 
@@ -208,14 +225,16 @@ def parse_format(fmt, direction):
             parent_obj_value = cur()[0] == "obj" and cur()[1] == "value"
             if is_key_position():
                 err = "object opened in key position"
-            stack.append(["obj", "key", parent_obj_value])
+            nframes[0] += 1
+            stack.append(["obj", "key", parent_obj_value, nframes[0]])
             i += 1
             continue
         if c == "[":
             parent_obj_value = cur()[0] == "obj" and cur()[1] == "value"
             if is_key_position():
                 err = "array opened in key position"
-            stack.append(["arr", None, parent_obj_value])
+            nframes[0] += 1
+            stack.append(["arr", None, parent_obj_value, nframes[0]])
             i += 1
             continue
         if c in "}]":
@@ -237,6 +256,11 @@ def parse_format(fmt, direction):
             continue
         if c == "?":
             # optionality modifier for the following value; no argument.
+            # After an object key it makes the key optional (unpack).
+            if (info is not None and cur()[0] == "obj"
+                    and cur()[1] == "value" and info
+                    and info[-1]["frame"] == cur()[3]):
+                info[-1]["opt"] = True
             i += 1
             continue
 
@@ -250,19 +274,19 @@ def parse_format(fmt, direction):
                 length = fmt[i]
                 i += 1
             if role == "key":
-                exps.append(("STR_IN", c, role))
+                add(("STR_IN", c, role))
             elif direction == "pack":
-                exps.append(("STR_IN", c, role))
+                add(("STR_IN", c, role))
                 if length == "#":
-                    exps.append(("LEN_INT", c, role))
+                    add(("LEN_INT", c, role))
                 elif length == "%":
-                    exps.append(("LEN_SIZE", c, role))
+                    add(("LEN_SIZE", c, role))
             else:  # unpack value
-                exps.append(("STR_OUT", c, role))
+                add(("STR_OUT", c, role))
                 if length == "#":
-                    exps.append(("LEN_INT_PTR", c, role))
+                    add(("LEN_INT_PTR", c, role))
                 elif length == "%":
-                    exps.append(("LEN_SIZE_PTR", c, role))
+                    add(("LEN_SIZE_PTR", c, role))
             if role == "value":
                 after_value()
             else:
@@ -274,18 +298,41 @@ def parse_format(fmt, direction):
         if c == "n":
             consumed = False
         elif c == "b" or c == "i":
-            exps.append(("INT" if direction == "pack" else "INT_PTR", c, role))
+            add(("INT" if direction == "pack" else "INT_PTR", c, role))
         elif c == "I":
-            exps.append(("LLONG" if direction == "pack" else "LLONG_PTR",
+            add(("LLONG" if direction == "pack" else "LLONG_PTR",
                          c, role))
         elif c == "f":
-            exps.append(("DOUBLE" if direction == "pack" else "DOUBLE_PTR",
+            add(("DOUBLE" if direction == "pack" else "DOUBLE_PTR",
                          c, role))
         elif c == "F":
-            exps.append(("DOUBLE_PTR", c, role))   # unpack real-or-integer
+            add(("DOUBLE_PTR", c, role))   # unpack real-or-integer
         elif c in "oO":
-            exps.append(("JSON_IN" if direction == "pack" else "JSON_OUT",
+            add(("JSON_IN" if direction == "pack" else "JSON_OUT",
                          c, role))
+        elif c == "&":
+            # extension: prefix plus one letter, nothing in between (see
+            # load_extensions()); one expectation per declared argument
+            # type
+            letter = fmt[i + 1] if i + 1 < n else ""
+            if letter.isalpha():
+                i += 1      # the letter is part of this specifier
+            if not letter.isalpha():
+                # Stop: anything after a malformed extension would be
+                # misparsed, and jansson rejects the format anyway.
+                return exps, ("'&' must be followed directly by an "
+                              "extension letter")
+            if role == "key":
+                err = "extension '&%s' used as an object key" % letter
+                consumed = False
+            elif letter not in exts:
+                err = "unknown format specifier '&%s'" % letter
+                consumed = False
+            else:
+                types = exts[letter][0 if direction == "pack" else 1]
+                consumed = bool(types)
+                for t in types:
+                    add(("EXT:%s:%s" % (direction, t), "&" + letter, role))
         else:
             err = "unknown format specifier '%s'" % c
             consumed = False
@@ -314,7 +361,46 @@ EXPECTED_DESC = {
     "LEN_INT": "int (length)", "LEN_SIZE": "size_t (length)",
     "LEN_INT_PTR": "int * (length)", "LEN_SIZE_PTR": "size_t * (length)",
 }
+# Vendored upstream code (and its tests, which deliberately pass bad
+# arguments) is not checked.
+VENDORED_DIRS = ("src/common/libjansson-pack/",)
+
 SIZE_BASES = {"size_t", "unsigned long", "long", "ssize_t"}
+FLUID_BASES = {"flux_jobid_t", "fluid_t", "uint64_t",
+               "unsigned long long", "unsigned long long int"}
+
+
+def check_ext_arg(direction, decl, t, const_val):
+    """Check argument type t against an extension's declared type decl.
+
+    Pack: a non-pointer decl is checked like 'i' (int-width) or 'I'
+    (guaranteed 64-bit), so a narrower or platform-width argument is
+    rejected. Unpack: the target must be exactly the declared pointer
+    type, except that the 64-bit unsigned spellings are interchangeable.
+    """
+    dbase, ddepth, _ = type_base_depth(decl)
+    base, depth, arr = type_base_depth(t)
+    if direction == "pack" and ddepth == 0:
+        cls = int_class(dbase)
+        if cls == "llong":
+            if const_val is not None and dbase in FLUID_BASES:
+                return const_val >= 0, "negative %s constant" % decl
+            return check_arg("LLONG", t, None, const_val)
+        if cls == "int":
+            return check_arg("INT", t, None, const_val)
+    if direction == "pack" and ddepth > 0 and base == "void" and depth == 1:
+        return True, ""                 # NULL
+    if depth != ddepth:
+        return False, ""
+    if base == dbase or (base in FLUID_BASES and dbase in FLUID_BASES):
+        return True, ""
+    return False, ""
+
+
+def expected_desc(kind):
+    if kind.startswith("EXT:"):
+        return kind.split(":", 2)[2]
+    return EXPECTED_DESC.get(kind, kind)
 
 
 def check_arg(kind, t, enum_types=None, const_val=None):
@@ -354,6 +440,10 @@ def check_arg(kind, t, enum_types=None, const_val=None):
             note = ("platform-dependent width ('long'/'size_t' is 32-bit on "
                     "ILP32); use int64_t/json_int_t")
         return False, note
+
+    if kind.startswith("EXT:"):
+        direction, decl = kind.split(":", 2)[1:]
+        return check_ext_arg(direction, decl, t, const_val)
 
     if kind == "LEN_SIZE":
         if depth == 0 and base in SIZE_BASES:
@@ -592,7 +682,7 @@ def check_dbus_call(name, direction, fmt, var_args, loc, cfile_abs,
                 extra = "; " + note if note else ""
                 add("error",
                     "%s() arg 1 for '%s' expects %s but got %r%s"
-                    % (name, fmt, EXPECTED_DESC.get(kind, kind), t, extra))
+                    % (name, fmt, expected_desc(kind), t, extra))
         return findings
 
     if len(fmt) > 255:
@@ -720,6 +810,73 @@ def eval_int_const(node):
     return None
 
 
+# RFC 19: FLUIDs SHALL NOT be JSON numbers.  "jobid" is the F58 string
+# key that replaces the legacy integer "id" key in Flux protocols.
+JOBID_NUMERIC_SPECS = set("iIfFb")
+
+
+def check_jobid_keys(name,
+                     direction,
+                     exps,
+                     info,
+                     var_args,
+                     func,
+                     selecting_funcs):
+    """Check use of the "id"/"jobid" keys in one call (--jobid-transition).
+
+    During the RFC 19 transition, writers emit both the legacy integer "id"
+    and the F58 string "jobid", and readers accept either and reconcile them
+    with flux_job_id_select().  "id" is not always a jobid, so findings for
+    "id" alone are warnings.
+
+    Returns a list of (severity, message).
+    """
+    out = []
+    # map object frame -> {key: (value spec, key optional)}
+    objs = {}
+    for k, (kind_, spec, role) in enumerate(exps):
+        if role != "key" or k + 1 >= len(exps) or k >= len(var_args):
+            continue
+        key = find_string_literal(var_args[k])
+        if key not in ("id", "jobid"):
+            continue
+        spec = exps[k + 1][1]
+        objs.setdefault(info[k]["frame"], {})[key] = (spec, info[k]["opt"])
+    for keys in objs.values():
+        if "jobid" in keys and keys["jobid"][0] in JOBID_NUMERIC_SPECS:
+            out.append(("error",
+                        "%s() key \"jobid\" uses '%s'; RFC 19 forbids "
+                        "numeric jobids (use '&J', or 's' for a string)"
+                        % (name, keys["jobid"][0])))
+        if direction == "unpack" and "id" in keys and "jobid" in keys:
+            if not (keys["id"][1] and keys["jobid"][1]):
+                out.append(("error",
+                            "%s() unpacks \"id\" and \"jobid\": both "
+                            "keys must be optional (s?&J)" % name))
+            elif (keys["id"][0] == "&J" and keys["jobid"][0] == "&J"
+                    and func not in selecting_funcs):
+                out.append(("error",
+                            "%s() unpacks \"id\" and \"jobid\" but %s() "
+                            "does not call flux_job_id_select()"
+                            % (name, func or "caller")))
+        if (direction == "unpack" and "id" in keys and "jobid" not in keys
+                and keys["id"][0] in ("I", "&J")):
+            out.append(("warning",
+                        "%s() reads \"id\" but not \"jobid\" (if this "
+                        "is a jobid, accept both during the transition)"
+                        % name))
+        if direction == "pack" and "jobid" in keys and "id" not in keys:
+            out.append(("warning",
+                        "%s() writes \"jobid\" without legacy \"id\""
+                        % name))
+        if (direction == "pack" and "id" in keys and "jobid" not in keys
+                and keys["id"][0] in ("I", "&J")):
+            out.append(("warning",
+                        "%s() writes \"id\" but not \"jobid\" (if this "
+                        "is a jobid, add \"jobid\" with '&J')" % name))
+    return out
+
+
 def find_callee_name(node):
     if not isinstance(node, dict):
         return None
@@ -738,7 +895,12 @@ def arg_type(node):
     return (node.get("type", {}) or {}).get("qualType", "?")
 
 
-def analyze_ast(root, main_file, repo_root, directory):
+def analyze_ast(root,
+                main_file,
+                repo_root,
+                directory,
+                transition=False,
+                exts=None):
     """Walk one translation unit AST; return list of finding dicts."""
     # merged function table (auto-discovered wrappers + jansson core)
     table = {}
@@ -751,7 +913,8 @@ def analyze_ast(root, main_file, repo_root, directory):
 
     calls = []
     enum_types = set()          # typedef names whose underlying type is an enum
-    state = {"file": main_file, "line": 0, "col": 0}
+    state = {"file": main_file, "line": 0, "col": 0, "func": None}
+    selecting_funcs = set()     # functions that call flux_job_id_select()
 
     def update_loc(node):
         loc = node.get("loc")
@@ -800,22 +963,34 @@ def analyze_ast(root, main_file, repo_root, directory):
             return
         update_loc(node)
         kind = node.get("kind")
+        saved_func = state["func"]
         if kind == "FunctionDecl":
             record_funcdecl(node)
+            if any(c.get("kind") == "CompoundStmt"
+                   for c in node.get("inner", []) or []):
+                state["func"] = node.get("name")
         elif kind == "TypedefDecl":
             nm = node.get("name")
             q = (node.get("type", {}) or {}).get("qualType", "")
             if nm and "*" not in q and strip_quals(q).startswith("enum "):
                 enum_types.add(nm)
         elif kind == "CallExpr":
-            calls.append((node, state["file"], state["line"], state["col"]))
+            calls.append((node,
+                          state["file"],
+                          state["line"],
+                          state["col"],
+                          state["func"]))
+            inner = node.get("inner", []) or []
+            if inner and find_callee_name(inner[0]) == "flux_job_id_select":
+                selecting_funcs.add(state["func"])
         for c in node.get("inner", []) or []:
             walk(c)
+        state["func"] = saved_func
 
     walk(root)
 
     findings = []
-    for node, cfile, cline, ccol in calls:
+    for node, cfile, cline, ccol, func in calls:
         inner = node.get("inner", []) or []
         if not inner:
             continue
@@ -842,6 +1017,8 @@ def analyze_ast(root, main_file, repo_root, directory):
             cfile_abs = os.path.abspath(os.path.join(directory, cfile))
         if not cfile_abs.startswith(repo_root):
             continue
+        if os.path.relpath(cfile_abs, repo_root).startswith(VENDORED_DIRS):
+            continue
         loc = "%s:%s:%s" % (os.path.relpath(cfile_abs, repo_root),
                             cline, ccol)
 
@@ -851,7 +1028,8 @@ def analyze_ast(root, main_file, repo_root, directory):
                                             enum_types))
             continue
 
-        exps, perr = parse_format(fmt, direction)
+        info = []
+        exps, perr = parse_format(fmt, direction, info, exts)
 
         # In JSON_VALIDATE_ONLY mode, json_unpack_ex() consumes only object
         # keys (to navigate), never value outputs.  Detect via the flags
@@ -861,6 +1039,27 @@ def analyze_ast(root, main_file, repo_root, directory):
             flags = eval_int_flags(call_args[fmt_index - 1])
             if flags is not None and (flags & JSON_VALIDATE_ONLY):
                 exps = [e for e in exps if e[2] == "key"]
+
+        if transition and not perr:
+            for sev, msg in check_jobid_keys(
+                name,
+                direction,
+                exps,
+                info,
+                var_args,
+                func,
+                selecting_funcs,
+            ):
+                findings.append(
+                    {
+                        "loc": loc,
+                        "abs": cfile_abs,
+                        "line": cline,
+                        "col": ccol,
+                        "sev": sev,
+                        "msg": msg,
+                    }
+                )
 
         if perr:
             findings.append({
@@ -894,7 +1093,7 @@ def analyze_ast(root, main_file, repo_root, directory):
                 "sev": "error",
                 "msg": "%s() arg %d for '%s'%s expects %s but got %r%s"
                        % (name, argno, spec, rolestr,
-                          EXPECTED_DESC.get(kind_, kind_), t, extra),
+                          expected_desc(kind_), t, extra),
             })
 
     return findings
@@ -936,33 +1135,141 @@ def clang_args_for(entry):
     return keep
 
 
-def process_entry(args_tuple):
-    entry, repo_root, clang = args_tuple
+# Format specifier extensions
+#
+# jpack (src/common/libutil/jpack.c) adds "&X" format specifiers to jansson
+# pack and unpack. They are described by one table there, "ext_table", whose
+# initializer also records the C type of the argument(s) each letter takes
+# (struct jext in src/common/libjansson-pack/jext.h: spec, name, flags,
+# pack_type, unpack_type, ...). The table is the single source of truth,
+# so rather than copying it here, read it from the clang AST of that file.
+# Every translation unit is checked against the same table, so this runs
+# once before the workers start.
+
+EXT_TABLE_SOURCE = "src/common/libutil/jpack.c"
+EXT_TABLE_NAME = "ext_table"
+
+
+def _literal(node):
+    """Return the literal value under implicit casts, or None."""
+    while node is not None:
+        k = node.get("kind")
+        if k == "StringLiteral":
+            return codecs.decode(node["value"][1:-1], "unicode_escape")
+        if k == "CharacterLiteral":
+            return chr(node["value"])
+        if k in ("IntegerLiteral", "ImplicitValueInitExpr"):
+            return None
+        inner = node.get("inner")
+        node = inner[0] if inner else None
+    return None
+
+
+def _split_types(s):
+    return [t.strip() for t in (s or "").split(",") if t.strip()]
+
+
+def extensions_from_ast(root):
+    """Return {letter: (pack_types, unpack_types)} from ext_table in AST."""
+    exts = {}
+
+    def walk(node):
+        if node.get("kind") == "VarDecl" and node.get("name") == EXT_TABLE_NAME:
+            for init in node.get("inner", []):
+                if init.get("kind") != "InitListExpr":
+                    continue
+                for entry in init.get("inner", []):
+                    f = [_literal(x) for x in entry.get("inner", [])]
+                    f += [None] * (5 - len(f))
+                    if f[0]:
+                        exts[f[0]] = (_split_types(f[3]), _split_types(f[4]))
+        for c in node.get("inner", []):
+            walk(c)
+    walk(root)
+    return exts
+
+
+def load_extensions(entries, repo_root, clang):
+    """Find jpack.c in the compile database and read its extension table.
+
+    Returns (exts, error). A missing source or table is not fatal (the
+    tree may not contain jpack), but extension letters will then be
+    reported as unknown format specifiers.
+    """
+    for e in entries:
+        directory = e.get("directory", repo_root)
+        path = os.path.abspath(os.path.join(directory, e.get("file", "")))
+        if os.path.relpath(path, repo_root) != EXT_TABLE_SOURCE:
+            continue
+        root, err = dump_ast(e, repo_root, clang)
+        if err:
+            return {}, "could not read extension table: %s" % err
+        exts = extensions_from_ast(root)
+        if not exts:
+            return {}, "%s: no %s found" % (EXT_TABLE_SOURCE, EXT_TABLE_NAME)
+        return exts, None
+    return {}, (
+        "%s not in compile database; format extensions unknown"
+        % EXT_TABLE_SOURCE
+    )
+
+
+def dump_ast(entry, repo_root, clang):
+    """Run clang on one compile_commands entry and return (ast, error)."""
     directory = entry.get("directory", repo_root)
     src = entry["file"]
-    main_file = os.path.abspath(os.path.join(directory, src))
-    cmd = [clang, "-w", "-ferror-limit=0", "-fsyntax-only",
-           "-Xclang", "-ast-dump=json"]
+    cmd = [
+        clang,
+        "-w",
+        "-ferror-limit=0",
+        "-fsyntax-only",
+        "-Xclang",
+        "-ast-dump=json",
+    ]
     cmd += clang_args_for(entry)
     cmd.append(src)
     try:
-        proc = subprocess.run(cmd, cwd=directory,
-                              stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                              universal_newlines=True, timeout=300)
+        proc = subprocess.run(
+            cmd,
+            cwd=directory,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            universal_newlines=True,
+            timeout=300,
+        )
     except subprocess.TimeoutExpired:
-        return ([], "%s: clang timed out" % src)
+        return None, "%s: clang timed out" % src
     except Exception as e:
-        return ([], "%s: clang failed: %s" % (src, e))
+        return None, "%s: clang failed: %s" % (src, e)
     out = proc.stdout
     if not out.strip():
-        return ([], "%s: clang produced no AST (%s)"
-                % (src, proc.stderr.strip().splitlines()[-1:] or ""))
+        return None, "%s: clang produced no AST (%s)" % (
+            src,
+            proc.stderr.strip().splitlines()[-1:] or "",
+        )
     try:
-        root = json.loads(out)
+        return json.loads(out), None
     except Exception as e:
-        return ([], "%s: could not parse AST JSON: %s" % (src, e))
+        return None, "%s: could not parse AST JSON: %s" % (src, e)
+
+
+def process_entry(args_tuple):
+    entry, repo_root, clang, transition, exts = args_tuple
+    directory = entry.get("directory", repo_root)
+    main_file = os.path.abspath(os.path.join(directory, entry["file"]))
+    root, err = dump_ast(entry, repo_root, clang)
+    if err:
+        return ([], err)
+    src = entry["file"]
     try:
-        findings = analyze_ast(root, main_file, repo_root, directory)
+        findings = analyze_ast(
+            root,
+            main_file,
+            repo_root,
+            directory,
+            transition,
+            exts,
+        )
     except Exception as e:
         return ([], "%s: analysis error: %s" % (src, e))
     return (findings, None)
@@ -979,6 +1286,10 @@ def main():
     ap.add_argument("--clang", default=None, help="path to clang binary")
     ap.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 4)
     ap.add_argument("-v", "--verbose", action="store_true")
+    ap.add_argument("--jobid-transition",
+                    action="store_true",
+                    help="warn about \"id\" readers and writers that do "
+                         "not also handle \"jobid\" (RFC 19 transition)")
     ap.add_argument("-Wwarn-as-error", dest="werror", action="store_true",
                     help="treat parser warnings as errors too")
     args = ap.parse_args()
@@ -1013,10 +1324,15 @@ def main():
         seen_files.add(key)
         if args.files and not any(s in key for s in args.files):
             continue
-        work.append((e, repo_root, clang))
+        work.append((e, repo_root, clang, args.jobid_transition))
 
     if not work:
         sys.exit("error: no matching translation units")
+
+    exts, exterr = load_extensions(entries, repo_root, clang)
+    if exterr:
+        print("warning: " + exterr, file=sys.stderr)
+    work = [w + (exts,) for w in work]
 
     if args.verbose:
         print("checking %d translation units with %s (-j %d)"

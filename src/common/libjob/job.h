@@ -110,6 +110,35 @@ int flux_job_id_parse (const char *s, flux_jobid_t *id);
 int flux_job_id_encode (flux_jobid_t id, const char *type,
                         char *buf, size_t bufsz);
 
+/*  Select a jobid during the transition from the legacy integer "id" key
+ *   to the F58 string "jobid" key in RFC 19 protocols. Readers unpack
+ *   both keys as optional into variables initialized to FLUX_JOBID_ANY,
+ *   then call this function:
+ *
+ *     flux_jobid_t id = FLUX_JOBID_ANY;
+ *     flux_jobid_t id_f58 = FLUX_JOBID_ANY;
+ *     if (flux_request_unpack (msg,
+ *                              NULL,
+ *                              "{s?&J s?&J}",
+ *                              "id", &id,
+ *                              "jobid", &id_f58) < 0
+ *         || flux_job_id_select (id, id_f58, &id) < 0)
+ *         goto error;
+ *
+ *  Set 'result' to 'jobid' if it is set, otherwise to 'id'. A value of
+ *   FLUX_JOBID_ANY means "not set". 'result' may point to 'id' or 'jobid'.
+ *  Returns 0 on success. Returns -1 with 'result' set to FLUX_JOBID_ANY
+ *   and errno set on failure:
+ *   ENOENT: neither is set
+ *   EPROTO: both are set and differ
+ *  Callers that allow a missing jobid (e.g. to mean "any job") may accept
+ *   ENOENT. Returns -1 with errno set to EINVAL if 'result' is NULL.
+ *  This function will be removed after the "id" key is retired.
+ */
+int flux_job_id_select (flux_jobid_t id,
+                        flux_jobid_t jobid,
+                        flux_jobid_t *result);
+
 /* Convert state to string.  'fmt' may be:
  * "s" - lower case short name
  * "S" - upper case short name
