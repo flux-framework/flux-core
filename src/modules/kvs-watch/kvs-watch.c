@@ -944,13 +944,13 @@ static int process_lookup_response (struct ns_monitor *nsm, struct watcher *w)
         flux_log_error (nsm->ctx->h, "%s: lookupat", __FUNCTION__);
         return -1;
     }
+    if (flux_future_then (f, -1., lookup_continuation, w) < 0) {
+        flux_future_destroy (f);
+        return -1;
+    }
     if (zlist_append (w->lookups, f) < 0) {
         flux_future_destroy (f);
         errno = ENOMEM;
-        return -1;
-    }
-    if (flux_future_then (f, -1., lookup_continuation, w) < 0) {
-        flux_future_destroy (f);
         return -1;
     }
     w->rootseq = nsm->commit->rootseq;
