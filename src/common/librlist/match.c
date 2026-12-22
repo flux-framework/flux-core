@@ -183,6 +183,34 @@ static struct job_constraint *create_hostlist_constraint (json_t *values,
     return c;
 }
 
+/* R has no slot for a property value, so a property that carries one is
+ * stored under a "name=value" key (the part before the first '=' is the
+ * name). A presence query for the bare name must still match such a key,
+ * per RFC 20, without the stored key itself being rewritten: rlist_to_R()
+ * re-emits exactly what is stored here, and splitting at storage would lose
+ * the value on every encode/decode round trip. A leading or trailing '='
+ * does not introduce a value, matching rlist_add_property().
+ */
+static bool rnode_has_split_property (const struct rnode *n, const char *name)
+{
+    void *val;
+
+    if (!n->properties)
+        return false;
+
+    val = zhashx_first (n->properties);
+    while (val) {
+        const char *key = zhashx_cursor (n->properties);
+        const char *eq = strchr (key, '=');
+        if (eq && eq != key && *(eq + 1) != '\0'
+            && strlen (name) == (size_t) (eq - key)
+            && strncmp (key, name, eq - key) == 0)
+            return true;
+        val = zhashx_next (n->properties);
+    }
+    return false;
+}
+
 static bool rnode_has (const struct rnode *n, const char *property)
 {
     const char *prop = property;
@@ -197,7 +225,9 @@ static bool rnode_has (const struct rnode *n, const char *property)
         negate = true;
     }
 
-    if ((n->properties && zhashx_lookup (n->properties, prop))
+    if ((n->properties
+         && (zhashx_lookup (n->properties, prop)
+             || rnode_has_split_property (n, prop)))
         || streq (n->hostname, prop))
         match = true;
 
