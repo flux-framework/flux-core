@@ -51,6 +51,10 @@ To restart a timer that has been automatically stopped, you must reset
 the :var:`after` and :var:`repeat` values with :func:`flux_timer_watcher_reset`
 before calling :man3:`flux_watcher_start`.
 
+:func:`flux_timer_watcher_reset` does not start a stopped timer. If the
+timer is active, it is restarted with the new values, so that it next fires
+:var:`after` seconds from the current reactor time.
+
 The callback :var:`revents` argument should be ignored.
 
 Note: the Flux reactor is based on libev. For additional information

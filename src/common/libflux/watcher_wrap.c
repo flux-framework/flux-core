@@ -272,12 +272,21 @@ flux_watcher_t *flux_timer_watcher_create (flux_reactor_t *r,
     return w;
 }
 
+/* N.B. libev does not allow ev_timer_set() on an active timer, so an
+ * active timer is stopped, updated, and restarted with the new values.
+ */
 void flux_timer_watcher_reset (flux_watcher_t *w, double after, double repeat)
 {
     if (watcher_get_ops (w) == &timer_watcher_ops) {
         struct timer_watcher *tmw = watcher_get_data (w);
+        bool active = ev_is_active (&tmw->evw);
+
+        if (active)
+            timer_watcher_stop (w);
         tmw->repeat = repeat;
         ev_timer_set (&tmw->evw, after, repeat);
+        if (active)
+            timer_watcher_start (w);
     }
 }
 

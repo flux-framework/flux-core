@@ -281,6 +281,149 @@ static void test_timer (flux_reactor_t *reactor)
     flux_watcher_destroy (w);
 }
 
+/* Stop the reactor with an error if a test takes too long.
+ */
+static void guard_cb (flux_reactor_t *r,
+                      flux_watcher_t *w,
+                      int revents,
+                      void *arg)
+{
+    diag ("guard timer expired");
+    errno = ETIMEDOUT;
+    flux_reactor_stop_error (r);
+}
+
+static flux_watcher_t *guard_create (flux_reactor_t *r)
+{
+    flux_watcher_t *w;
+
+    if (!(w = flux_timer_watcher_create (r, 5., 0., guard_cb, NULL)))
+        BAIL_OUT ("could not create guard timer");
+    flux_watcher_unref (w);
+    flux_watcher_start (w);
+    return w;
+}
+
+static void test_timer_reset_active (flux_reactor_t *r)
+{
+    flux_watcher_t *w;
+    flux_watcher_t *guard;
+    double t0, elapsed;
+    int rc;
+
+    /* Reset an active timer to fire earlier.
+     */
+    flux_reactor_now_update (r);
+    if (!(w = flux_timer_watcher_create (r, 60., 0., oneshot, NULL)))
+        BAIL_OUT ("could not create timer watcher");
+    guard = guard_create (r);
+    flux_watcher_start (w);
+    flux_timer_watcher_reset (w, 0.01, 0.);
+    ok (flux_watcher_is_active (w),
+        "timer: active timer is still active after reset");
+    t0 = flux_reactor_now (r);
+    oneshot_runs = 0;
+    rc = flux_reactor_run (r, 0);
+    elapsed = flux_reactor_now (r) - t0;
+    ok (rc == 0 && oneshot_runs == 1 && elapsed < 2.,
+        "timer: active timer reset from 60s to 0.01s ran once (%.3fs)",
+        elapsed);
+    flux_watcher_destroy (guard);
+    flux_watcher_destroy (w);
+
+    /* Reset an active timer to fire later.
+     */
+    flux_reactor_now_update (r);
+    if (!(w = flux_timer_watcher_create (r, 0.01, 0., oneshot, NULL)))
+        BAIL_OUT ("could not create timer watcher");
+    guard = guard_create (r);
+    flux_watcher_start (w);
+    flux_timer_watcher_reset (w, 0.2, 0.);
+    t0 = flux_reactor_now (r);
+    oneshot_runs = 0;
+    rc = flux_reactor_run (r, 0);
+    elapsed = flux_reactor_now (r) - t0;
+    ok (rc == 0 && oneshot_runs == 1 && elapsed >= 0.2,
+        "timer: active timer reset from 0.01s to 0.2s ran once (%.3fs)",
+        elapsed);
+    flux_watcher_destroy (guard);
+    flux_watcher_destroy (w);
+}
+
+static void test_timer_reset_inactive (flux_reactor_t *r)
+{
+    flux_watcher_t *w;
+    int rc;
+
+    if (!(w = flux_timer_watcher_create (r, 60., 0., oneshot, NULL)))
+        BAIL_OUT ("could not create timer watcher");
+    flux_timer_watcher_reset (w, 0.01, 0.);
+    ok (!flux_watcher_is_active (w),
+        "timer: reset does not start an inactive timer");
+    oneshot_runs = 0;
+    rc = flux_reactor_run (r, 0);
+    ok (rc == 0 && oneshot_runs == 0,
+        "timer: reactor exited without running the inactive timer");
+    flux_watcher_destroy (w);
+}
+
+/* Use a separate reactor, since a reference count error would keep the
+ * reactor from exiting in later tests.
+ */
+static void test_timer_reset_unref (void)
+{
+    flux_reactor_t *r;
+    flux_watcher_t *w;
+    flux_watcher_t *keepalive;
+    flux_watcher_t *guard;
+    double t0, elapsed;
+    int rc;
+
+    if (!(r = flux_reactor_create (0)))
+        BAIL_OUT ("could not create reactor");
+
+    /* Reset an active, unreferenced timer to fire before a referenced
+     * timer. It should run, and the reactor should exit when the
+     * referenced timer expires.
+     */
+    if (!(w = flux_timer_watcher_create (r, 60., 0., oneshot, NULL)))
+        BAIL_OUT ("could not create timer watcher");
+    if (!(keepalive = flux_timer_watcher_create (r, 0.1, 0., NULL, NULL)))
+        BAIL_OUT ("could not create keepalive timer watcher");
+    guard = guard_create (r);
+    flux_watcher_unref (w);
+    flux_watcher_start (w);
+    flux_watcher_start (keepalive);
+    flux_timer_watcher_reset (w, 0.01, 0.);
+    watcher_is (w, true, false, "timer", "reset of active unref'd timer");
+    t0 = flux_reactor_now (r);
+    oneshot_runs = 0;
+    rc = flux_reactor_run (r, 0);
+    elapsed = flux_reactor_now (r) - t0;
+    ok (rc == 0 && oneshot_runs == 1 && elapsed < 2.,
+        "timer: reset unref'd timer ran and reactor exited (%.3fs)",
+        elapsed);
+    flux_watcher_destroy (guard);
+
+    /* Reset an active, unreferenced timer to fire later. It should
+     * not keep the reactor running.
+     */
+    guard = guard_create (r);
+    flux_watcher_start (w);
+    flux_timer_watcher_reset (w, 3., 0.);
+    t0 = flux_reactor_now (r);
+    oneshot_runs = 0;
+    rc = flux_reactor_run (r, 0);
+    elapsed = flux_reactor_now (r) - t0;
+    ok (rc == 0 && oneshot_runs == 0 && elapsed < 2.,
+        "timer: reset unref'd timer does not keep reactor running (%.3fs)",
+        elapsed);
+    flux_watcher_destroy (guard);
+    flux_watcher_destroy (keepalive);
+    flux_watcher_destroy (w);
+    flux_reactor_destroy (r);
+}
+
 
 /* A reactor callback that immediately stops reactor without error */
 static bool do_stop_callback_ran = false;
@@ -938,6 +1081,9 @@ int main (int argc, char *argv[])
         "flux_watcher_is_active (NULL) returns false");
 
     test_timer (reactor);
+    test_timer_reset_active (reactor);
+    test_timer_reset_inactive (reactor);
+    test_timer_reset_unref ();
     test_periodic (reactor);
     test_fd (reactor);
     test_idle (reactor);

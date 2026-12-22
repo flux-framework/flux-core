@@ -778,9 +778,11 @@ static void sdproc_advance_state (struct sdproc *proc)
     }
     /* If the unit reaches deactivating state, start the stop timer.
      * The stop timer is necessary to help imp-shell make progress if the
-     * shell has exited but processes remain in the cgroup.
+     * shell has exited but processes remain in the cgroup.  More updates
+     * may arrive while the unit is deactivating, so only start it once.
      */
-    if (sdexec_unit_state (proc->unit) == STATE_DEACTIVATING) {
+    if (sdexec_unit_state (proc->unit) == STATE_DEACTIVATING
+        && proc->stop.state == STOP_TIMER_OFF) {
         stop_timer_start (&proc->stop, STOP_TIMER_SIGKILL);
     }
     /* If the unit reaches failed.failed call ResetFailedUnit to cause stdout

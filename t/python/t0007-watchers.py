@@ -74,12 +74,29 @@ class TestTimer(unittest.TestCase):
             nonlocal called
             called = True
 
-        with self.f.timer_watcher_create(100, cb) as w:
+        with self.f.timer_watcher_create(10, cb) as w:
             w.reset(0.01)
             self.assertTrue(w.is_active())
-            self.assertLess(w.next_wakeup() - time.time(), 5)
+            t0 = time.time()
             self.f.reactor_run()
             self.assertTrue(called)
+            self.assertLess(time.time() - t0, 5)
+
+    def test_timer_reset_stopped(self):
+        called = False
+
+        def cb(handle, watcher, revents, args):
+            nonlocal called
+            called = True
+
+        with self.f.timer_watcher_create(10, cb) as w:
+            w.stop()
+            w.reset(0.01)
+            self.assertTrue(w.is_active())
+            t0 = time.time()
+            self.f.reactor_run()
+            self.assertTrue(called)
+            self.assertLess(time.time() - t0, 5)
 
     def test_timer_reset_invalid(self):
         with self.f.timer_watcher_create(100, lambda *x: None) as w:
