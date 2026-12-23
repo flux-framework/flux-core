@@ -1537,7 +1537,7 @@ static void stats_cb (flux_t *h,
     json_t *stats;
     int watchers = 0;
 
-    if (!(stats = json_object()))
+    if (!(stats = json_object ()))
         goto nomem;
     nsm = zhashx_first (ctx->namespaces);
     while (nsm) {
