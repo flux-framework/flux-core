@@ -27,6 +27,7 @@
 #include "src/common/libutil/errprintf.h"
 #include "src/common/libutil/errno_safe.h"
 #include "src/common/librlist/rlist.h"
+#include "src/common/librlist/rnode.h"
 #include "ccan/str/str.h"
 
 struct status_cache {
@@ -210,33 +211,22 @@ static json_t *get_empty_set (void)
     return o;
 }
 
-/* Update property 'name' in 'alloc' resource set.
- * Take the intersection of the alloc ranks vs the property ranks,
- * and if non-empty, add properties to 'alloc' for those ranks.
+/* Set property 'name' on ranks of 'alloc' that are in 'prop_ranks'.
+ * If a running job holds an older value of the property, keep that value.
  */
 static int update_one_property (struct rlist *alloc,
-                                struct idset *alloc_ranks,
-                                struct idset *prop_ranks,
+                                const struct idset *prop_ranks,
                                 const char *name)
 {
-    struct idset *ids;
-    char *targets = NULL;
-    int rc = -1;
-
-    if (!(ids = idset_intersect (alloc_ranks, prop_ranks))
-        || idset_count (ids) == 0) {
-        rc = 0;
-        goto done;
+    struct rnode *n = zlistx_first (alloc->nodes);
+    while (n) {
+        if (idset_test (prop_ranks, n->rank)
+            && rnode_set_property (n, name) < 0
+            && errno != EEXIST)
+            return -1;
+        n = zlistx_next (alloc->nodes);
     }
-    if (!(targets = idset_encode (ids, IDSET_FLAG_RANGE)))
-        goto done;
-    if (rlist_add_property (alloc, NULL, name, targets) < 0)
-        goto done;
-    rc = 0;
-done:
-    free (targets);
-    idset_destroy (ids);
-    return rc;
+    return 0;
 }
 
 /* Fetch properties from a resource set in JSON form.
@@ -257,17 +247,13 @@ static json_t *get_properties (const struct rlist *rl)
  */
 static int update_properties (struct rlist *alloc, const struct rlist *all)
 {
-    struct idset *alloc_ranks;
     json_t *props;
     const char *name;
     json_t *val;
 
-    if (!(alloc_ranks = rlist_ranks (alloc)))
-        return -1;
     if (!(props = get_properties (all))
         || json_object_size (props) == 0) {
         json_decref (props);
-        idset_destroy (alloc_ranks);
         return 0;
     }
     json_object_foreach (props, name, val) {
@@ -275,17 +261,15 @@ static int update_properties (struct rlist *alloc, const struct rlist *all)
 
         if (!(prop_ranks = idset_decode (json_string_value (val))))
             continue;
-        if (update_one_property (alloc, alloc_ranks, prop_ranks, name) < 0) {
+        if (update_one_property (alloc, prop_ranks, name) < 0) {
             idset_destroy (prop_ranks);
             goto error;
         }
         idset_destroy (prop_ranks);
     }
-    idset_destroy (alloc_ranks);
     json_decref (props);
     return 0;
 error:
-    idset_destroy (alloc_ranks);
     json_decref (props);
     return -1;
 }

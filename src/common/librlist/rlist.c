@@ -1060,7 +1060,13 @@ static void property_destructor (void **arg)
 
 static const char * property_string_invalid (const char *s)
 {
-    return strpbrk (s, "^&'\"`|()");
+    const char *eq = strchr (s, '=');
+
+    /*  RFC 20: neither side of NAME=VALUE may be empty.
+     */
+    if (eq && (eq == s || eq[1] == '\0'))
+        return eq;
+    return strpbrk (s, "!^&'\"`|()");
 }
 
 int rlist_add_property (struct rlist *rl,
@@ -1127,9 +1133,11 @@ int rlist_add_property (struct rlist *rl,
         if ((n = rlist_find_rank (rl, i)))
             if (rnode_set_property (n, name) < 0) {
                 errprintf (errp,
-                           "Failed to set property %s on rank %u",
+                           "Failed to set property %s on rank %u: %s",
                            name,
-                           i);
+                           i,
+                           errno == EEXIST ? "already has another value"
+                                           : strerror (errno));
                 goto out;
             }
         i = idset_next (ids, i);
@@ -1996,6 +2004,15 @@ static int rlist_config_add_entry (struct rlist *rl,
             errprintf (errp, "rnode_add_child_idset: %s", strerror (errno));
             goto error;
         }
+        if (rlist_add_rnode (rl, n) < 0) {
+            errprintf (errp, "Unable to add rnode: %s", strerror (errno));
+            goto error;
+        }
+        /*  Set properties on the rnode now in 'rl' so that a value that
+         *   conflicts with an earlier entry is detected. 'n' was freed above
+         *   if this host was already present.
+         */
+        n = rlist_find_rank (rl, rank);
         if (properties) {
             size_t idx;
             json_t *o;
@@ -2014,16 +2031,14 @@ static int rlist_config_add_entry (struct rlist *rl,
                 }
                 if (rnode_set_property (n, property) < 0) {
                     errprintf (errp,
-                               "Failed to set property %s on rank %u",
-                                property,
-                                rank);
+                               "Failed to set property %s on rank %u: %s",
+                               property,
+                               rank,
+                               errno == EEXIST ? "already has another value"
+                                               : strerror (errno));
                     goto error;
                 }
             }
-        }
-        if (rlist_add_rnode (rl, n) < 0) {
-            errprintf (errp, "Unable to add rnode: %s", strerror (errno));
-            goto error;
         }
         host = hostlist_next (hl);
     }

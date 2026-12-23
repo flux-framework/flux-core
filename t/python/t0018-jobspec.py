@@ -946,5 +946,177 @@ class TestFromNestCommand(unittest.TestCase):
         self.assertEqual(bopts, ["-Sfoo"])
 
 
+class TestConstraintValidation(unittest.TestCase):
+    """Jobspec validation of attributes.system.constraints (RFC 31)."""
+
+    def _jobspec_with(self, constraints):
+        """Construct a Jobspec carrying `constraints`; validation raises."""
+        spec = json.loads(BASIC_JOBSPEC)
+        spec["attributes"]["system"]["constraints"] = constraints
+        return Jobspec.from_yaml_stream(json.dumps(spec))
+
+    def test_01_comparison_accepted(self):
+        """A comparison constraint is accepted."""
+        self._jobspec_with({"lt": [{"property": "tdp_power", "value": 400}]})
+
+    def test_02_comparison_operators_accepted(self):
+        """All four comparison operators are accepted."""
+        for op in ("lt", "le", "gt", "ge"):
+            self._jobspec_with({op: [{"property": "tdp_power", "value": 400}]})
+
+    def test_03_comparison_number_formats_accepted(self):
+        """Negative, fractional and exponent values are accepted."""
+        for constraints in (
+            {"lt": [{"property": "tdp_power", "value": -5.5}]},
+            {"ge": [{"property": "tdp_power", "value": 0}]},
+            {"lt": [{"property": "tdp_power", "value": 1e3}]},
+            {"gt": [{"property": "tdp_power", "value": 0.5}]},
+            {"lt": [{"property": "tdp_power", "value": 400.0}]},
+        ):
+            self._jobspec_with(constraints)
+
+    def test_04_comparison_range_accepted(self):
+        """A range is a comparison pair combined with 'and'."""
+        self._jobspec_with(
+            {
+                "and": [
+                    {"ge": [{"property": "tdp_power", "value": 100}]},
+                    {"lt": [{"property": "tdp_power", "value": 400}]},
+                ]
+            }
+        )
+
+    def test_05_comparison_nested_accepted(self):
+        """Comparisons are accepted under not/or, next to other operators."""
+        self._jobspec_with({"not": [{"gt": [{"property": "tdp_power", "value": 400}]}]})
+        self._jobspec_with(
+            {
+                "or": [
+                    {"lt": [{"property": "tdp_power", "value": 100}]},
+                    {"properties": ["gpu"]},
+                ]
+            }
+        )
+
+    def test_06_existing_operators_still_accepted(self):
+        """Regression: operators that are not comparisons are unchanged."""
+        for constraints in (
+            {"properties": ["gpu"]},
+            {"ranks": ["0"]},
+            {"and": [{"properties": ["gpu"]}, {"ranks": ["0"]}]},
+        ):
+            self._jobspec_with(constraints)
+
+    def test_07_unknown_operator_rejected(self):
+        """An operator whose value has no comparison prefix is unknown."""
+        for constraints in (
+            {"foo": ["bar"]},
+            {"property": ["gpu"]},  # misspelt known operator
+        ):
+            with self.assertRaisesRegex(TypeError, "unknown constraint operator"):
+                self._jobspec_with(constraints)
+        # empty comparison operator array must mention arity
+        with self.assertRaisesRegex(TypeError, "exactly one"):
+            self._jobspec_with({"lt": []})
+
+    def test_08_comparison_not_string_rejected(self):
+        """Non-object comparison values are rejected (shape/arity/wrong-type)."""
+        for constraints in (
+            {"lt": [400]},
+            {"lt": [[400]]},
+            {"lt": ["<400"]},
+            {"lt": [[{"property": "x", "value": 400}]]},
+        ):
+            with self.assertRaises(TypeError):
+                self._jobspec_with(constraints)
+
+    def test_09_comparison_multiple_values_rejected(self):
+        """A comparison takes a single value; a range needs 'and'."""
+        with self.assertRaisesRegex(TypeError, "exactly one"):
+            self._jobspec_with(
+                {
+                    "lt": [
+                        {"property": "tdp_power", "value": 400},
+                        {"property": "tdp_power", "value": 500},
+                    ]
+                }
+            )
+
+    def test_10_comparison_not_a_number_rejected(self):
+        """The value must be a JSON number, not a string or malformed object."""
+        for constraints in (
+            {"lt": [{"property": "tdp_power", "value": "abc"}]},
+            {"lt": [{"property": "tdp_power", "value": "400"}]},
+            {"lt": [{"property": "tdp_power", "value": 400}, {"extra": 1}]},
+            {"lt": [{"property": "tdp_power", "value": None}]},
+        ):
+            with self.assertRaises((TypeError, ValueError)):
+                self._jobspec_with(constraints)
+
+    def test_11_comparison_non_finite_rejected(self):
+        """nan and inf never match, so they are rejected."""
+        # JSON has no nan/inf literal: json.dumps emits bare NaN/Infinity,
+        # which the YAML 1.1 loader reads back as strings. They are
+        # therefore rejected as non-numbers (TypeError), not as non-finite
+        # floats (ValueError). The finite check still guards values that
+        # reach the validator as floats.
+        for val in (float("nan"), float("inf"), float("-inf")):
+            with self.assertRaisesRegex(TypeError, "not a number"):
+                self._jobspec_with({"lt": [{"property": "x", "value": val}]})
+        with self.assertRaisesRegex(TypeError, "not a number"):
+            self._jobspec_with({"ge": [{"property": "x", "value": float("inf")}]})
+
+    def test_12_comparison_whitespace_rejected(self):
+        """Object-shape failures: missing keys or extra keys are rejected."""
+        for constraints in (
+            {"lt": [{"property": "x"}]},
+            {"lt": [{"value": 400}]},
+            {"lt": [{"property": "x", "value": 400, "extra": 1}]},
+            {"lt": [{"property": "", "value": 400}]},
+        ):
+            with self.assertRaises(TypeError):
+                self._jobspec_with(constraints)
+
+    def test_13_comparison_bad_operator_rejected(self):
+        """Unknown operators are rejected."""
+        for constraints in (
+            {"unknown_op": [{"property": "tdp_power", "value": 400}]},
+            {"lt_eq": [{"property": "tdp_power", "value": 400}]},
+            {"tdp_power": [{"property": "tdp_power", "value": 400}]},
+        ):
+            with self.assertRaisesRegex(TypeError, "unknown constraint operator"):
+                self._jobspec_with(constraints)
+
+    def test_14_eq_ne_accepted(self):
+        """eq and ne operators are accepted."""
+        self._jobspec_with({"eq": [{"property": "tdp_power", "value": 400}]})
+        self._jobspec_with({"ne": [{"property": "tdp_power", "value": 400}]})
+
+    def test_15_comparison_requires_object(self):
+        """Comparison value must be an object with property and value."""
+        for constraints in (
+            {"lt": [400]},
+            {"lt": ["<400"]},
+            {"lt": [[{"property": "x", "value": 400}]]},
+            {"lt": [{"property": "x", "value": 400, "extra": 1}]},
+        ):
+            with self.assertRaises(TypeError):
+                self._jobspec_with(constraints)
+
+    def test_16_multiple_operators_rejected(self):
+        """A constraint object holds one operator; combining needs 'and'/'or'."""
+        lt = [{"property": "tdp_power", "value": 400}]
+        gt = [{"property": "tdp_power", "value": 100}]
+        for constraints in (
+            {"lt": lt, "gt": gt},
+            {"properties": ["gpu"], "ranks": ["0"]},
+            {"and": [{"lt": lt, "gt": gt}]},
+        ):
+            with self.assertRaisesRegex(TypeError, "only contain 1 operator"):
+                self._jobspec_with(constraints)
+        # an empty object matches everything
+        self._jobspec_with({})
+
+
 if __name__ == "__main__":
     unittest.main(testRunner=TAPTestRunner())

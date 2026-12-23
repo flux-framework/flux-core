@@ -20,8 +20,9 @@ format.
 """
 
 import json
+import operator
 from collections.abc import Mapping
-from typing import Dict, List, Set
+from typing import Dict, List, Optional, Set
 
 from flux.hostlist import Hostlist
 from flux.idset import IDSET_FLAG_BRACKETS, IDSET_FLAG_RANGE, IDset
@@ -58,6 +59,28 @@ def _display_idset(ints) -> str:
     return IDset(",".join(str(i) for i in ids)).encode(
         flags=IDSET_FLAG_RANGE | IDSET_FLAG_BRACKETS
     )
+
+
+_ILLEGAL_PROPERTY_CHARS = frozenset("!&'\"^`|()")
+
+
+def _check_properties(properties: Dict[str, Set[int]]) -> None:
+    """Raise ValueError if *properties* does not conform to RFC 20."""
+    valued: Dict[str, Set[int]] = {}
+    for prop, ranks in properties.items():
+        name, sep, value = prop.partition("=")
+        if not name or (sep and not value):
+            raise ValueError(f"property {prop!r} has an empty name or value")
+        if not _ILLEGAL_PROPERTY_CHARS.isdisjoint(prop):
+            raise ValueError(f"property {prop!r} has an illegal character")
+        if sep:
+            seen = valued.setdefault(name, set())
+            if not seen.isdisjoint(ranks):
+                raise ValueError(
+                    f"property {prop!r}: {name!r} already has another value"
+                    f" on rank(s) {_idset_str(seen & ranks)}"
+                )
+            seen |= ranks
 
 
 # ---------------------------------------------------------------------------
@@ -171,6 +194,7 @@ class Rv1Set(ResourceSetImplementation):
             prop: set(IDset(ids_str))
             for prop, ids_str in execution.get("properties", {}).items()
         }
+        _check_properties(self._properties)
 
     # ------------------------------------------------------------------
     # ResourceSetImplementation abstract method implementations
@@ -367,13 +391,6 @@ class Rv1Set(ResourceSetImplementation):
 
     def set_property(self, name: str, ranks=None) -> "Rv1Set":
         """Set property *name* on *ranks* (or all ranks if *ranks* is ``None``)."""
-        if "^" in name:
-            raise ValueError(
-                f"invalid property name {name!r}: '^' is reserved for constraint negation"
-            )
-        if not name:
-            raise ValueError("property name must not be empty")
-
         if ranks is None:
             target = set(self._ranks.keys())
         else:
@@ -386,9 +403,12 @@ class Rv1Set(ResourceSetImplementation):
             if invalid:
                 raise ValueError(f"ranks {_idset_str(invalid)} not in resource set")
 
-        if name not in self._properties:
-            self._properties[name] = set()
-        self._properties[name] |= target
+        properties = {
+            **self._properties,
+            name: self._properties.get(name, set()) | target,
+        }
+        _check_properties(properties)
+        self._properties = properties
         return self
 
     def get_properties(self) -> str:
@@ -523,12 +543,66 @@ class Rv1Set(ResourceSetImplementation):
     # Constraint matching (internal)
     # ------------------------------------------------------------------
 
+    def _has_property(self, rank: int, name: str) -> bool:
+        """Return True if *rank* has property *name*, with or without a value."""
+        if rank in self._properties.get(name, ()):
+            return True
+        return self._find_folded_value(rank, name) is not None
+
+    def _find_folded_value(self, rank: int, name: str) -> Optional[str]:
+        """Scan stored property keys for one that folds *name* with a value
+        (e.g. "power=450") and covers *rank*. Returns the value, or None if
+        no such folded key covers *rank*.
+        """
+        for prop, ranks in self._properties.items():
+            if rank not in ranks:
+                continue
+            key, sep, value = prop.partition("=")
+            if sep and key == name:
+                return value
+        return None
+
+    def _get_property_value(self, rank: int, name: str) -> Optional[str]:
+        """Return the value folded into a stored ``name=value`` key for
+        *rank*, or None if *rank* has no value for *name* (including when
+        the bare name is present with no folded value at all).
+        """
+        return self._find_folded_value(rank, name)
+
+    _COMPARISON_OP_FUNCS = {
+        "lt": operator.lt,
+        "le": operator.le,
+        "gt": operator.gt,
+        "ge": operator.ge,
+        "eq": operator.eq,
+        "ne": operator.ne,
+    }
+
+    def _matches_comparison(self, rank: int, prop: str, threshold, op_func) -> bool:
+        """Return True if *rank*'s folded value for *prop* satisfies op_func."""
+        import math
+
+        value_str = self._get_property_value(rank, prop)
+        if value_str is None:
+            return False
+        try:
+            value = float(value_str)
+        except ValueError:
+            return False
+        if not math.isfinite(value):
+            return False
+        return op_func(value, float(threshold))
+
     _KNOWN_CONSTRAINT_OPS = frozenset(
-        {"properties", "hostlist", "ranks", "and", "or", "not"}
+        {"properties", "hostlist", "ranks", "and", "or", "not", *_COMPARISON_OP_FUNCS}
     )
 
     def _matches_constraint(self, rank: int, info: dict, constraint: dict) -> bool:
         """Return True if *rank* satisfies the RFC 31 *constraint* expression."""
+        if len(constraint) > 1:
+            raise ValueError(
+                f"constraint must only contain 1 operator, got {list(constraint)}"
+            )
         if not any(op in constraint for op in self._KNOWN_CONSTRAINT_OPS):
             raise ValueError(
                 f"unknown constraint operator(s): {list(constraint.keys())}"
@@ -541,14 +615,10 @@ class Rv1Set(ResourceSetImplementation):
                         f"property constraint must be a string, got {type(prop).__name__}"
                     )
                 if prop.startswith("^"):
-                    real = prop[1:]
-                    if real in self._properties and rank in self._properties[real]:
+                    if self._has_property(rank, prop[1:]):
                         return False
                 else:
-                    if (
-                        prop not in self._properties
-                        or rank not in self._properties[prop]
-                    ):
+                    if not self._has_property(rank, prop):
                         return False
             return True
 
@@ -580,4 +650,35 @@ class Rv1Set(ResourceSetImplementation):
                 raise ValueError(f"'not' operand must be a non-empty list, got {ops!r}")
             return not self._matches_constraint(rank, info, ops[0])
 
-        return True  # unreachable given the known-ops check above
+        # Only the comparison operators remain
+        ((op_name, operands),) = constraint.items()
+        if not isinstance(operands, list) or len(operands) != 1:
+            raise ValueError(
+                f"comparison operator '{op_name}' SHALL list exactly one conforming object"
+            )
+        obj = operands[0]
+        if not isinstance(obj, dict):
+            raise ValueError(
+                f"comparison operator '{op_name}' SHALL list exactly one conforming object"
+            )
+        if set(obj.keys()) != {"property", "value"}:
+            raise ValueError(
+                f"comparison operator '{op_name}' SHALL list exactly one conforming object"
+            )
+        prop = obj["property"]
+        threshold = obj["value"]
+        if not isinstance(prop, str) or not prop:
+            raise ValueError("comparison property must not be an empty string")
+        if not isinstance(threshold, (int, float)) or isinstance(threshold, bool):
+            raise ValueError("comparison value is not a number")
+        import math
+
+        try:
+            finite = math.isfinite(float(threshold))
+        except OverflowError:
+            raise ValueError("comparison value is not a number")
+        if not finite:
+            raise ValueError("comparison value is not a number")
+        return self._matches_comparison(
+            rank, prop, threshold, self._COMPARISON_OP_FUNCS[op_name]
+        )

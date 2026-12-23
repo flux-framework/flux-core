@@ -739,6 +739,11 @@ class TestConstraints(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.rset.copy_constraint({"foo": []})
 
+    def test_multiple_operators_raise(self):
+        # Must not silently apply only one of the two operators.
+        with self.assertRaises(ValueError):
+            self.rset.copy_constraint({"properties": ["foo"], "ranks": ["0"]})
+
     # ------------------------------------------------------------------
     # Invalid operand types for logical operators
     # ------------------------------------------------------------------

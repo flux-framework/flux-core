@@ -126,6 +126,31 @@ def _validate_hosts(hosts):
             raise ValueError(f"host constraint contains invalid hosts: {exc}")
 
 
+_COMPARISON_OPS = frozenset({"lt", "le", "gt", "ge", "eq", "ne"})
+
+
+def _validate_comparison_object(obj):
+    if not isinstance(obj, abc.Mapping):
+        raise TypeError("comparison value must be an object with property and value")
+    if set(obj.keys()) != {"property", "value"}:
+        raise TypeError("comparison object must have exactly property and value")
+    prop = obj["property"]
+    if not isinstance(prop, str) or not prop:
+        raise TypeError(f"invalid character in property '{prop}'")
+    _validate_property_query(prop)
+    if "=" in prop or prop[0] in ("!", "^"):
+        raise TypeError(f"invalid character in property '{prop}'")
+    val = obj["value"]
+    if isinstance(val, bool) or not isinstance(val, numbers.Real):
+        raise TypeError(f"comparison value '{val}' is not a number")
+    try:
+        finite = math.isfinite(float(val))
+    except OverflowError:
+        raise ValueError(f"comparison value '{val}' is not a number")
+    if not finite:
+        raise ValueError(f"comparison value '{val}' is not a number")
+
+
 def _validate_constraint_op(operator, args):
     if not isinstance(operator, str):
         raise TypeError(f"constraint operation {operator} is not a string")
@@ -143,6 +168,12 @@ def _validate_constraint_op(operator, args):
     elif operator in ["ranks"]:
         for ranks in args:
             idset.decode(ranks)
+    elif operator in _COMPARISON_OPS:
+        if len(args) != 1:
+            raise TypeError(
+                f"comparison operator '{operator}' SHALL list exactly one conforming object"
+            )
+        _validate_comparison_object(args[0])
     else:
         raise TypeError(f"unknown constraint operator '{operator}'")
 
@@ -151,6 +182,10 @@ def _validate_constraint(constraints):
     """Validate RFC 31 Constraint object"""
     if not isinstance(constraints, abc.Mapping):
         raise TypeError("constraints must be a mapping")
+    if len(constraints) > 1:
+        raise TypeError(
+            f"constraint must only contain 1 operator, got {list(constraints)}"
+        )
     for operator, arg in constraints.items():
         _validate_constraint_op(operator, arg)
 

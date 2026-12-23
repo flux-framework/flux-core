@@ -307,6 +307,28 @@ void test_properties ()
     rnode_remove_property (a, "blingy");
     ok (!rnode_has_property (a, "blingy"),
         "rnode_has_property now returns false");
+    rnode_destroy (b);
+
+    ok (rnode_set_property (a, "power=450") == 0,
+        "rnode_set_property power=450 works");
+    ok (rnode_set_property (a, "power=450") == 0,
+        "rnode_set_property power=450 again works");
+    errno = 0;
+    ok (rnode_set_property (a, "power=300") < 0 && errno == EEXIST,
+        "rnode_set_property power=300 fails with EEXIST");
+    ok (rnode_set_property (a, "power") == 0
+        && rnode_set_property (a, "powercap=1") == 0,
+        "rnode_set_property of power and powercap=1 works");
+
+    if (!(b = rnode_create ("foo", 0, "4-7")))
+        BAIL_OUT ("failed to create rnode object");
+    if (rnode_set_property (b, "power=300") < 0)
+        BAIL_OUT ("failed to set property");
+    ok (rnode_add (a, b) == 0,
+        "rnode_add works when rnodes have different values of a property");
+    ok (rnode_has_property (a, "power=450")
+        && !rnode_has_property (a, "power=300"),
+        "rnode_add keeps the value already held");
 
     rnode_destroy (a);
     rnode_destroy (b);
