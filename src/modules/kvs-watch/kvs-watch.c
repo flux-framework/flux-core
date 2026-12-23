@@ -33,7 +33,7 @@ struct watcher {
     int rootseq;                // last root sequence number sent
     bool canceled;              // true if watcher has been canceled
     bool mute;                  // true if response should be suppressed
-    bool responded;             // true if watcher has responded atleast once
+    bool responded;             // true if watcher has responded at least once
     bool initial_rpc_sent;      // flag is initial watch rpc sent
     bool initial_sentinel_sent; // flag that initial data sent
     bool finished;              // flag indicates if watcher is finished
@@ -745,7 +745,7 @@ static void handle_lookup_response (flux_future_t *f,
              *
              * Note that kvs-watch does not handle monitoring of
              * namespaces being removed and re-created.  On a
-             * kvs.namespace-<NS>removed event, monitoring in a namespace
+             * kvs.namespace-<NS>-removed event, monitoring in a namespace
              * is torn down.  See fatal_errnum var.
              */
             goto error;
@@ -1035,7 +1035,7 @@ static void watcher_respond_ns (struct ns_monitor *nsm)
         watcher_respond (nsm, w);
 
         /* Note: No use-after-free possible since `nsm` may only be destroyed
-         * if nsm->watchers is empty and and thus next == NULL
+         * if nsm->watchers is empty and thus next == NULL
          */
         w = next;
     }
@@ -1120,7 +1120,7 @@ fallthrough:
         watcher_cancel (nsm, w, msg, cancel);
 
         /* Note: No use-after-free possible since `nsm` may only be destroyed
-         * if nsm->watchers is empty and and thus next == NULL
+         * if nsm->watchers is empty and thus next == NULL
          */
         w = next;
     }
