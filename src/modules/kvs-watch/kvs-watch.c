@@ -159,8 +159,7 @@ static void commit_destroy (struct commit *commit)
     if (commit) {
         int saved_errno = errno;
         free (commit->rootref);
-        if (commit->keys)
-            json_decref (commit->keys);
+        json_decref (commit->keys);
         free (commit);
         errno = saved_errno;
     }
