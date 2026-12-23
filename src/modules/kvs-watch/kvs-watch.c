@@ -695,12 +695,13 @@ static int handle_normal_response (flux_t *h,
     return 0;
 }
 
-/* New value of key is available in future 'f' container.
- * Send response to watcher using raw payload from lookup response.
- * Return 0 on success, -1 on error (caller should destroy watcher).
+/* Lookup response for watcher 'w' is available in future 'f'.
+ * Respond to the watcher with the new value, if appropriate.  On
+ * error, respond with the error and set w->finished, so the caller
+ * cleans up the watcher.
  *
- * Special handling done for FLUX_KVS_WATCH_FULL/UNIQ/APPEND, must do
- * some comparisons before returning.
+ * Special handling done for FLUX_KVS_WATCH_FULL/UNIQ/APPEND and
+ * FLUX_KVS_STREAM, must do some comparisons before responding.
  */
 static void handle_lookup_response (flux_future_t *f,
                                     struct watcher *w)
@@ -839,12 +840,13 @@ static void lookup_continuation (flux_future_t *f, void *arg)
 }
 
 /* Like flux_kvs_lookupat() except:
- * - targets kvs.lookup-plus, so root_ref & root_seq are available in
- *   response
- * - blobref param replaces treeobj
- * - namespace param (ignores namespace associated with flux_t handle)
- * - cred params (see N.B. below)
- * Use flux_rpc_get() not flux_kvs_lookup_get() to access the response.
+ * - targets kvs.lookup-plus, so rootseq is available in response
+ * - key, flags, and creds are taken from watcher 'w' (see N.B. below
+ *   regarding creds)
+ * - first request looks up the key in namespace 'ns' at the current
+ *   root, later requests look up the key at root 'blobref' / 'root_seq'
+ * Use flux_rpc_get_unpack() not flux_kvs_lookup_get() to access the
+ * response.
  */
 static flux_future_t *lookupat (flux_t *h,
                                 struct watcher *w,
@@ -991,11 +993,12 @@ static void watcher_respond (struct ns_monitor *nsm, struct watcher *w)
      * is encountered, so that responses are always returned to the
      * watcher in commit order.
      *
-     * Security note: although the requester has already been authenticated
-     * to access the namespace by check_authorization() above, we make the
-     * kvs.lookupat request with the requester's creds, in case the key lookup
-     * traverses to a new namespace.  Leave it up to the KVS module to ensure
-     * the requester is permitted to access *that* namespace.
+     * Security note: although the requester has already been authorized
+     * to access the namespace by flux_msg_cred_authorize() above, we make
+     * the kvs.lookup-plus request with the requester's creds, in case the
+     * key lookup traverses to a new namespace.  Leave it up to the KVS
+     * module to ensure the requester is permitted to access *that*
+     * namespace.
      *
      * Note on FLUX_KVS_WATCH_FULL: A lookup / comparison is done on every
      * change.
@@ -1572,7 +1575,7 @@ nomem:
     json_decref (stats);
 }
 
-/* see comments above in namespace_create() regarding event
+/* see comments above in namespace_monitor() regarding event
  * subscriptions to kvs.namespace */
 static const struct flux_msg_handler_spec htab[] = {
     { .typemask     = FLUX_MSGTYPE_EVENT,
