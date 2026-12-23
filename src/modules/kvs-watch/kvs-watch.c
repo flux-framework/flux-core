@@ -398,9 +398,7 @@ static int load_range (flux_t *h,
 static int handle_initial_response (flux_t *h,
                                     struct watcher *w,
                                     json_t *val,
-                                    const char *root_ref,
-                                    int root_seq,
-                                    const char *namespace)
+                                    int root_seq)
 {
     flux_error_t err;
 
@@ -542,10 +540,7 @@ static int handle_compare_response (flux_t *h,
 
 static int handle_append_response (flux_t *h,
                                    struct watcher *w,
-                                   json_t *val,
-                                   const char *root_ref,
-                                   int root_seq,
-                                   const char *namespace)
+                                   json_t *val)
 {
     flux_error_t err;
 
@@ -712,7 +707,6 @@ static void handle_lookup_response (flux_future_t *f,
 {
     flux_t *h = flux_future_get_flux (f);
     int errnum;
-    const char *root_ref;
     int root_seq;
     json_t *val;
 
@@ -734,9 +728,8 @@ static void handle_lookup_response (flux_future_t *f,
         }
 
         if (flux_rpc_get_unpack (f,
-                                 "{ s:o s:s s:i }",
+                                 "{ s:o s:i }",
                                  "val", &val,
-                                 "rootref", &root_ref,
                                  "rootseq", &root_seq) < 0) {
             /* It is worth mentioning ENOTSUP error conditions here.
              *
@@ -758,12 +751,7 @@ static void handle_lookup_response (flux_future_t *f,
             goto error;
         }
 
-        if (handle_initial_response (h,
-                                     w,
-                                     val,
-                                     root_ref,
-                                     root_seq,
-                                     w->nsm->ns_name) < 0)
+        if (handle_initial_response (h, w, val, root_seq) < 0)
             goto finished;
     }
     else {
@@ -775,9 +763,8 @@ static void handle_lookup_response (flux_future_t *f,
         }
 
         if (flux_rpc_get_unpack (f,
-                                 "{ s:o s:s s:i }",
+                                 "{ s:o s:i }",
                                  "val", &val,
-                                 "rootref", &root_ref,
                                  "rootseq", &root_seq) < 0)
             goto error;
 
@@ -794,12 +781,7 @@ static void handle_lookup_response (flux_future_t *f,
             }
             else if ((w->flags & FLUX_KVS_WATCH_APPEND)
                      || (w->flags & FLUX_KVS_STREAM)) {
-                if (handle_append_response (h,
-                                            w,
-                                            val,
-                                            root_ref,
-                                            root_seq,
-                                            w->nsm->ns_name) < 0)
+                if (handle_append_response (h, w, val) < 0)
                     goto finished;
             }
             else {
