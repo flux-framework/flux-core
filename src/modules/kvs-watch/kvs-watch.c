@@ -1362,8 +1362,8 @@ cleanup:
  * need not wait for the next commit to occur in the arbitrarily distant
  * future.
  */
-struct ns_monitor *namespace_monitor (struct watch_ctx *ctx,
-                                      const char *ns)
+static struct ns_monitor *namespace_monitor (struct watch_ctx *ctx,
+                                             const char *ns)
 {
     struct ns_monitor *nsm;
 
