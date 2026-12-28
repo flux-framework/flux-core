@@ -606,6 +606,58 @@ test_expect_success NO_CHAIN_LINT 'flux kvs get --watch, normalized key matching
 	wait $pid
 '
 
+# Exercise the setroot fast path in kvs-watch, which only responds to
+# watchers of changed keys and FLUX_KVS_WATCH_FULL watchers when a
+# commit changes fewer keys than there are watchers.  Use a dedicated
+# namespace so the watcher count is known.
+
+wait_watcherscount() {
+	ns=$1
+	count=$2
+	test_wait_until "[ \"\$(flux module stats --parse namespaces.${ns}.watchers kvs-watch 2> /dev/null)\" = \"${count}\" ]"
+}
+
+wait_linecount() {
+	file=$1
+	count=$2
+	test_wait_until "[ \$(wc -l < ${file}) -eq ${count} ]"
+}
+
+test_expect_success NO_CHAIN_LINT 'flux kvs get --watch, setroot fast path works' '
+	flux kvs namespace create fastpath &&
+	flux kvs put --namespace=fastpath dir.a=1 dir.b=1
+	flux kvs get --namespace=fastpath --watch --count=2 \
+		     dir.a > fastpath_a.out &
+	pida=$!
+	flux kvs get --namespace=fastpath --watch --count=2 \
+		     dir.b > fastpath_b.out &
+	pidb=$!
+	flux kvs get --namespace=fastpath --watch --full --treeobj --count=4 \
+		     dir > fastpath_dir.out &
+	piddir=$! &&
+	wait_watcherscount fastpath 3 &&
+	wait_linecount fastpath_a.out 1 &&
+	wait_linecount fastpath_b.out 1 &&
+	wait_linecount fastpath_dir.out 1 &&
+	flux kvs put --namespace=fastpath dir.a=2 &&
+	wait_linecount fastpath_a.out 2 &&
+	wait_linecount fastpath_dir.out 2 &&
+	test $(wc -l < fastpath_b.out) -eq 1 &&
+	wait $pida &&
+	wait_watcherscount fastpath 2 &&
+	flux kvs put --namespace=fastpath dir.c=1 &&
+	wait_linecount fastpath_dir.out 3 &&
+	test $(wc -l < fastpath_b.out) -eq 1 &&
+	flux kvs put --namespace=fastpath dir.b=2 &&
+	wait $pidb &&
+	wait $piddir &&
+	printf "1\n2\n" > fastpath.exp &&
+	test_cmp fastpath.exp fastpath_a.out &&
+	test_cmp fastpath.exp fastpath_b.out &&
+	test $(wc -l < fastpath_dir.out) -eq 4 &&
+	flux kvs namespace remove fastpath
+'
+
 #
 # kvs stream flag
 #
