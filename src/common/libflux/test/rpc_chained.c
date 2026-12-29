@@ -343,6 +343,66 @@ void test_or_then_error_string (flux_t *h)
     flux_future_destroy (f2);
 }
 
+/*  Destroy the composite future while the second incr() RPC is in flight
+ *   (issue #8017). The response arrives later and must not fulfill the
+ *   destroyed future. The continuation destroys the composite future
+ *   itself, which also destroys `f`, so it must not destroy `f` again.
+ */
+static int destroy_inflight_calls;
+
+void destroy_inflight_continuation (flux_future_t *f, void *arg)
+{
+    flux_future_t **fp = arg;
+    flux_t *h = flux_future_get_flux (f);
+    flux_future_t *f_next;
+    int n;
+
+    destroy_inflight_calls++;
+    if (incr_get (f, &n) < 0
+        || !(f_next = incr (h, n)))
+        BAIL_OUT ("incr failed");
+    if (flux_future_continue (f, f_next) < 0)
+        BAIL_OUT ("flux_future_continue failed");
+    flux_future_destroy (*fp);
+    *fp = NULL;
+}
+
+void destroy_inflight_then (flux_future_t *f, void *arg)
+{
+    destroy_inflight_calls += 100;
+    flux_future_destroy (f);
+}
+
+void test_chained_destroy_inflight (flux_t *h)
+{
+    flux_future_t *f, *f_next;
+    int count;
+
+    if (!(f = incr (h, 0)))
+        BAIL_OUT ("incr failed");
+    if (!(f_next = flux_future_and_then (f,
+                                         destroy_inflight_continuation,
+                                         &f_next)))
+        BAIL_OUT ("flux_future_and_then failed");
+    ok (flux_future_then (f_next, -1., destroy_inflight_then, NULL) == 0,
+        "chained-destroy-inflight: continuation registered");
+    ok (flux_reactor_run (flux_get_reactor (h), 0) >= 0,
+        "chained-destroy-inflight: reactor returned success");
+    ok (destroy_inflight_calls == 1 && f_next == NULL,
+        "chained-destroy-inflight: chain destroyed with second RPC in flight");
+
+    /*  The response to the abandoned RPC has been sent by now. Make sure
+     *   the handle still works and the stale response is harmless.
+     */
+    ok ((f = incr (h, 40)) != NULL
+        && incr_get (f, &count) == 0
+        && count == 41,
+        "chained-destroy-inflight: handle works after stale response");
+    flux_future_destroy (f);
+    ok (destroy_inflight_calls == 1,
+        "chained-destroy-inflight: destroyed composite was not fulfilled");
+}
+
 int main (int argc, char *argv[])
 {
     flux_t *h;
@@ -364,6 +424,7 @@ int main (int argc, char *argv[])
     test_chained_now_harder (h);
     test_or_then (h);
     test_or_then_error_string (h);
+    test_chained_destroy_inflight (h);
 
     ok (test_server_stop (h) == 0,
         "stopped test server thread");

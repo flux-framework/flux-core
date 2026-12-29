@@ -799,6 +799,304 @@ static void test_issue_5923 (flux_reactor_t *r)
         "issue5923: and_then_cb was not called");
 }
 
+static void issue8017_and_then_cb (flux_future_t *f, void *arg)
+{
+    flux_future_destroy (f);
+}
+
+static void issue8017_set_flag (void *arg)
+{
+    bool *flag = arg;
+    *flag = true;
+}
+
+/*  Destroying the "next" future returned by flux_future_and_then(3)
+ *   after flux_future_continue(3) has been called on its previous future
+ *   must also destroy the continued future, so that its continuation
+ *   cannot fulfill the destroyed "next" future (issue #8017).
+ */
+static void test_issue_8017 (flux_reactor_t *r)
+{
+    flux_future_t *prev, *next, *f;
+    bool destroyed = false;
+
+    if (!(prev = flux_future_create (NULL, NULL)))
+        BAIL_OUT ("flux_future_create failed");
+    flux_future_set_reactor (prev, r);
+    if (!(next = flux_future_and_then (prev, issue8017_and_then_cb, NULL)))
+        BAIL_OUT ("flux_future_and_then failed");
+    if (!(f = future_timeout (0.01)))
+        BAIL_OUT ("future_timeout failed");
+    if (flux_future_aux_set (f, NULL, &destroyed, issue8017_set_flag) < 0)
+        BAIL_OUT ("flux_future_aux_set failed");
+
+    ok (flux_future_continue (prev, f) == 0,
+        "issue8017: flux_future_continue works");
+    flux_future_destroy (next);
+    ok (destroyed,
+        "issue8017: destroying next destroys the continued future");
+    ok (flux_reactor_run (r, 0) == 0,
+        "issue8017: flux_reactor_run returns 0");
+}
+
+/*  As above, but continue from inside the and_then callback (the usual
+ *   way flux_future_continue(3) is called) and destroy next from a timer
+ *   while the continued future is still pending.
+ */
+struct issue8017_ctx {
+    flux_future_t *next;
+    double delay;
+    bool destroyed;
+    bool destroy_next_in_cb;
+    int calls;
+};
+
+static void issue8017_continue_cb (flux_future_t *f, void *arg)
+{
+    struct issue8017_ctx *ctx = arg;
+    flux_future_t *t;
+
+    ctx->calls++;
+    if (!(t = future_timeout (ctx->delay)))
+        BAIL_OUT ("future_timeout failed");
+    if (flux_future_aux_set (t, NULL, &ctx->destroyed, issue8017_set_flag) < 0)
+        BAIL_OUT ("flux_future_aux_set failed");
+    if (flux_future_continue (f, t) < 0)
+        BAIL_OUT ("flux_future_continue failed");
+    if (ctx->destroy_next_in_cb) {
+        /*  Destroying next destroys f, so f must not be destroyed here */
+        flux_future_destroy (ctx->next);
+        ctx->next = NULL;
+        return;
+    }
+    flux_future_destroy (f);
+}
+
+static void issue8017_destroy_next (flux_reactor_t *r,
+                                    flux_watcher_t *w,
+                                    int revents,
+                                    void *arg)
+{
+    struct issue8017_ctx *ctx = arg;
+    flux_future_destroy (ctx->next);
+    ctx->next = NULL;
+}
+
+static void issue8017_next_cb (flux_future_t *f, void *arg)
+{
+    struct issue8017_ctx *ctx = arg;
+    ctx->calls += 100;
+    flux_future_destroy (f);
+}
+
+static void test_issue_8017_in_callback (flux_reactor_t *r)
+{
+    struct issue8017_ctx ctx = { .delay = 0.1 };
+    flux_future_t *prev;
+    flux_watcher_t *w;
+
+    if (!(prev = flux_future_create (NULL, NULL)))
+        BAIL_OUT ("flux_future_create failed");
+    flux_future_set_reactor (prev, r);
+    if (!(ctx.next = flux_future_and_then (prev, issue8017_continue_cb, &ctx)))
+        BAIL_OUT ("flux_future_and_then failed");
+    if (flux_future_then (ctx.next, -1., issue8017_next_cb, &ctx) < 0)
+        BAIL_OUT ("flux_future_then failed");
+    if (!(w = flux_timer_watcher_create (r,
+                                         0.01,
+                                         0.,
+                                         issue8017_destroy_next,
+                                         &ctx)))
+        BAIL_OUT ("flux_timer_watcher_create failed");
+    flux_watcher_start (w);
+    flux_future_fulfill (prev, NULL, NULL);
+
+    ok (flux_reactor_run (r, 0) == 0,
+        "issue8017: reactor runs after next destroyed while continued");
+    ok (ctx.calls == 1,
+        "issue8017: and_then callback ran, next callback did not");
+    ok (ctx.destroyed,
+        "issue8017: continued future was destroyed with next");
+    flux_watcher_destroy (w);
+}
+
+/*  The and_then callback destroys next itself, with and without first
+ *   calling flux_future_continue(3).
+ */
+static void issue8017_destroy_next_cb (flux_future_t *f, void *arg)
+{
+    struct issue8017_ctx *ctx = arg;
+    ctx->calls++;
+    /*  Destroying next destroys f, so f must not be destroyed here */
+    flux_future_destroy (ctx->next);
+    ctx->next = NULL;
+}
+
+static void test_issue_8017_destroy_in_callback (flux_reactor_t *r)
+{
+    for (int i = 0; i < 2; i++) {
+        struct issue8017_ctx ctx = { .delay = 0.01 };
+        flux_future_t *prev;
+        flux_continuation_f cb = i == 0 ? issue8017_destroy_next_cb
+                                        : issue8017_continue_cb;
+        const char *how = i == 0 ? "without" : "after";
+
+        ctx.destroy_next_in_cb = true;
+        if (!(prev = flux_future_create (NULL, NULL)))
+            BAIL_OUT ("flux_future_create failed");
+        flux_future_set_reactor (prev, r);
+        if (!(ctx.next = flux_future_and_then (prev, cb, &ctx)))
+            BAIL_OUT ("flux_future_and_then failed");
+        if (flux_future_then (ctx.next, -1., issue8017_next_cb, &ctx) < 0)
+            BAIL_OUT ("flux_future_then failed");
+        flux_future_fulfill (prev, NULL, NULL);
+        ok (flux_reactor_run (r, 0) == 0 && ctx.calls == 1,
+            "issue8017: callback may destroy next %s continuing", how);
+        if (i == 1)
+            ok (ctx.destroyed,
+                "issue8017: continued future was destroyed with next");
+    }
+}
+
+/*  Destroy the last future of a chain of two continued stages while each
+ *   stage is pending.
+ */
+struct issue8017_chain {
+    flux_future_t *last;
+    int stage1;
+    int stage2;
+    int done;
+};
+
+static void issue8017_stage_cb (flux_future_t *f, void *arg)
+{
+    int *count = arg;
+    flux_future_t *t;
+
+    (*count)++;
+    if (!(t = future_timeout (0.05)))
+        BAIL_OUT ("future_timeout failed");
+    if (flux_future_continue (f, t) < 0)
+        BAIL_OUT ("flux_future_continue failed");
+    flux_future_destroy (f);
+}
+
+static void issue8017_chain_done (flux_future_t *f, void *arg)
+{
+    struct issue8017_chain *chain = arg;
+    chain->done++;
+    flux_future_destroy (f);
+}
+
+static void issue8017_destroy_last (flux_reactor_t *r,
+                                    flux_watcher_t *w,
+                                    int revents,
+                                    void *arg)
+{
+    struct issue8017_chain *chain = arg;
+    flux_future_destroy (chain->last);
+    chain->last = NULL;
+}
+
+static void test_issue_8017_chain (flux_reactor_t *r)
+{
+    /*  stage 1 is pending from 0 to 0.05s, stage 2 from 0.05 to 0.1s */
+    double when[] = { 0.025, 0.075 };
+
+    for (int i = 0; i < 2; i++) {
+        struct issue8017_chain chain = { 0 };
+        flux_future_t *prev, *mid;
+        flux_watcher_t *w;
+
+        if (!(prev = flux_future_create (NULL, NULL)))
+            BAIL_OUT ("flux_future_create failed");
+        flux_future_set_reactor (prev, r);
+        if (!(mid = flux_future_and_then (prev,
+                                          issue8017_stage_cb,
+                                          &chain.stage1))
+            || !(chain.last = flux_future_and_then (mid,
+                                                    issue8017_stage_cb,
+                                                    &chain.stage2)))
+            BAIL_OUT ("flux_future_and_then failed");
+        if (flux_future_then (chain.last, -1., issue8017_chain_done, &chain) < 0)
+            BAIL_OUT ("flux_future_then failed");
+        if (!(w = flux_timer_watcher_create (r,
+                                             when[i],
+                                             0.,
+                                             issue8017_destroy_last,
+                                             &chain)))
+            BAIL_OUT ("flux_timer_watcher_create failed");
+        flux_watcher_start (w);
+        flux_future_fulfill (prev, NULL, NULL);
+
+        ok (flux_reactor_run (r, 0) == 0,
+            "issue8017: chain destroyed during stage %d: reactor runs", i + 1);
+        ok (chain.stage1 == 1 && chain.stage2 == i && chain.done == 0,
+            "issue8017: chain destroyed during stage %d: later stages skipped",
+            i + 1);
+        flux_watcher_destroy (w);
+    }
+}
+
+/*  Another holder keeps a reference on the continued future when next is
+ *   destroyed. The continued future must not be destroyed again when it
+ *   is fulfilled later, since that reference is not ours.
+ */
+static void test_issue_8017_extra_ref (flux_reactor_t *r)
+{
+    flux_future_t *prev, *next, *f;
+
+    if (!(prev = flux_future_create (NULL, NULL)))
+        BAIL_OUT ("flux_future_create failed");
+    flux_future_set_reactor (prev, r);
+    if (!(next = flux_future_and_then (prev, issue8017_and_then_cb, NULL)))
+        BAIL_OUT ("flux_future_and_then failed");
+    if (!(f = future_timeout (0.01)))
+        BAIL_OUT ("future_timeout failed");
+
+    ok (flux_future_continue (prev, f) == 0,
+        "issue8017: flux_future_continue works");
+    flux_future_incref (f);
+    flux_future_destroy (next);
+    ok (flux_reactor_run (r, 0) == 0,
+        "issue8017: reactor runs with an extra reference on continued future");
+    ok (flux_future_is_ready (f),
+        "issue8017: continued future was fulfilled");
+    flux_future_destroy (f);
+}
+
+/*  Only one future may be pending to fulfill next. A second, different
+ *   future fails with EEXIST, while continuing again with the same future
+ *   still works.
+ */
+static void test_continue_eexist (flux_reactor_t *r)
+{
+    flux_future_t *prev, *next, *f, *f2;
+
+    if (!(prev = flux_future_create (NULL, NULL)))
+        BAIL_OUT ("flux_future_create failed");
+    flux_future_set_reactor (prev, r);
+    if (!(next = flux_future_and_then (prev, issue8017_and_then_cb, NULL)))
+        BAIL_OUT ("flux_future_and_then failed");
+    if (!(f = future_timeout (0.01))
+        || !(f2 = flux_future_create (NULL, NULL)))
+        BAIL_OUT ("future create failed");
+
+    ok (flux_future_continue (prev, f) == 0,
+        "flux_future_continue works");
+    errno = 0;
+    ok (flux_future_continue (prev, f2) < 0 && errno == EEXIST,
+        "flux_future_continue with a second future fails with EEXIST");
+    ok (flux_future_continue (prev, f) == 0,
+        "flux_future_continue with the same future again works");
+    flux_future_destroy (f2);
+    ok (flux_reactor_run (r, 0) == 0,
+        "flux_reactor_run returns 0");
+    ok (flux_future_is_ready (next) && flux_future_get (next, NULL) == 0,
+        "next was fulfilled by the continued future");
+    flux_future_destroy (next);
+}
+
 int main (int argc, char *argv[])
 {
     flux_reactor_t *reactor;
@@ -829,6 +1127,12 @@ int main (int argc, char *argv[])
     test_future_fulfill_next (reactor);
 
     test_issue_5923 (reactor);
+    test_issue_8017 (reactor);
+    test_issue_8017_in_callback (reactor);
+    test_issue_8017_destroy_in_callback (reactor);
+    test_issue_8017_chain (reactor);
+    test_issue_8017_extra_ref (reactor);
+    test_continue_eexist (reactor);
 
     flux_reactor_destroy (reactor);
 

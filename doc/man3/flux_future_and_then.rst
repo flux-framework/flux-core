@@ -87,6 +87,25 @@ to ``NULL`` if the caller desires the next future in the chain to
 that normally occurs for non-continued futures after the callback
 completes.
 
+On success, :func:`flux_future_continue` takes ownership of :var:`f`, which
+is destroyed once it has fulfilled the next future in the chain. On
+failure, the caller retains ownership of :var:`f`. Only one future may be
+pending to fulfill the next future: calling :func:`flux_future_continue`
+again with the same :var:`f` has no further effect, while calling it with
+a different future before :var:`f` has fulfilled the next future fails with
+``EEXIST``.
+
+Destroying the next future abandons the chain before it: the previous
+future, and any future passed to :func:`flux_future_continue` that has not
+yet fulfilled the next future, are destroyed with it. Work that is already
+in progress is not canceled. For example, an RPC that has already been
+sent may still be processed by the server, but its response is ignored.
+
+Since destroying the next future (or a later future in the chain)
+destroys the previous future, a continuation callback that destroys it
+must not also destroy its own future argument, or that future is
+destroyed twice.
+
 :func:`flux_future_continue_error` is like :func:`flux_future_continue`
 but immediately fulfills the next future in the chain with an error and
 an optional error string. Once :func:`flux_future_continue_error`
@@ -127,6 +146,10 @@ EINVAL
 
 ENOENT
    The requested object is not found.
+
+EEXIST
+   :func:`flux_future_continue` was called with a future while another
+   future is pending to fulfill the next future in the chain.
 
 
 RESOURCES
