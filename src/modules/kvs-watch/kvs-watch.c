@@ -51,6 +51,8 @@ struct watcher {
     int prev_end_index;         // previous end index loaded
     int loaded_blob_count;      // number of indices loaded (for FLUX_KVS_STREAM)
     void *handle;               // zlistx_t handle
+    zlistx_t *index_list;       // nsm->full_watchers or nsm->key_watchers list
+    void *index_handle;         // zlistx_t handle in index_list
 };
 
 /* Current KVS root.
@@ -70,6 +72,11 @@ struct commit {
  * and survive entry removals.  That cannot be done with zhashx_t without
  * retrieving a costly zhashx_keys() list.  Thus, we have watchers on a list
  * and a separate hash for quick lookup access to watchers.
+ *
+ * In addition, watchers are indexed by key in 'key_watchers' (or on
+ * 'full_watchers' for FLUX_KVS_WATCH_FULL watchers), so that a setroot
+ * event need only visit the watchers of keys changed in the commit
+ * rather than iterate over every watcher in the namespace.
  */
 struct ns_monitor {
     char *ns_name;              // namespace name, hash key for ctx->namespaces
@@ -84,6 +91,9 @@ struct ns_monitor {
     bool subscribed;            // subscription active
     flux_future_t *getrootf;    // initial getroot future
     flux_future_t *eventsubf;   // for event subscription
+    zhashx_t *key_watchers;     // key -> zlistx_t of watchers of that key
+    zlistx_t *full_watchers;    // FLUX_KVS_WATCH_FULL watchers
+    bool busy;                  // defer namespace destroy if true
 };
 
 /* Module state.
@@ -190,6 +200,8 @@ static void namespace_destroy (void **data)
         struct ns_monitor *nsm = *data;
         int saved_errno = errno;
         commit_destroy (nsm->commit);
+        zhashx_destroy (&nsm->key_watchers);
+        zlistx_destroy (&nsm->full_watchers);
         zlistx_destroy (&nsm->watchers);
         zhashx_destroy (&nsm->watcher_matchtags);
         if (nsm->subscribed) {
@@ -218,6 +230,15 @@ static void watcher_destructor (void **item)
     }
 }
 
+static void key_watchers_destructor (void **item)
+{
+    if (item) {
+        zlistx_t *l = *item;
+        zlistx_destroy (&l);
+        *item = NULL;
+    }
+}
+
 static struct ns_monitor *namespace_create (struct watch_ctx *ctx,
                                             const char *ns)
 {
@@ -229,6 +250,11 @@ static struct ns_monitor *namespace_create (struct watch_ctx *ctx,
         goto error;
     zlistx_set_destructor (nsm->watchers, watcher_destructor);
     if (!(nsm->watcher_matchtags = zhashx_new ()))
+        goto error;
+    if (!(nsm->key_watchers = zhashx_new ()))
+        goto error;
+    zhashx_set_destructor (nsm->key_watchers, key_watchers_destructor);
+    if (!(nsm->full_watchers = zlistx_new ()))
         goto error;
     if (!(nsm->ns_name = strdup (ns)))
         goto error;
@@ -249,18 +275,59 @@ static bool key_match (json_t *o, const char *key)
     return false;
 }
 
+/* Add watcher to nsm->full_watchers or nsm->key_watchers.
+ */
+static int watcher_index_add (struct ns_monitor *nsm, struct watcher *w)
+{
+    zlistx_t *l;
+    bool created = false;
+
+    if (w->flags & FLUX_KVS_WATCH_FULL)
+        l = nsm->full_watchers;
+    else if (!(l = zhashx_lookup (nsm->key_watchers, w->key))) {
+        if (!(l = zlistx_new ()))
+            goto nomem;
+        (void)zhashx_insert (nsm->key_watchers, w->key, l);
+        created = true;
+    }
+    if (!(w->index_handle = zlistx_add_end (l, w))) {
+        if (created)
+            zhashx_delete (nsm->key_watchers, w->key);
+        goto nomem;
+    }
+    w->index_list = l;
+    return 0;
+nomem:
+    errno = ENOMEM;
+    return -1;
+}
+
+static void watcher_index_remove (struct ns_monitor *nsm, struct watcher *w)
+{
+    if (!w->index_list)
+        return;
+    zlistx_delete (w->index_list, w->index_handle);
+    if (w->index_list != nsm->full_watchers
+        && zlistx_size (w->index_list) == 0)
+        zhashx_delete (nsm->key_watchers, w->key);
+    w->index_list = NULL;
+    w->index_handle = NULL;
+}
+
 static void watcher_cleanup (struct ns_monitor *nsm, struct watcher *w)
 {
     /* it is possible lookups & loads are in flight, they will be
      * cleaned in watcher_destroy() */
+    watcher_index_remove (nsm, w);
     zhashx_delete (nsm->watcher_matchtags, w->matchtag_key);
     zhashx_delete (nsm->ctx->namespace_matchtags, w->matchtag_key);
     zlistx_delete (nsm->watchers, w->handle);
     /* under extremely racy scenarios, it is possible getroot or
      * event_subscribe is in flight and not complete, but we will destroy
      * namespace_monitor if there are no watchers.
+     * If nsm->busy, the caller is responsible for this.
      */
-    if (zlistx_size (nsm->watchers) == 0)
+    if (!nsm->busy && zlistx_size (nsm->watchers) == 0)
         zhashx_delete (nsm->ctx->namespaces, nsm->ns_name);
 }
 
@@ -979,11 +1046,20 @@ static void watcher_respond (struct ns_monitor *nsm, struct watcher *w)
     }
     if (nsm->errnum != 0) {
         /* if namespace not yet created, don't return error to user if
-         * they want to wait, unless they only want to wait for the key */
+         * they want to wait, unless they only want to wait for the key
+         *
+         * N.B. This is the only path that returns with the watcher
+         * neither primed (w->rootseq != -1) nor finished.  It is only
+         * reachable before the first commit (nsm->errnum == ENOTSUP is
+         * only set by namespace_getroot_continuation() while
+         * nsm->commit == NULL).  The fast path in setroot_cb() depends
+         * on this, see the comment there.
+         */
         if ((w->flags & FLUX_KVS_WAITCREATE)
             && !(w->flags & FLUX_KVS_WAITCREATE_KEY_ONLY)
             && nsm->errnum == ENOTSUP
             && w->responded == false) {
+            assert (nsm->commit == NULL);
             nsm->errnum = 0;
             return;
         }
@@ -995,6 +1071,14 @@ static void watcher_respond (struct ns_monitor *nsm, struct watcher *w)
      * case is handled by error handling above.
      */
     assert (nsm->commit != NULL);
+    /* N.B. The fast path in setroot_cb() skips watchers that are not
+     * FLUX_KVS_WATCH_FULL and whose key is not in the commit's keys.
+     * It assumes that, once nsm->commit is set, this function does
+     * nothing for such a watcher if it has been primed.  Any new early
+     * return that leaves w->rootseq == -1, or any new action taken on
+     * a watcher whose key did not change, must be reconciled with that
+     * fast path.
+     */
     if (nsm->commit->rootseq <= w->rootseq)
         return;
     if (flux_msg_cred_authorize (w->cred, nsm->owner) < 0) {
@@ -1059,6 +1143,51 @@ static void watcher_respond_ns (struct ns_monitor *nsm)
          */
         w = next;
     }
+}
+
+/* Respond to the watchers in list 'l'.
+ * N.B. watcher_respond() may remove a watcher from 'l', and if it was
+ * the last watcher of its key, destroy 'l'.  Get the next watcher before
+ * calling watcher_respond(); 'l' is only destroyed when it becomes empty,
+ * in which case next == NULL and 'l' is not accessed again.
+ */
+static void watcher_respond_list (struct ns_monitor *nsm, zlistx_t *l)
+{
+    struct watcher *w = zlistx_first (l);
+    while (w) {
+        struct watcher *next = zlistx_next (l);
+        watcher_respond (nsm, w);
+        w = next;
+    }
+}
+
+/* Respond to the watchers that may be affected by a commit that
+ * changed 'keys', i.e. the watchers of those keys and all
+ * FLUX_KVS_WATCH_FULL watchers.  Other watchers are skipped, as
+ * watcher_respond() would do nothing for them.
+ *
+ * This is only valid if every watcher has been primed (rootseq != -1)
+ * and there is no error pending for the namespace, otherwise
+ * watcher_respond_ns() must be used.
+ *
+ * Namespace destruction is deferred via nsm->busy until the end, since
+ * 'nsm' is accessed after each watcher_respond() call.
+ */
+static void watcher_respond_keys (struct ns_monitor *nsm, json_t *keys)
+{
+    const char *key;
+    json_t *val;
+    zlistx_t *l;
+
+    nsm->busy = true;
+    watcher_respond_list (nsm, nsm->full_watchers);
+    json_object_foreach (keys, key, val) {
+        if ((l = zhashx_lookup (nsm->key_watchers, key)))
+            watcher_respond_list (nsm, l);
+    }
+    nsm->busy = false;
+    if (zlistx_size (nsm->watchers) == 0)
+        zhashx_delete (nsm->ctx->namespaces, nsm->ns_name);
 }
 
 /* Cancel watcher 'w' if it matches:
@@ -1290,6 +1419,33 @@ static void setroot_cb (flux_t *h,
         nsm->errnum = errno;
         goto done;
     }
+    /* Fast path: once a commit has been processed and no error is
+     * pending, every watcher has been primed (rootseq != -1) and
+     * authorized against an established owner.  Watchers added after
+     * the first commit are primed (or fail) immediately in lookup_cb(),
+     * and watchers added before it are primed (or fail) by the full
+     * watcher_respond_ns() scan of the first commit.  Therefore only
+     * watchers of changed keys and WATCH_FULL watchers can be affected
+     * by this commit.  Avoid iterating over all watchers.
+     *
+     * N.B. This depends on watcher_respond() doing nothing for a
+     * primed watcher of an unchanged key.  The only path in
+     * watcher_respond() that returns without priming or finishing a
+     * watcher is the WAITCREATE/ENOTSUP case, which is only reachable
+     * while nsm->commit == NULL (asserted there), so it cannot leave
+     * an unprimed watcher behind once this fast path is possible.
+     * If watcher_respond() changes, revisit this.
+     */
+    if (nsm->commit
+        && nsm->errnum == 0
+        && nsm->fatal_errnum == 0
+        && json_is_object (keys)
+        && json_object_size (keys) < zlistx_size (nsm->watchers)) {
+        commit_destroy (nsm->commit);
+        nsm->commit = commit;
+        watcher_respond_keys (nsm, keys);
+        return;
+    }
     commit_destroy (nsm->commit);
     nsm->commit = commit;
     if (nsm->owner == FLUX_USERID_UNKNOWN)
@@ -1507,8 +1663,15 @@ static void lookup_cb (flux_t *h,
         goto error;
     }
     if (zhashx_insert (ctx->namespace_matchtags, w->matchtag_key, nsm) < 0) {
+        zhashx_delete (nsm->watcher_matchtags, w->matchtag_key);
         zlistx_delete (nsm->watchers, w->handle);
         errno = EINVAL;
+        goto error;
+    }
+    if (watcher_index_add (nsm, w) < 0) {
+        zhashx_delete (nsm->watcher_matchtags, w->matchtag_key);
+        zhashx_delete (ctx->namespace_matchtags, w->matchtag_key);
+        zlistx_delete (nsm->watchers, w->handle);
         goto error;
     }
     if (nsm->commit)
