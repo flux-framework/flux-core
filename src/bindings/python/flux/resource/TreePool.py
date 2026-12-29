@@ -154,6 +154,7 @@ class TreeResourceRequest(ResourceRequest):
             "nodefactor": 1,
             "slot_above_node": False,
             "container_level": None,
+            "slot_label": "task",
         }
 
         def walk(res_list, nodefactor, depth=0):
@@ -186,6 +187,7 @@ class TreeResourceRequest(ResourceRequest):
                         new_nf = -1
                     if rtype == "slot":
                         state["nslots"] = count
+                        state["slot_label"] = vertex.get("label", "task")
                         if vertex.get("exclusive", False):
                             state["exclusive"] = True
                     elif rtype == "core":
@@ -258,6 +260,7 @@ class TreeResourceRequest(ResourceRequest):
             constraint,
             state["exclusive"],
             jobspec,
+            slot_label=state["slot_label"],
             container_level=state["container_level"],
         )
 

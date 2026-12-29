@@ -11,7 +11,9 @@
 #ifndef _SHELL_AFFINITY_H
 #define _SHELL_AFFINITY_H
 
+#include <stdbool.h>
 #include <hwloc.h>
+#include <flux/shell.h>
 
 /*  Parse a list of hwloc bitmap strings from `setlist` in list, bitmask,
  *  or taskset form and return an allocated hwloc_cpuset_t array of size
@@ -29,6 +31,25 @@ hwloc_cpuset_t *cpuset_array_create (int size);
  *  or parse_cpuset_list().
  */
 void cpuset_array_destroy (hwloc_cpuset_t *set, int size);
+
+/* Return the union of the `key` resources ("cores" or "gpus") of the slot
+ * groups of this shell rank as an RFC 22 idset string. Caller must free
+ * the result.
+ */
+char *shell_slots_ids (flux_shell_t *shell, const char *key);
+
+/* Get the local id of `task`, which must be less
+ * than `nlocal`, the `key` resources ("cores" or "gpus") of its slot
+ * group as an RFC 22 idset string, and its index among the `ntasks` tasks
+ * of the group. Log an error and return -1 on failure.
+ */
+int shell_task_slot (flux_shell_task_t *task,
+                     int nlocal,
+                     const char *key,
+                     int *localid,
+                     const char **ids,
+                     int *ntasks,
+                     int *task_index);
 
 #endif /* !_SHELL_AFFINITY_H */
 

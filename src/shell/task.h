@@ -50,6 +50,11 @@ struct shell_task {
     void *io_cb_arg;
 
     struct aux_item *aux;
+
+    /* Task slot group of this task, from RFC 20 slots in R or created by
+     * the shell
+     */
+    json_t *slot;
 };
 
 void shell_task_destroy (struct shell_task *task);

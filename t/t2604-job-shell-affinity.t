@@ -625,4 +625,208 @@ test_expect_success 'flux-shell: gpu-affinity uneven distribution node-exclusive
 	sort -k1,1n ${name}.output > ${name}.out &&
 	test_cmp ${name}.expected ${name}.out
 '
+#
+# GPU affinity with RFC 20 slots in R
+#
+test_expect_success 'flux-shell: create R with cpu and gpu slots' '
+	flux R encode -r 0 -c 0-7 -g 4-7 -H $(hostname) | \
+	    jq -c ".execution.R_lite[0].slots = [
+		{\"label\": \"task\", \"count\": 2, \"core\": \"0-3\"},
+		{\"label\": \"task\", \"count\": 2, \"core\": \"4-7\",
+		 \"gpu\": \"4-7\"}]" \
+	    >R.slots
+'
+# Usage: gpu_slots_check NAME EXPECTED ARGS...
+gpu_slots_check() {
+	name=$1 &&
+	expected="$2" &&
+	shift 2 &&
+	flux run --label-io --setattr=alloc-bypass.R="$(cat R.slots)" "$@" \
+		printenv CUDA_VISIBLE_DEVICES >${name}.output 2>${name}.err &&
+	echo "$expected" | tr ";" "\n" >${name}.expected &&
+	test_debug "cat ${name}.output ${name}.err" &&
+	sort -k1,1n ${name}.output > ${name}.out &&
+	test_cmp ${name}.expected ${name}.out
+}
+test_expect_success 'flux-shell: gpu-affinity=per-task uses slot gpus' '
+	gpu_slots_check gpu-slots "0: ;1: ;2: 4,5;3: 6,7" \
+		-n4 -o gpu-affinity=per-task
+'
+test_expect_success 'flux-shell: gpu-affinity=per-task slot gpus are reindexed when constrained' '
+	gpu_slots_check gpu-slots-constrained "0: ;1: ;2: 0,1;3: 2,3" \
+		-n4 -o gpu-affinity=per-task \
+		--setattr=exec.bulkexec.test-constrained-resources=1
+'
+test_expect_success 'flux-shell: create R with gpus in no slot group' '
+	flux R encode -r 0 -c 0-7 -g 0-3 -H $(hostname) | \
+	    jq -c ".execution.R_lite[0].slots = [
+		{\"label\": \"task\", \"count\": 2, \"core\": \"0-3\"},
+		{\"label\": \"task\", \"count\": 2, \"core\": \"4-7\",
+		 \"gpu\": \"2-3\"}]" \
+	    >R.slots-unused
+'
+# Usage: gpu_unused_check NAME EXPECTED ARGS...
+gpu_unused_check() {
+	name=$1 &&
+	expected="$2" &&
+	shift 2 &&
+	flux run --label-io --setattr=alloc-bypass.R="$(cat R.slots-unused)" \
+		"$@" printenv CUDA_VISIBLE_DEVICES \
+		>${name}.output 2>${name}.err &&
+	echo "$expected" | tr ";" "\n" >${name}.expected &&
+	test_debug "cat ${name}.output ${name}.err" &&
+	sort -k1,1n ${name}.output > ${name}.out &&
+	test_cmp ${name}.expected ${name}.out
+}
+test_expect_success 'flux-shell: gpu-affinity=per-task with gpus in no slot group' '
+	gpu_unused_check gpu-unused "0: ;1: ;2: 2;3: 3" \
+		-n4 -o gpu-affinity=per-task
+'
+test_expect_success 'flux-shell: constrained gpu-affinity=per-task reindexes slot gpus among children' '
+	gpu_unused_check gpu-unused-constrained "0: ;1: ;2: 2;3: 3" \
+		-n4 -o gpu-affinity=per-task \
+		--setattr=exec.bulkexec.test-constrained-resources=1
+'
+test_expect_success 'flux-shell: constrained gpu-affinity reindexes slot group gpus among children' '
+	gpu_unused_check gpu-unused-constrained-on "0: 2,3;1: 2,3;2: 2,3;3: 2,3" \
+		-n4 --setattr=exec.bulkexec.test-constrained-resources=1
+'
+test_expect_success 'flux-shell: gpu-affinity=on gives all tasks the gpus of all slot groups' '
+	gpu_slots_check gpu-slots-on \
+		"0: 4,5,6,7;1: 4,5,6,7;2: 4,5,6,7;3: 4,5,6,7" -n4
+'
+test_expect_success 'flux-shell: gpu-affinity=on with one slot group sets slot gpus' '
+	flux R encode -r 0 -c 0-7 -g 0-3 -H $(hostname) | \
+	    jq -c ".execution.R_lite[0].slots = [
+		{\"label\": \"task\", \"count\": 2, \"core\": \"0-7\",
+		 \"gpu\": \"2-3\"}]" \
+	    >R.one-group &&
+	flux run -n2 --label-io \
+		--setattr=alloc-bypass.R="$(cat R.one-group)" \
+		printenv CUDA_VISIBLE_DEVICES >gpu-one-group.output &&
+	cat >gpu-one-group.expected <<-EOF &&
+	0: 2,3
+	1: 2,3
+	EOF
+	sort -k1,1n gpu-one-group.output >gpu-one-group.out &&
+	test_cmp gpu-one-group.expected gpu-one-group.out
+'
+test_expect_success 'flux-shell: gpu-affinity=map: ignores slots' '
+	gpu_slots_check gpu-slots-map "0: 0;1: 1;2: 2;3: 3" \
+		-n4 -o "gpu-affinity=map:0;1;2;3"
+'
+test_expect_success 'flux-shell: gpu-affinity=per-task divides group gpus among tasks' '
+	name=gpu-slots-shared &&
+	flux run --dry-run -n8 --label-io \
+		--setattr=alloc-bypass.R="$(cat R.slots)" \
+		-o gpu-affinity=per-task \
+		printenv CUDA_VISIBLE_DEVICES | \
+		jq ".tasks[0].count = {\"total\": 8}" >${name}.json &&
+	flux job attach --label-io $(flux job submit ${name}.json) \
+		>${name}.output &&
+	cat >${name}.expected <<-EOF &&
+	0:
+	1:
+	2: 4
+	3: 5
+	4:
+	5:
+	6: 6
+	7: 7
+	EOF
+	test_debug "cat ${name}.output" &&
+	sort -k1,1n ${name}.output | sed "s/ *$//" >${name}.out &&
+	test_cmp ${name}.expected ${name}.out
+'
+test_expect_success 'flux-shell: gpu-affinity=per-task with gpu slot label' '
+	name=gpu-slots-label &&
+	flux R encode -r 0 -c 0-7 -g 4-7 -H $(hostname) | \
+	    jq -c ".execution.R_lite[0].slots = [
+		{\"label\": \"gpu\", \"count\": 2, \"core\": \"4-7\",
+		 \"gpu\": \"4-7\"}]" \
+	    >R.gpu-label &&
+	flux run --dry-run -n2 --label-io \
+		--setattr=alloc-bypass.R="$(cat R.gpu-label)" \
+		-o gpu-affinity=per-task \
+		printenv CUDA_VISIBLE_DEVICES | \
+		jq ".resources[0].label = \"gpu\" | .tasks[0].slot = \"gpu\"" \
+		>${name}.json &&
+	flux job attach --label-io $(flux job submit ${name}.json) \
+		>${name}.output &&
+	cat >${name}.expected <<-EOF &&
+	0: 4,5
+	1: 6,7
+	EOF
+	test_debug "cat ${name}.output" &&
+	sort -k1,1n ${name}.output > ${name}.out &&
+	test_cmp ${name}.expected ${name}.out
+'
+test_expect_success 'flux-shell: create R and jobspec for tasks in different slot groups' '
+	flux R encode -r 0 -c 0-3 -g 2-3 -H $(hostname) | \
+	    jq -c ".execution.R_lite[0].slots = [
+		{\"label\": \"a\", \"count\": 1, \"core\": \"0-1\"},
+		{\"label\": \"g\", \"count\": 1, \"core\": \"2-3\",
+		 \"gpu\": \"3\"}]" \
+	    >R.mpmd &&
+	cat >mpmd-env.sh <<-"EOF" &&
+	#!/bin/sh
+	echo "$FLUX_TASK_RANK: ${CUDA_VISIBLE_DEVICES-unset}" \
+	    "${ROCR_VISIBLE_DEVICES-unset}"
+	EOF
+	chmod +x mpmd-env.sh
+'
+# Usage: gpu_mpmd_check NAME EXPECTED ARGS...
+# Run task 0 in slot group "a" (no gpus) and task 1 in slot group "g"
+# (cores 2-3, gpu 3), and print CUDA and ROCR_VISIBLE_DEVICES of each task.
+gpu_mpmd_check() {
+	name=$1 &&
+	expected="$2" &&
+	shift 2 &&
+	CUDA_VISIBLE_DEVICES=0 ROCR_VISIBLE_DEVICES=0 \
+	flux run --dry-run -n2 --setattr=alloc-bypass.R="$(cat R.mpmd)" \
+		"$@" ./mpmd-env.sh | \
+	    jq ".resources[0].with[0].label = \"a\"
+		| .tasks = [
+		    (.tasks[0] | .slot = \"a\" | .count = {\"per_slot\": 1}),
+		    (.tasks[0] | .slot = \"g\" | .count = {\"per_slot\": 1})]" \
+	    >${name}.json &&
+	flux job attach $(flux job submit ${name}.json) \
+		>${name}.output 2>${name}.err &&
+	echo "$expected" | tr ";" "\n" >${name}.expected &&
+	test_debug "cat ${name}.output ${name}.err" &&
+	sort -k1,1n ${name}.output >${name}.out &&
+	test_cmp ${name}.expected ${name}.out
+}
+test_expect_success 'flux-shell: gpu-affinity=on shares slot group gpus among tasks' '
+	gpu_mpmd_check gpu-mpmd-on "0: 3 unset;1: 3 unset" \
+		-o gpu-env=nvidia
+'
+test_expect_success 'flux-shell: gpu-affinity=on uses slot group gpus with gpu-env=amd' '
+	gpu_mpmd_check gpu-mpmd-amd "0: unset 3;1: unset 3" \
+		-o gpu-env=amd
+'
+test_expect_success 'flux-shell: constrained gpu-affinity=on reindexes slot group gpus' '
+	gpu_mpmd_check gpu-mpmd-constrained "0: 1 unset;1: 1 unset" \
+		-o gpu-env=nvidia \
+		--setattr=exec.bulkexec.test-constrained-resources=1
+'
+test_expect_success 'flux-shell: gpu-affinity=per-task with tasks in different slot groups' '
+	gpu_mpmd_check gpu-mpmd-per-task "0:  unset;1: 3 unset" \
+		-o gpu-env=nvidia -o gpu-affinity=per-task
+'
+test_expect_success 'flux-shell: gpu-affinity=map: ignores slot groups' '
+	gpu_mpmd_check gpu-mpmd-map "0: 0 unset;1: 0 unset" \
+		-o gpu-env=nvidia -o gpu-affinity=map:0
+'
+test_expect_success 'flux-shell: a slot group without cores is rejected' '
+	flux R encode -r 0 -c 0-3 -g 2-3 -H $(hostname) | \
+	    jq -c ".execution.R_lite[0].slots = [
+		{\"label\": \"task\", \"count\": 1, \"core\": \"0-1\"},
+		{\"label\": \"task\", \"count\": 1, \"gpu\": \"3\"}]" \
+	    >R.nocores &&
+	test_must_fail flux run -n2 --setattr=alloc-bypass.R="$(cat R.nocores)" \
+		true 2>nocores.err &&
+	test_debug "cat nocores.err" &&
+	grep "slots\[1\] (task) has no cores" nocores.err
+'
 test_done
