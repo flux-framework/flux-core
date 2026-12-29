@@ -18,6 +18,7 @@
 #include <flux/core.h>
 
 #include "ccan/base64/base64.h"
+#include "src/common/libutil/jpack.h"
 
 flux_future_t *flux_event_subscribe_ex (flux_t *h,
                                         const char *topic,
@@ -341,7 +342,7 @@ flux_future_t *flux_event_publish_pack (flux_t *h,
         return NULL;
     }
     va_start (ap, fmt);
-    o = json_vpack_ex (NULL, 0, fmt, ap);
+    o = jvpack_ex (NULL, 0, fmt, ap);
     va_end (ap);
     if (!o) {
         errno = EINVAL;

@@ -1,0 +1,94 @@
+--- a/pack_unpack.c
++++ b/pack_unpack.c
+@@ -30,6 +30,7 @@
+     int column;
+     size_t pos;
+     int has_error;
++    const struct jext *exts; size_t nexts; int ext_omit; /* FLUX PATCH */
+ } scanner_t;
+ 
+ #define token(scanner) ((scanner)->token.token)
+@@ -112,6 +113,9 @@
+     va_end(ap);
+ }
+ 
++/* FLUX PATCH: format extension hooks, see jext_hooks.h */
++#include "jext_hooks.h"
++
+ static json_t *pack(scanner_t *s, va_list *ap);
+ 
+ /* ours will be set to 1 if jsonp_free() must be called for the result
+@@ -254,7 +258,7 @@
+             if (ours)
+                 jsonp_free(key);
+ 
+-            if (valueOptional != '*') {
++            if (valueOptional != '*' && !jext_omitted(s)) { /* FLUX PATCH */
+                 set_error(s, "<args>", json_error_null_value, "NULL object value");
+                 s->has_error = 1;
+             }
+@@ -307,7 +311,7 @@
+ 
+         value = pack(s, ap);
+         if (!value) {
+-            if (valueOptional != '*') {
++            if (valueOptional != '*' && !jext_omitted(s)) { /* FLUX PATCH */
+                 s->has_error = 1;
+             }
+ 
+@@ -461,6 +465,9 @@
+             return pack_object_inter(s, ap, 0);
+ 
+         default:
++            /* FLUX PATCH */
++            if (token(s) == JEXT_PREFIX)
++                return pack_ext(s, ap);
+             set_error(s, "<format>", json_error_invalid_format,
+                       "Unexpected format character '%c'", token(s));
+             s->has_error = 1;
+@@ -641,7 +648,8 @@
+             continue;
+         }
+ 
+-        if (!strchr(unpack_value_starters, token(s))) {
++        /* FLUX PATCH: added JEXT_PREFIX */
++        if (!strchr(unpack_value_starters, token(s)) && token(s) != JEXT_PREFIX) {
+             set_error(s, "<format>", json_error_invalid_format,
+                       "Unexpected format character '%c'", token(s));
+             return -1;
+@@ -830,14 +838,19 @@
+             return 0;
+ 
+         default:
++            /* FLUX PATCH */
++            if (token(s) == JEXT_PREFIX)
++                return unpack_ext(s, root, ap);
+             set_error(s, "<format>", json_error_invalid_format,
+                       "Unexpected format character '%c'", token(s));
+             return -1;
+     }
+ }
+ 
+-json_t *json_vpack_ex(json_error_t *error, size_t flags, const char *fmt, va_list ap) {
+-    scanner_t s;
++/* FLUX PATCH: json_vpack_ex() is now in jext.c */
++json_t *json_vpack_ext(const struct jext *exts, size_t nexts, json_error_t *error,
++                       size_t flags, const char *fmt, va_list ap) {
++    scanner_t s = {.exts = exts, .nexts = nexts};
+     va_list ap_copy;
+     json_t *value;
+ 
+@@ -893,9 +906,10 @@
+     return value;
+ }
+ 
+-int json_vunpack_ex(json_t *root, json_error_t *error, size_t flags, const char *fmt,
+-                    va_list ap) {
+-    scanner_t s;
++/* FLUX PATCH: json_vunpack_ex() is now in jext.c */
++int json_vunpack_ext(const struct jext *exts, size_t nexts, json_t *root,
++                     json_error_t *error, size_t flags, const char *fmt, va_list ap) {
++    scanner_t s = {.exts = exts, .nexts = nexts};
+     va_list ap_copy;
+ 
+     if (!root) {

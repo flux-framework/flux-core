@@ -146,13 +146,18 @@ error:
 
 int flux_job_submit_get_id (flux_future_t *f, flux_jobid_t *jobid)
 {
-    flux_jobid_t id;
+    flux_jobid_t id = FLUX_JOBID_ANY;
+    flux_jobid_t id_f58 = FLUX_JOBID_ANY;
 
     if (!f) {
         errno = EINVAL;
         return -1;
     }
-    if (flux_rpc_get_unpack (f, "{s:I}", "id", &id) < 0)
+    if (flux_rpc_get_unpack (f,
+                             "{s?&J s?&J}",
+                             "id", &id,
+                             "jobid", &id_f58) < 0
+        || flux_job_id_select (id, id_f58, &id) < 0)
         return -1;
     if (jobid)
         *jobid = id;

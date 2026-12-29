@@ -566,6 +566,39 @@ static void check_waitstatus_to_exitcode (void)
         "error.text is %s", error.text);
 }
 
+static void check_jobid_select (void)
+{
+    flux_jobid_t id;
+
+    id = 0;
+    ok (flux_job_id_select (42, FLUX_JOBID_ANY, &id) == 0 && id == 42,
+        "flux_job_id_select works with only id");
+    id = 0;
+    ok (flux_job_id_select (FLUX_JOBID_ANY, 43, &id) == 0 && id == 43,
+        "flux_job_id_select works with only jobid");
+    id = 0;
+    ok (flux_job_id_select (44, 44, &id) == 0 && id == 44,
+        "flux_job_id_select works with matching id and jobid");
+    id = 44;
+    ok (flux_job_id_select (id, FLUX_JOBID_ANY, &id) == 0 && id == 44,
+        "flux_job_id_select works when result aliases id");
+    errno = 0;
+    id = 7;
+    ok (flux_job_id_select (44, 45, &id) < 0
+        && errno == EPROTO
+        && id == FLUX_JOBID_ANY,
+        "flux_job_id_select fails with EPROTO on conflicting values");
+    errno = 0;
+    id = 7;
+    ok (flux_job_id_select (FLUX_JOBID_ANY, FLUX_JOBID_ANY, &id) < 0
+        && errno == ENOENT
+        && id == FLUX_JOBID_ANY,
+        "flux_job_id_select fails with ENOENT if neither is set");
+    errno = 0;
+    ok (flux_job_id_select (1, 1, NULL) < 0 && errno == EINVAL,
+        "flux_job_id_select result=NULL fails with EINVAL");
+}
+
 int main (int argc, char *argv[])
 {
     plan (NO_PLAN);
@@ -585,6 +618,8 @@ int main (int argc, char *argv[])
     check_kvs_namespace ();
 
     check_jobid_parse_encode ();
+
+    check_jobid_select ();
 
     check_job_timeleft ();
 

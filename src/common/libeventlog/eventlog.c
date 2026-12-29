@@ -19,6 +19,7 @@
 #include "ccan/str/str.h"
 
 #include "eventlog.h"
+#include "src/common/libutil/jpack.h"
 
 static json_t *eventlog_entry_decode_common (const char *event,
                                              bool trailing_newline);
@@ -256,7 +257,7 @@ json_t *eventlog_entry_vpack (double timestamp,
     int save_errno;
 
     if (context_fmt) {
-        if (!(c = json_vpack_ex (NULL, 0, context_fmt, ap))) {
+        if (!(c = jvpack_ex (NULL, 0, context_fmt, ap))) {
             errno = EINVAL;
             goto error;
         }

@@ -21,6 +21,7 @@
 #include "strtab.h"
 
 #include "src/common/libeventlog/eventlog.h"
+#include "src/common/libutil/jpack.h"
 
 static struct strtab results[] = {
     { FLUX_JOB_RESULT_COMPLETED, "COMPLETED", "completed", "CD", "cd" },
@@ -223,7 +224,7 @@ int flux_job_result_get_unpack (flux_future_t *f, const char *fmt, ...)
         return -1;
 
     va_start (ap, fmt);
-    rc = json_vunpack_ex (res, &error, 0, fmt, ap);
+    rc = jvunpack_ex (res, &error, 0, fmt, ap);
     va_end (ap);
     if (rc < 0)
         errno = EINVAL;

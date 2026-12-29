@@ -2,6 +2,7 @@ SUBDIRS = \
 	libtap \
 	libtestutil \
 	libyuarel \
+	libjansson-pack \
 	libpmi \
 	liblsd \
 	libutil \

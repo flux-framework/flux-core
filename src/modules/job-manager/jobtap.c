@@ -32,6 +32,7 @@
 #include "src/common/libutil/errprintf.h"
 #include "src/common/libutil/jsonlimit.h"
 #include "src/common/libutil/aux.h"
+#include "src/common/libutil/jpack.h"
 #include "src/common/libeventlog/eventlog.h"
 #include "src/common/libjob/idf58.h"
 #include "ccan/str/str.h"
@@ -2755,7 +2756,7 @@ int flux_jobtap_jobspec_update_id_pack (flux_plugin_t *p,
     if (!(job = jobspec_update_id_lookup (p, id, &jobtap)))
         return -1;
     va_start (ap, fmt);
-    update = json_vpack_ex (&error, 0, fmt, ap);
+    update = jvpack_ex (&error, 0, fmt, ap);
     va_end (ap);
     if (!update) {
         errno = EINVAL;
@@ -2852,7 +2853,7 @@ int flux_jobtap_jobspec_update_pack (flux_plugin_t *p, const char *fmt, ...)
     if (!(job = jobspec_update_lookup (p, &jobtap)))
         return -1;
     va_start (ap, fmt);
-    update = json_vpack_ex (&error, 0, fmt, ap);
+    update = jvpack_ex (&error, 0, fmt, ap);
     va_end (ap);
     if (!update) {
         errno = EINVAL;

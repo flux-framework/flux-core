@@ -27,6 +27,7 @@
 #include "src/common/libeventlog/eventlogger.h"
 
 #include "events.h"
+#include "src/common/libutil/jpack.h"
 
 struct shell_eventlogger {
     flux_shell_t *shell;
@@ -253,7 +254,7 @@ int shell_eventlogger_context_vpack (struct shell_eventlogger *shev,
         errno = EINVAL;
         return -1;
     }
-    if (!(o = json_vpack_ex (&err, 0, fmt, ap)))
+    if (!(o = jvpack_ex (&err, 0, fmt, ap)))
         return -1;
     return context_set (shev, event, flags, o);
 }

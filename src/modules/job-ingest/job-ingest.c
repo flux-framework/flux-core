@@ -280,7 +280,11 @@ static void batch_respond (struct batch *batch, struct batch_response *br)
             if (flux_respond_error (h, job->msg, EINVAL, errmsg) < 0)
                 flux_log_error (h, "batch_respond: flux_respond_error");
         }
-        else if (flux_respond_pack (h, job->msg, "{s:I}", "id", job->id) < 0)
+        else if (flux_respond_pack (h,
+                                    job->msg,
+                                    "{s:I s:&J}",
+                                    "id", job->id,
+                                    "jobid", job->id) < 0)
             flux_log_error (h, "%s: flux_respond_pack", __FUNCTION__);
         job = zlist_next (batch->jobs);
     }

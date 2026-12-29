@@ -38,6 +38,7 @@ CODE_COVERAGE_IGNORE_PATTERN = \
 	"*/common/liboptparse/getopt*" \
 	"*/common/libtestutil/*" \
 	"*/common/libyuarel/*" \
+	"*/common/libjansson-pack/*" \
 	"*/common/libczmqcontainers/*" \
 	"*/common/libccan/*" \
 	"*/common/libmissing/*"

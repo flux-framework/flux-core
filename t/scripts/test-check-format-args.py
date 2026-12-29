@@ -69,11 +69,24 @@ void sdexec_proplist_add (struct sdexec_proplist *pl,
 #endif
 """
 
+# Stand-in for src/common/libutil/jpack.c: the checker reads the extension
+# letters and argument types from this table initializer.
+JPACK_C = """\
+struct jext { char spec; const char *name; int flags;
+              const char *pack_type; const char *unpack_type; };
+static const struct jext ext_table[] = {
+    { 'J', "jobid", 0, "flux_jobid_t", "flux_jobid_t *" },
+    { 'K', "kint", 1, "int", "int *" },
+};
+"""
+
 # Every call here must type-check cleanly.
 GOOD_C = """\
 #include <stdint.h>
 #include <stdbool.h>
 #include "wrap.h"
+typedef uint64_t flux_jobid_t;
+typedef uint64_t fluid_t;
 void good (void *h, json_t *root)
 {
     bool flag = false;
@@ -85,6 +98,9 @@ void good (void *h, json_t *root)
     json_t *o = 0;
     const char *s = 0;
     size_t len = 0;
+    flux_jobid_t id = 0;
+    fluid_t fid = 0;
+    uint64_t u64 = 0;
 
     json_pack ("{s:i}", "key", i);
     json_pack ("{s:I}", "key", big);
@@ -97,6 +113,15 @@ void good (void *h, json_t *root)
     json_pack ("[i,I,s]", i, big, s);
     json_pack ("{s:s%}", "key", s, len);
     json_pack ("{s:b s:i}", "a", flag, "b", us);
+
+    json_pack ("{s:&J}", "key", id);
+    json_pack ("{s:&J}", "key", (uint64_t)5);
+    json_pack ("{s:&J}", "key", big2);
+    json_pack ("{s:&K}", "key", i);
+    json_unpack (root, "{s:&J}", "key", &id);
+    json_unpack (root, "{s:&J}", "key", &u64);
+    json_unpack (root, "{s?&J}", "key", &fid);
+    json_unpack (root, "{s:&K}", "key", &i);
 
     json_unpack (root, "{s:i}", "key", &i);
     json_unpack (root, "{s:I}", "key", &big);
@@ -116,6 +141,7 @@ BAD_C = """\
 #include <stdint.h>
 #include <stdbool.h>
 #include "wrap.h"
+typedef uint64_t flux_jobid_t;
 void bad (void *h, json_t *root)
 {
     bool flag = false;
@@ -127,6 +153,7 @@ void bad (void *h, json_t *root)
     json_int_t jbig = 0;
     json_t *o = 0;
     const char *s = 0;
+    flux_jobid_t id = 0;
 
     json_pack ("{s:I}", "key", i);        /* int -> I (needs 64-bit) */
     json_pack ("{s:i}", "key", big);      /* int64 -> i (needs int)  */
@@ -143,6 +170,15 @@ void bad (void *h, json_t *root)
     json_unpack (root, "{s:b}", "key", &flag); /* bool* -> b (int*)   */
     json_unpack (root, "{s:i}", "key", &us);   /* ushort* -> i (int*) */
     json_unpack (root, "{s:i}", "key", &i8);   /* int8* -> i (int*)   */
+
+    json_pack ("{s:&J}", "key", i);        /* int -> J (needs 64-bit) */
+    json_pack ("{s:&J}", "key", l);        /* long -> J (not portable)*/
+    json_pack ("{s:&J}", "key", -1);       /* negative constant -> J  */
+    json_unpack (root, "{s:&J}", "key", &jbig); /* json_int_t* -> J   */
+    json_unpack (root, "{s:&J}", "key", &i);    /* int* -> J          */
+    json_unpack (root, "{s:&J}", "key", id);    /* value -> J         */
+    json_pack ("{s:&K}", "key", jbig);     /* 64-bit -> K (int)       */
+    json_unpack (root, "{s:&K}", "key", &jbig); /* json_int_t* -> K   */
 
     myx_pack (h, "{s:I}", "key", i);      /* wrapper: int -> I       */
     myx_unpack (h, "{s:i}", "key", &jbig);/* wrapper: json_int* ->i* */
@@ -245,13 +281,22 @@ def main():
         ):
             with open(os.path.join(d, name), "w") as f:
                 f.write(text)
+        os.makedirs(os.path.join(d, "src", "common", "libutil"))
+        with open(os.path.join(d, "src/common/libutil/jpack.c"), "w") as f:
+            f.write(JPACK_C)
         cc = [
             {
                 "directory": d,
                 "file": src,
                 "arguments": ["cc", "-c", src, "-I."],
             }
-            for src in ("good.c", "bad.c", "good_dbus.c", "bad_dbus.c")
+            for src in (
+                "good.c",
+                "bad.c",
+                "good_dbus.c",
+                "bad_dbus.c",
+                "src/common/libutil/jpack.c",
+            )
         ]
         ccpath = os.path.join(d, "compile_commands.json")
         with open(ccpath, "w") as f:
@@ -290,8 +335,8 @@ def main():
                 + "\n  ".join(good_lines)
             )
 
-        # bad.c has 16 intentionally defective call sites
-        expected_bad = 16
+        # bad.c has 24 intentionally defective call sites
+        expected_bad = 24
         if len(bad_lines) != expected_bad:
             failures.append(
                 "bad.c: expected %d findings, got %d" % (expected_bad, len(bad_lines))
@@ -315,6 +360,10 @@ def main():
             "myx_pack",
             "myx_unpack",
             "expects uint64_t *",
+            "expects flux_jobid_t but got 'int'",
+            "expects flux_jobid_t * but got 'json_int_t *'",
+            "negative flux_jobid_t constant",
+            "expects int * but got 'json_int_t *'",
             "expects json_t **",
             "bool is narrower than int",
             "type '(ss)' implies 2 argument(s) but 1 passed",
