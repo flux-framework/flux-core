@@ -33,9 +33,8 @@ struct watcher {
     int rootseq;                // last root sequence number sent
     bool canceled;              // true if watcher has been canceled
     bool mute;                  // true if response should be suppressed
-    bool responded;             // true if watcher has responded atleast once
+    bool responded;             // true if watcher has responded at least once
     bool initial_rpc_sent;      // flag is initial watch rpc sent
-    bool initial_rpc_received;  // flag is initial watch rpc received
     bool initial_sentinel_sent; // flag that initial data sent
     bool finished;              // flag indicates if watcher is finished
     int initial_rootseq;        // initial rootseq returned by initial rpc
@@ -170,8 +169,7 @@ static void commit_destroy (struct commit *commit)
     if (commit) {
         int saved_errno = errno;
         free (commit->rootref);
-        if (commit->keys)
-            json_decref (commit->keys);
+        json_decref (commit->keys);
         free (commit);
         errno = saved_errno;
     }
@@ -466,9 +464,7 @@ static int load_range (flux_t *h,
 static int handle_initial_response (flux_t *h,
                                     struct watcher *w,
                                     json_t *val,
-                                    const char *root_ref,
-                                    int root_seq,
-                                    const char *namespace)
+                                    int root_seq)
 {
     flux_error_t err;
 
@@ -610,10 +606,7 @@ static int handle_compare_response (flux_t *h,
 
 static int handle_append_response (flux_t *h,
                                    struct watcher *w,
-                                   json_t *val,
-                                   const char *root_ref,
-                                   int root_seq,
-                                   const char *namespace)
+                                   json_t *val)
 {
     flux_error_t err;
 
@@ -768,26 +761,23 @@ static int handle_normal_response (flux_t *h,
     return 0;
 }
 
-/* New value of key is available in future 'f' container.
- * Send response to watcher using raw payload from lookup response.
- * Return 0 on success, -1 on error (caller should destroy watcher).
+/* Lookup response for watcher 'w' is available in future 'f'.
+ * Respond to the watcher with the new value, if appropriate.  On
+ * error, respond with the error and set w->finished, so the caller
+ * cleans up the watcher.
  *
- * Special handling done for FLUX_KVS_WATCH_FULL/UNIQ/APPEND, must do
- * some comparisons before returning.
+ * Special handling done for FLUX_KVS_WATCH_FULL/UNIQ/APPEND and
+ * FLUX_KVS_STREAM, must do some comparisons before responding.
  */
 static void handle_lookup_response (flux_future_t *f,
                                     struct watcher *w)
 {
     flux_t *h = flux_future_get_flux (f);
     int errnum;
-    const char *root_ref;
     int root_seq;
     json_t *val;
 
     if (flux_future_aux_get (f, "initial")) {
-
-        w->initial_rpc_received = true;
-
         /* First check for ENOENT */
         if (!flux_rpc_get_unpack (f,
                                   "{ s:i s:i }",
@@ -805,9 +795,8 @@ static void handle_lookup_response (flux_future_t *f,
         }
 
         if (flux_rpc_get_unpack (f,
-                                 "{ s:o s:s s:i }",
+                                 "{ s:o s:i }",
                                  "val", &val,
-                                 "rootref", &root_ref,
                                  "rootseq", &root_seq) < 0) {
             /* It is worth mentioning ENOTSUP error conditions here.
              *
@@ -823,18 +812,13 @@ static void handle_lookup_response (flux_future_t *f,
              *
              * Note that kvs-watch does not handle monitoring of
              * namespaces being removed and re-created.  On a
-             * kvs.namespace-<NS>removed event, monitoring in a namespace
+             * kvs.namespace-<NS>-removed event, monitoring in a namespace
              * is torn down.  See fatal_errnum var.
              */
             goto error;
         }
 
-        if (handle_initial_response (h,
-                                     w,
-                                     val,
-                                     root_ref,
-                                     root_seq,
-                                     w->nsm->ns_name) < 0)
+        if (handle_initial_response (h, w, val, root_seq) < 0)
             goto finished;
     }
     else {
@@ -846,9 +830,8 @@ static void handle_lookup_response (flux_future_t *f,
         }
 
         if (flux_rpc_get_unpack (f,
-                                 "{ s:o s:s s:i }",
+                                 "{ s:o s:i }",
                                  "val", &val,
-                                 "rootref", &root_ref,
                                  "rootseq", &root_seq) < 0)
             goto error;
 
@@ -865,12 +848,7 @@ static void handle_lookup_response (flux_future_t *f,
             }
             else if ((w->flags & FLUX_KVS_WATCH_APPEND)
                      || (w->flags & FLUX_KVS_STREAM)) {
-                if (handle_append_response (h,
-                                            w,
-                                            val,
-                                            root_ref,
-                                            root_seq,
-                                            w->nsm->ns_name) < 0)
+                if (handle_append_response (h, w, val) < 0)
                     goto finished;
             }
             else {
@@ -928,12 +906,13 @@ static void lookup_continuation (flux_future_t *f, void *arg)
 }
 
 /* Like flux_kvs_lookupat() except:
- * - targets kvs.lookup-plus, so root_ref & root_seq are available in
- *   response
- * - blobref param replaces treeobj
- * - namespace param (ignores namespace associated with flux_t handle)
- * - cred params (see N.B. below)
- * Use flux_rpc_get() not flux_kvs_lookup_get() to access the response.
+ * - targets kvs.lookup-plus, so rootseq is available in response
+ * - key, flags, and creds are taken from watcher 'w' (see N.B. below
+ *   regarding creds)
+ * - first request looks up the key in namespace 'ns' at the current
+ *   root, later requests look up the key at root 'blobref' / 'root_seq'
+ * Use flux_rpc_get_unpack() not flux_kvs_lookup_get() to access the
+ * response.
  */
 static flux_future_t *lookupat (flux_t *h,
                                 struct watcher *w,
@@ -1011,13 +990,13 @@ static int process_lookup_response (struct ns_monitor *nsm, struct watcher *w)
         flux_log_error (nsm->ctx->h, "%s: lookupat", __FUNCTION__);
         return -1;
     }
+    if (flux_future_then (f, -1., lookup_continuation, w) < 0) {
+        flux_future_destroy (f);
+        return -1;
+    }
     if (zlist_append (w->lookups, f) < 0) {
         flux_future_destroy (f);
         errno = ENOMEM;
-        return -1;
-    }
-    if (flux_future_then (f, -1., lookup_continuation, w) < 0) {
-        flux_future_destroy (f);
         return -1;
     }
     w->rootseq = nsm->commit->rootseq;
@@ -1097,11 +1076,12 @@ static void watcher_respond (struct ns_monitor *nsm, struct watcher *w)
      * is encountered, so that responses are always returned to the
      * watcher in commit order.
      *
-     * Security note: although the requester has already been authenticated
-     * to access the namespace by check_authorization() above, we make the
-     * kvs.lookupat request with the requester's creds, in case the key lookup
-     * traverses to a new namespace.  Leave it up to the KVS module to ensure
-     * the requester is permitted to access *that* namespace.
+     * Security note: although the requester has already been authorized
+     * to access the namespace by flux_msg_cred_authorize() above, we make
+     * the kvs.lookup-plus request with the requester's creds, in case the
+     * key lookup traverses to a new namespace.  Leave it up to the KVS
+     * module to ensure the requester is permitted to access *that*
+     * namespace.
      *
      * Note on FLUX_KVS_WATCH_FULL: A lookup / comparison is done on every
      * change.
@@ -1139,7 +1119,7 @@ static void watcher_respond_ns (struct ns_monitor *nsm)
         watcher_respond (nsm, w);
 
         /* Note: No use-after-free possible since `nsm` may only be destroyed
-         * if nsm->watchers is empty and and thus next == NULL
+         * if nsm->watchers is empty and thus next == NULL
          */
         w = next;
     }
@@ -1269,7 +1249,7 @@ fallthrough:
         watcher_cancel (nsm, w, msg, cancel);
 
         /* Note: No use-after-free possible since `nsm` may only be destroyed
-         * if nsm->watchers is empty and and thus next == NULL
+         * if nsm->watchers is empty and thus next == NULL
          */
         w = next;
     }
@@ -1537,8 +1517,8 @@ cleanup:
  * need not wait for the next commit to occur in the arbitrarily distant
  * future.
  */
-struct ns_monitor *namespace_monitor (struct watch_ctx *ctx,
-                                      const char *ns)
+static struct ns_monitor *namespace_monitor (struct watch_ctx *ctx,
+                                             const char *ns)
 {
     struct ns_monitor *nsm;
 
@@ -1720,7 +1700,7 @@ static void stats_cb (flux_t *h,
     json_t *stats;
     int watchers = 0;
 
-    if (!(stats = json_object()))
+    if (!(stats = json_object ()))
         goto nomem;
     nsm = zhashx_first (ctx->namespaces);
     while (nsm) {
@@ -1757,7 +1737,7 @@ nomem:
     json_decref (stats);
 }
 
-/* see comments above in namespace_create() regarding event
+/* see comments above in namespace_monitor() regarding event
  * subscriptions to kvs.namespace */
 static const struct flux_msg_handler_spec htab[] = {
     { .typemask     = FLUX_MSGTYPE_EVENT,
