@@ -147,6 +147,28 @@ test_expect_success 'constraints plugin adds queue constraint' '
 	jq -e ".data.attributes.system.constraints.properties|any(.==\"foo\")"\
 	   < constraint-addqueue.out
 '
+test_expect_success 'constraints plugin combines queue and explicit comparison constraint' '
+	flux run --env=-* --dry-run \
+	  --setattr=system.constraints='\''{"lt": [{"property": "tdp_power", "value": 400}]}'\'' \
+	  --queue=debug hostname \
+	   | flux job-frobnicator --jobspec-only --plugins=constraints \
+	   > constraint-comparison.out &&
+	jq -e ".data.attributes.system.constraints == \
+	    {and: [{lt: [{property: \"tdp_power\", value: 400}]}, {properties: [\"debug\"]}]}" \
+	   < constraint-comparison.out &&
+	jq -c .data < constraint-comparison.out \
+	   | flux job-validator --jobspec-only --plugins=jobspec \
+	   | jq -e ".errnum == 0"
+'
+test_expect_success 'old shorthand comparison form is rejected' '
+	cat <<-EOF >constraint-old.json &&
+	{"version":1,"resources":[{"type":"slot","count":1,"label":"task","with":[{"type":"core","count":1}]}],"tasks":[{"command":["hostname"],"slot":"task","count":{"per_slot":1}}],"attributes":{"system":{"duration":0,"constraints":{"tdp_power":["<400"]}}}}
+	EOF
+	flux job-validator --jobspec-only --plugins=jobspec < constraint-old.json \
+	   | jq -e ".errnum != 0" &&
+	flux job-validator --jobspec-only --plugins=jobspec < constraint-old.json \
+	   | jq -e ".errstr | contains(\"unknown constraint operator\")"
+'
 test_expect_success 'constraints plugin works with no configured queues' '
 	cp /dev/null conf.d/conf.toml &&
 	flux config reload &&

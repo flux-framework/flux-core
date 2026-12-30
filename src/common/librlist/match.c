@@ -183,6 +183,28 @@ static struct job_constraint *create_hostlist_constraint (json_t *values,
     return c;
 }
 
+/*  RFC 20: a query for NAME also matches a property stored as NAME=VALUE.
+ */
+static bool rnode_has_split_property (const struct rnode *n, const char *name)
+{
+    void *val;
+
+    if (!n->properties)
+        return false;
+
+    val = zhashx_first (n->properties);
+    while (val) {
+        const char *key = zhashx_cursor (n->properties);
+        const char *eq = strchr (key, '=');
+        if (eq
+            && strlen (name) == (size_t)(eq - key)
+            && strncmp (key, name, eq - key) == 0)
+            return true;
+        val = zhashx_next (n->properties);
+    }
+    return false;
+}
+
 static bool rnode_has (const struct rnode *n, const char *property)
 {
     const char *prop = property;
@@ -197,7 +219,8 @@ static bool rnode_has (const struct rnode *n, const char *property)
         negate = true;
     }
 
-    if ((n->properties && zhashx_lookup (n->properties, prop))
+    if ((n->properties
+         && (zhashx_lookup (n->properties, prop) || rnode_has_split_property (n, prop)))
         || streq (n->hostname, prop))
         match = true;
 

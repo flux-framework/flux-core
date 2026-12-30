@@ -361,4 +361,39 @@ test_expect_success 'flux resource hides a property that is a queue name' '
 	test_must_fail grep -q "gpu" propx3.out
 '
 
+# ------------------------------------------------------------------
+# A property value changed while a job runs on that rank: the job then
+# holds a value that differs from the inventory and from newer jobs,
+# which must not break status queries.
+# Use rank 1, since a reload drains rank 0 for its fake hostname.
+# ------------------------------------------------------------------
+
+reload_with_power () {
+	flux R encode -r 0-3 -H test[0-3] -c 0-1 \
+	   | flux R set-property power=$1:0-3 \
+	   | flux kvs put -r resource.R=- &&
+	reload_resource empty.toml
+}
+submit_sleeper () {
+	flux submit -n1 --requires=rank:1 --wait-event=start \
+	   --setattr=system.exec.test.run_duration=600s true
+}
+allocated_counts () {
+	flux resource list -s allocated -no "{nnodes} {ncores}"
+}
+test_expect_success 'a running job may hold an old property value' '
+	>empty.toml &&
+	reload_with_power 450 &&
+	job1=$(submit_sleeper) &&
+	reload_with_power 300 &&
+	flux job info $job1 R | grep power=450 &&
+	test "$(allocated_counts)" = "1 1"
+'
+test_expect_success 'running jobs may hold different property values' '
+	job2=$(submit_sleeper) &&
+	flux job info $job2 R | grep power=300 &&
+	test "$(allocated_counts)" = "1 2" &&
+	flux cancel $job1 $job2
+'
+
 test_done

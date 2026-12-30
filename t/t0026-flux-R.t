@@ -188,6 +188,17 @@ test_expect_success 'flux R set-property works' '
 test_expect_success 'flux R set-property fails with unknown ranks' '
 	flux R encode -r 0-1 | test_must_fail flux R set-property foo:1-2
 '
+test_expect_success 'flux R set-property fails with empty name or value' '
+	flux R encode -r 0-1 | test_must_fail flux R set-property power=:0 &&
+	flux R encode -r 0-1 | test_must_fail flux R set-property =450:0
+'
+test_expect_success 'flux R set-property fails to set a second value' '
+	flux R encode -r 0-1 | flux R set-property power=450:0 >power.json &&
+	test_must_fail flux R set-property power=300:0 <power.json 2>power.err &&
+	test_debug "cat power.err" &&
+	grep "already has another value" power.err &&
+	flux R set-property power=300:1 <power.json
+'
 test_expect_success 'scheduling opaque key is preserved' '
 	flux R encode -r 0-3 -c 0-3 -g 0 -H foo[0-3] \
 	    | jq ".scheduling = 42" > R.orig &&
@@ -362,6 +373,21 @@ test_expect_success 'flux R parse-config detects invalid property' '
 	properties = [1]
 	EOF
 	test_must_fail flux R parse-config conf
+'
+test_expect_success 'flux R parse-config detects two values for a property' '
+	mkdir -p conf &&
+	cat <<-EOF >conf/resource.toml &&
+	[[resource.config]]
+	hosts = "foo[0-10]"
+	cores = "0-1"
+	properties = ["power=450"]
+	[[resource.config]]
+	hosts = "foo1"
+	properties = ["power=300"]
+	EOF
+	test_must_fail flux R parse-config conf 2>twovalues.err &&
+	test_debug "cat twovalues.err" &&
+	grep "already has another value" twovalues.err
 '
 test_expect_success 'flux R parse-config detects when properties not an array' '
 	mkdir -p conf &&

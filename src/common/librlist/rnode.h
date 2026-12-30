@@ -169,6 +169,10 @@ int rnode_remap (struct rnode *n, zhashx_t *noremap);
 json_t *rnode_encode (const struct rnode *n, const struct idset *ids);
 
 /*  Set/remove/check for rnode properties
+ *
+ *  rnode_set_property() fails with errno=EEXIST if 'name' has the form
+ *   NAME=VALUE and NAME already has a different value on 'n'. Setting a
+ *   property that is already set is not an error.
  */
 int rnode_set_property (struct rnode *n, const char *name);
 

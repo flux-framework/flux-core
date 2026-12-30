@@ -220,7 +220,10 @@ int rnode_add (struct rnode *orig, struct rnode *n)
         if (l != NULL) {
             const char *property = zlistx_first (l);
             while (property) {
-                if (rnode_set_property (orig, property) < 0)
+                /*  Keep the current value if the two differ, e.g. jobs
+                 *   allocated before and after a value was reconfigured.
+                 */
+                if (rnode_set_property (orig, property) < 0 && errno != EEXIST)
                     rc = -1;
                 property = zlistx_next (l);
             }
@@ -287,9 +290,24 @@ fail:
 
 int rnode_set_property (struct rnode *n, const char *name)
 {
+    const char *eq = strchr (name, '=');
+
     if (!n->properties && !(n->properties = zhashx_new ())) {
         errno = ENOMEM;
         return -1;
+    }
+    /*  RFC 20: a property may have only one value on a given rank.
+     */
+    if (eq) {
+        void *val = zhashx_first (n->properties);
+        while (val) {
+            const char *key = zhashx_cursor (n->properties);
+            if (strncmp (key, name, eq - name + 1) == 0 && !streq (key, name)) {
+                errno = EEXIST;
+                return -1;
+            }
+            val = zhashx_next (n->properties);
+        }
     }
     /*
      *  zhashx_insert () supposedly returns -1 when 'name' already

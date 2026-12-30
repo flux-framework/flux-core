@@ -133,6 +133,20 @@ R_local_props = {
     },
 }
 
+# 2 nodes: rank0 has tdp_power=450, rank1 has power=300. A value has no slot
+# of its own in R's properties map (name -> rank idset), so it is folded
+# into the name.
+R_valued_props = {
+    "version": 1,
+    "execution": {
+        "R_lite": [{"rank": "0-1", "children": {"core": "0-1"}}],
+        "starttime": 0,
+        "expiration": 0,
+        "nodelist": ["node0", "node1"],
+        "properties": {"tdp_power=450": "0", "tdp_power=300": "1"},
+    },
+}
+
 
 class TestRv1PoolConstruct(unittest.TestCase):
     def test_from_dict(self):
@@ -178,6 +192,52 @@ class TestRv1PoolConstruct(unittest.TestCase):
         result = pool.alloc(1, rr(nslots=1, slot_size=1))
         self.assertEqual(result._scheduling, sched)
         self.assertEqual(result.to_dict()["scheduling"], sched)
+
+    @staticmethod
+    def _R_with_properties(properties):
+        return dict(R_4x4, execution=dict(R_4x4["execution"], properties=properties))
+
+    def test_invalid_properties_raise(self):
+        """Property keys forbidden by RFC 20 are rejected on load."""
+        for properties in (
+            {"power=": "0"},
+            {"=450": "0"},
+            {"power=450": "0-1", "power=300": "1-2"},
+            {"power=4(5": "0"},
+            {"power=4!5": "0"},
+        ):
+            with self.subTest(properties=properties):
+                with self.assertRaises(ValueError):
+                    Rv1Pool(self._R_with_properties(properties))
+
+    def test_valid_properties_load(self):
+        """A bare name and one value per rank may coexist."""
+        properties = {"power": "0", "power=450": "0", "power=300": "1"}
+        p = Rv1Pool(self._R_with_properties(properties))
+        self.assertEqual(json.loads(p.get_properties()), properties)
+
+    def test_query_matches_with_or_without_value(self):
+        """A query for NAME matches NAME and NAME=VALUE on any rank."""
+        for properties, expected in (
+            ({"power=500": "0"}, {0}),
+            ({"power": "1", "power=500": "0"}, {0, 1}),
+        ):
+            p = Rv1Pool(self._R_with_properties(properties))
+            everything = set(p._ranks)
+            for query, ranks in (
+                ("power", expected),
+                ("^power", everything - expected),
+            ):
+                with self.subTest(properties=properties, query=query):
+                    result = p.copy_constraint({"properties": [query]})
+                    self.assertEqual(set(result._ranks), ranks)
+
+    def test_set_property_second_value_raises(self):
+        """A rejected set_property leaves the set unchanged."""
+        p = Rv1Pool(self._R_with_properties({"power=450": "0"}))
+        with self.assertRaises(ValueError):
+            p.set_property("power=300", "0")
+        self.assertEqual(json.loads(p.get_properties()), {"power=450": "0"})
 
     def test_no_scheduling_absent_from_to_dict(self):
         """to_dict omits scheduling key when R.scheduling is not set."""
@@ -375,6 +435,124 @@ class TestRv1PoolAlloc(unittest.TestCase):
         a = pool.alloc(1, rr(0, 1, 1, constraint={"properties": ["+batch"]}))
         self.assertEqual(a.nnodes(), 1)
         self.assertNotIn("+batch", a._properties)
+
+    def test_alloc_matches_property_with_value(self):
+        # RFC 20: a presence query for the bare name must match a stored
+        # name=value key, whether or not the property has a value.
+        pool = Rv1Pool(R_valued_props)
+        a = pool.alloc(1, rr(0, 1, 1, constraint={"properties": ["tdp_power"]}))
+        self.assertEqual(a.nnodes(), 1)
+
+    def test_alloc_matches_literal_name_value_property(self):
+        # The literal key, e.g. "tdp_power=450", still matches as before.
+        pool = Rv1Pool(R_valued_props)
+        a = pool.alloc(1, rr(0, 1, 1, constraint={"properties": ["tdp_power=450"]}))
+        self.assertEqual(a.nnodes(), 1)
+        self.assertIn("tdp_power=450", a._properties)
+
+    def test_alloc_preserves_property_value_in_output_R(self):
+        # The stored key must not be split: a child instance reads its R
+        # through the same name=value convention, so splitting it here
+        # would silently drop the value on the next decode/encode.
+        pool = Rv1Pool(R_valued_props)
+        a = pool.alloc(1, rr(0, 1, 1, constraint={"properties": ["tdp_power"]}))
+        self.assertIn("tdp_power=450", a.to_dict()["execution"]["properties"])
+
+    def test_comparison_constraint_non_existing_property(self):
+        with self.assertRaises(InfeasibleRequest):
+            pool = Rv1Pool(R_valued_props)
+            pool.alloc(
+                1, rr(0, 1, 1, constraint={"lt": [{"property": "p", "value": 450}]})
+            )
+
+    def test_unfisable_comparison_constraint(self):
+        with self.assertRaises(InfeasibleRequest):
+            pool = Rv1Pool(R_valued_props)
+            pool.alloc(
+                1,
+                rr(
+                    0,
+                    3,
+                    1,
+                    constraint={"gt": [{"property": "tdp_power", "value": 450}]},
+                ),
+            )
+
+    def test_comparison_constraint(self):
+        pool = Rv1Pool(R_valued_props)
+        a = pool.alloc(
+            1, rr(0, 2, 1, constraint={"gt": [{"property": "tdp_power", "value": 400}]})
+        )
+        self.assertEqual(a.nnodes(), 1)
+
+    def test_comparison_eq(self):
+        pool = Rv1Pool(R_valued_props)
+        a = pool.alloc(
+            1, rr(0, 2, 1, constraint={"eq": [{"property": "tdp_power", "value": 300}]})
+        )
+        self.assertEqual(a.nnodes(), 1)
+        self.assertIn("tdp_power=300", a.to_dict()["execution"]["properties"])
+
+    def test_comparison_ne(self):
+        pool = Rv1Pool(R_valued_props)
+        a = pool.alloc(
+            1, rr(0, 2, 1, constraint={"ne": [{"property": "tdp_power", "value": 300}]})
+        )
+        self.assertEqual(a.nnodes(), 1)
+        self.assertIn("tdp_power=450", a.to_dict()["execution"]["properties"])
+
+    def test_comparison_ne_absent_no_match(self):
+        # ne on absent property never matches (same as lt/le/gt/ge/ge)
+        with self.assertRaises(InfeasibleRequest):
+            pool = Rv1Pool(R_valued_props)
+            pool.alloc(
+                1,
+                rr(0, 1, 1, constraint={"ne": [{"property": "absent", "value": 400}]}),
+            )
+
+    def test_comparison_ne_on_nan_stored_no_match(self):
+        # stored value "nan" cannot be read as a finite number → no match even for ne.
+        # Request both ranks: rank1 (300) alone would satisfy ne, so a one-node
+        # request would succeed there and prove nothing about rank0.
+        R_nan = {
+            "version": 1,
+            "execution": {
+                "R_lite": [{"rank": "0-1", "children": {"core": "0-1"}}],
+                "starttime": 0,
+                "expiration": 0,
+                "nodelist": ["node0", "node1"],
+                "properties": {"tdp_power=nan": "0", "tdp_power=300": "1"},
+            },
+        }
+        with self.assertRaises(InfeasibleRequest):
+            pool = Rv1Pool(R_nan)
+            pool.alloc(
+                2,
+                rr(
+                    2,
+                    2,
+                    1,
+                    constraint={"ne": [{"property": "tdp_power", "value": 400}]},
+                ),
+            )
+
+    def test_comparison_and_range(self):
+        pool = Rv1Pool(R_valued_props)
+        a = pool.alloc(
+            1,
+            rr(
+                0,
+                1,
+                1,
+                constraint={
+                    "and": [
+                        {"ge": [{"property": "tdp_power", "value": 100}]},
+                        {"lt": [{"property": "tdp_power", "value": 400}]},
+                    ]
+                },
+            ),
+        )
+        self.assertEqual(a.nnodes(), 1)
 
 
 class TestRv1PoolIssue2473(unittest.TestCase):
